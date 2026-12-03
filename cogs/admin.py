@@ -7,7 +7,7 @@ from discord.ext import commands
 from core import db
 from core.config import CONFIG
 from core.settings import EDITABLE, cfg_for
-from core.staff import staff_check
+from core.staff import key_check, staff_check
 
 CFG = CONFIG
 CODE = CFG["currency_code"]
@@ -82,6 +82,9 @@ class Admin(commands.Cog):
         embed = discord.Embed(title="⚙️ Economy settings (this server)", color=discord.Color.blurple())
         embed.add_field(name="Values", value="\n".join(lines), inline=False)
         embed.add_field(name="Shop prices", value="\n".join(prices), inline=False)
+        key_role = cfg.get("key_role_id")
+        if key_role:
+            embed.add_field(name="🔑 Key Role (overrides everything)", value=f"<@&{key_role}>", inline=False)
         staff_ids = cfg.get("staff_role_ids") or []
         staff_text = ", ".join(f"<@&{rid}>" for rid in staff_ids) if staff_ids else "*(none set — Manage Server permission decides)*"
         embed.add_field(name="Staff roles (can use AH staff commands)", value=staff_text, inline=False)
@@ -159,6 +162,25 @@ class Admin(commands.Cog):
             db.clear_override(interaction.guild_id, "staff_role_ids")
             note = "No staff roles left — staff commands fall back to the Manage Server permission."
         await interaction.response.send_message(f"🛡️ {role.mention} removed. {note}", ephemeral=True)
+
+    @app_commands.command(name="setkeyrole", description="[Staff] Set the Key Role — the ONLY role that can use AH staff commands")
+    @app_commands.check(key_check)
+    async def setkeyrole(self, interaction: discord.Interaction, role: discord.Role):
+        db.set_override(interaction.guild_id, "key_role_id", str(role.id))
+        await interaction.response.send_message(
+            f"🔑 {role.mention} is now the **Key Role**. Only its holders can use or edit AH's staff commands — "
+            "admin permissions no longer substitute. The server owner can always change or remove the key.", ephemeral=True)
+
+    @app_commands.command(name="removekeyrole", description="[Staff] Remove the Key Role (staff roles / permissions decide again)")
+    @app_commands.check(key_check)
+    async def removekeyrole(self, interaction: discord.Interaction):
+        if not cfg_for(interaction.guild_id).get("key_role_id"):
+            await interaction.response.send_message("No Key Role is set in this server.", ephemeral=True)
+            return
+        db.clear_override(interaction.guild_id, "key_role_id")
+        await interaction.response.send_message(
+            "🔓 Key Role removed. Staff commands follow the staff roles again (or Manage Server if none are set).",
+            ephemeral=True)
 
     @app_commands.command(name="resetsetting", description="[Staff] Reset one edited value back to its default")
     @app_commands.check(staff_check)

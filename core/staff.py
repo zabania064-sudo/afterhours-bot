@@ -1,28 +1,59 @@
 """Who may use AH's staff commands.
 
-Rule, in order:
-1. The server owner always passes (nobody can lock the owner out).
-2. If staff roles are configured for the server (config.json "staff_role_ids",
-   or set live with /addstaffrole), the member must hold at least one of them.
-3. If no staff roles are configured, fall back to the Manage Server
-   Discord permission.
+Gate order:
+1. **Key Role** — if the server has set one (config "key_role_id" or
+   /setkeyrole), ONLY its holders pass. Admins included: admin permissions
+   do not substitute for the key. (Recovery is never lost: the server owner
+   can always manage the key itself — see can_manage_key — and can simply
+   re-grant the role, since the owner controls all roles.)
+2. **Staff roles** — if any are configured (/addstaffrole), holders pass.
+3. **Owner** — passes when no key is set.
+4. **Fallback** — with nothing configured, the Manage Server permission.
 """
 from core.settings import cfg_for
+
+
+def _holds(member, role_id: int) -> bool:
+    return any(role.id == role_id for role in getattr(member, "roles", []))
 
 
 def is_staff(interaction) -> bool:
     if interaction.guild is None or interaction.guild_id is None:
         return False
     member = interaction.user
+    cfg = cfg_for(interaction.guild_id)
+    key_role = cfg.get("key_role_id")
+    if key_role:
+        return _holds(member, int(key_role))
     if member.id == interaction.guild.owner_id:
         return True
-    role_ids = cfg_for(interaction.guild_id).get("staff_role_ids") or []
+    role_ids = cfg.get("staff_role_ids") or []
     if role_ids:
-        return any(role.id in role_ids for role in getattr(member, "roles", []))
+        return any(_holds(member, int(rid)) for rid in role_ids)
     perms = getattr(member, "guild_permissions", None)
     return bool(perms and perms.manage_guild)
+
+
+def can_manage_key(interaction) -> bool:
+    """Gate for /setkeyrole and /removekeyrole themselves: the server owner
+    always can (the recovery path), a current key holder can, and while no
+    key is set any staff member can set the first one."""
+    if interaction.guild is None or interaction.guild_id is None:
+        return False
+    member = interaction.user
+    if member.id == interaction.guild.owner_id:
+        return True
+    key_role = cfg_for(interaction.guild_id).get("key_role_id")
+    if key_role:
+        return _holds(member, int(key_role))
+    return is_staff(interaction)
 
 
 def staff_check(interaction) -> bool:
     """app_commands.check predicate shared by every staff command."""
     return is_staff(interaction)
+
+
+def key_check(interaction) -> bool:
+    """app_commands.check predicate for the key-management commands."""
+    return can_manage_key(interaction)
