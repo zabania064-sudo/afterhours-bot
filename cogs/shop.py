@@ -28,6 +28,64 @@ class Shop(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
+    # ---------- the staff board: ONE message in the staff channel that the
+    # bot keeps edited with the current pending list, so requests never get
+    # buried under chat flood ----------
+
+    def _board_embed(self, guild_id: int) -> discord.Embed:
+        pending = db.pending_requests(guild_id, limit=50)
+        embed = discord.Embed(title="🛒 Shop Requests — Pending Board", color=discord.Color.gold())
+        if not pending:
+            embed.description = "No pending requests. New purchases that need staff action will appear here."
+        else:
+            lines = []
+            for req in pending:
+                name = ITEMS.get(req["item_id"], {}).get("name", req["item_id"])
+                detail = f" — *{req['details']}*" if req["details"] else ""
+                lines.append(f"**#{req['id']}** <@{req['user_id']}> — **{name}** ({req['price']:,} {CODE}){detail}")
+            embed.description = "\n".join(lines)[:4000]
+        embed.set_footer(text="Handle with /approve <id> or /deny <id> (denials refund in full). This board updates itself.")
+        return embed
+
+    async def _refresh_board(self, guild: discord.Guild):
+        channel_id = cfg_for(guild.id)["shop"].get("staff_channel_id")
+        if not channel_id:
+            return
+        channel = guild.get_channel(int(channel_id))
+        if channel is None:
+            return
+        embed = self._board_embed(guild.id)
+        message_id = db.get_overrides(guild.id).get("board_message_id")
+        message = None
+        if message_id:
+            try:
+                message = await channel.fetch_message(int(message_id))
+            except (discord.NotFound, discord.HTTPException):
+                message = None
+        if message is None:
+            message = await channel.send(embed=embed)
+            db.set_override(guild.id, "board_message_id", str(message.id))
+        else:
+            await message.edit(embed=embed)
+
+    @commands.Cog.listener()
+    async def on_ready(self):
+        for guild in self.bot.guilds:
+            try:
+                await self._refresh_board(guild)
+            except Exception as exc:
+                print(f"board refresh failed for guild {guild.id}: {exc!r}")
+
+    @app_commands.command(name="setstaffchannel", description="[Staff] Set the channel where the shop request board lives")
+    @app_commands.checks.has_permissions(manage_guild=True)
+    async def setstaffchannel(self, interaction: discord.Interaction, channel: discord.TextChannel):
+        db.set_override(interaction.guild_id, "staff_channel_id", str(channel.id))
+        db.clear_override(interaction.guild_id, "board_message_id")
+        await self._refresh_board(interaction.guild)
+        await interaction.response.send_message(
+            f"📌 Shop board is live in {channel.mention} — every new request appears there and stays until it's handled. "
+            "New requests also post a notification in that channel.", ephemeral=True)
+
     # ---------------- browsing ----------------
 
     @app_commands.command(name="shop", description="Browse the After Hours shop")
@@ -92,6 +150,7 @@ class Shop(commands.Cog):
         if kind == "request" or spec.get("request"):
             req_id = db.create_request(guild_id, user_id, spec["id"], details or "", spec["price"])
             await self._notify_staff(interaction, req_id, spec, details)
+            await self._refresh_board(interaction.guild)
             await interaction.response.send_message(
                 f"Request **#{req_id}** sent to staff: **{spec['name']}** ({spec['price']:,} {CODE} paid). "
                 f"You'll be refunded in full if it's denied.")
@@ -179,6 +238,7 @@ class Shop(commands.Cog):
             await interaction.followup.send(f"Applying it failed ({exc}). The request is still pending.", ephemeral=True)
             return
         db.set_request_status(request_id, "approved")
+        await self._refresh_board(interaction.guild)
         await interaction.followup.send(f"✅ Request #{request_id} approved. {note}", ephemeral=True)
         try:
             await member.send(f"✅ Your shop request **{spec.get('name', req['item_id'])}** was approved. {note}")
@@ -222,6 +282,7 @@ class Shop(commands.Cog):
             return
         db.set_request_status(request_id, "denied")
         db.add_wallet(interaction.guild_id, req["user_id"], req["price"])
+        await self._refresh_board(interaction.guild)
         await interaction.response.send_message(
             f"❌ Request #{request_id} denied — **{req['price']:,}** {CODE} refunded to <@{req['user_id']}>.",
             ephemeral=True)

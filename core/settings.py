@@ -42,6 +42,8 @@ def cfg_for(guild_id: int) -> dict:
             for item in cfg["shop"]["items"]:
                 if item["id"] == item_id:
                     item["price"] = value
+        elif key == "staff_channel_id":
+            cfg["shop"]["staff_channel_id"] = value
         elif key in EDITABLE:
             node = cfg
             parts = key.split(".")
