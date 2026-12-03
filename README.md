@@ -29,7 +29,10 @@ phases are live; a phase's commands don't exist in the server until it's approve
   *(built)*, blackjack + roulette *(not yet)*, leaderboards *(built)*,
   achievements and missions *(not yet)*, **/help — a full command index
   grouped by category (economy, leveling, shop, gambling, staff) that only
-  lists commands from phases that are switched on** *(not yet)*
+  lists commands from phases that are switched on** *(not yet)*,
+  **/colors — a preset color list (names + hex codes, tap-to-copy) so members
+  can pick a personal-role color without hunting hex codes themselves**
+  *(not yet)*
 - **Phase 4 — activities:** fishing, mining, inventory, trading *(not yet built)*
 - **Final pass — output UI polish** *(after all phases)*: one consistent
   visual language across every command output — embed colors per category,
