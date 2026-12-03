@@ -1,0 +1,107 @@
+"""SQLite data layer for the After Hours economy bot.
+
+One row per (guild_id, user_id). All money/XP mutations go through here so
+balances can never be edited from two places at once.
+"""
+import sqlite3
+import threading
+import time
+from pathlib import Path
+
+DB_PATH = Path(__file__).resolve().parent.parent / "data" / "economy.db"
+
+_lock = threading.Lock()
+_conn: sqlite3.Connection | None = None
+
+
+def _connect() -> sqlite3.Connection:
+    global _conn
+    if _conn is None:
+        DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+        _conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+        _conn.row_factory = sqlite3.Row
+        _conn.execute("PRAGMA journal_mode=WAL")
+        _conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                guild_id       INTEGER NOT NULL,
+                user_id        INTEGER NOT NULL,
+                wallet         INTEGER NOT NULL DEFAULT 0,
+                bank           INTEGER NOT NULL DEFAULT 0,
+                xp             INTEGER NOT NULL DEFAULT 0,
+                level          INTEGER NOT NULL DEFAULT 0,
+                msg_count      INTEGER NOT NULL DEFAULT 0,
+                total_earned   INTEGER NOT NULL DEFAULT 0,
+                total_gambled  INTEGER NOT NULL DEFAULT 0,
+                total_won      INTEGER NOT NULL DEFAULT 0,
+                last_chat      REAL    NOT NULL DEFAULT 0,
+                last_xp        REAL    NOT NULL DEFAULT 0,
+                daily_last     REAL    NOT NULL DEFAULT 0,
+                daily_streak   INTEGER NOT NULL DEFAULT 0,
+                weekly_last    REAL    NOT NULL DEFAULT 0,
+                work_last      REAL    NOT NULL DEFAULT 0,
+                rep            INTEGER NOT NULL DEFAULT 0,
+                last_rep_given REAL    NOT NULL DEFAULT 0,
+                PRIMARY KEY (guild_id, user_id)
+            )
+            """
+        )
+        _conn.commit()
+    return _conn
+
+
+def get_user(guild_id: int, user_id: int) -> sqlite3.Row:
+    conn = _connect()
+    with _lock:
+        conn.execute(
+            "INSERT OR IGNORE INTO users (guild_id, user_id) VALUES (?, ?)",
+            (guild_id, user_id),
+        )
+        conn.commit()
+        cur = conn.execute(
+            "SELECT * FROM users WHERE guild_id = ? AND user_id = ?",
+            (guild_id, user_id),
+        )
+        return cur.fetchone()
+
+
+def update(guild_id: int, user_id: int, **fields) -> None:
+    if not fields:
+        return
+    conn = _connect()
+    cols = ", ".join(f"{k} = ?" for k in fields)
+    with _lock:
+        conn.execute(
+            f"UPDATE users SET {cols} WHERE guild_id = ? AND user_id = ?",
+            (*fields.values(), guild_id, user_id),
+        )
+        conn.commit()
+
+
+def add_wallet(guild_id: int, user_id: int, amount: int, *, earned: bool = False) -> int:
+    """Adjust wallet by amount (may be negative). Returns the new balance.
+    Callers must check affordability before subtracting."""
+    user = get_user(guild_id, user_id)
+    new_balance = max(0, user["wallet"] + amount)
+    fields = {"wallet": new_balance}
+    if earned and amount > 0:
+        fields["total_earned"] = user["total_earned"] + amount
+    update(guild_id, user_id, **fields)
+    return new_balance
+
+
+def leaderboard(guild_id: int, column: str, limit: int = 10) -> list[sqlite3.Row]:
+    allowed = {"wallet", "bank", "xp", "level", "total_earned", "rep", "total_won"}
+    if column not in allowed:
+        raise ValueError(f"bad leaderboard column: {column}")
+    conn = _connect()
+    with _lock:
+        cur = conn.execute(
+            f"SELECT * FROM users WHERE guild_id = ? ORDER BY {column} DESC, wallet + bank DESC LIMIT ?",
+            (guild_id, limit),
+        )
+        return cur.fetchall()
+
+
+def now() -> float:
+    return time.time()
