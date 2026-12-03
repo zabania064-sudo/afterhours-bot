@@ -74,6 +74,53 @@ class RequestsView(discord.ui.View):
         await interaction.response.edit_message(embed=self.embed(), view=self)
 
 
+class RoleClaimView(discord.ui.View):
+    """Self-claim picker shown when a Role Color buyer has no registered
+    personal role: they choose one of the roles only they wear, it becomes
+    their registered personal role, and the purchased color is applied —
+    all inside the purchase, no staff involved."""
+
+    def __init__(self, spec: dict, hex_details: str, roles: list[discord.Role]):
+        super().__init__(timeout=180)
+        self.spec = spec
+        self.hex = hex_details
+        select = discord.ui.Select(
+            placeholder="Pick your personal role…",
+            options=[discord.SelectOption(label=r.name[:100], value=str(r.id)) for r in roles])
+        select.callback = self._picked
+        self.add_item(select)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return True  # the buyer is whoever ran /buy; the message is ephemeral to them
+
+    async def _picked(self, interaction: discord.Interaction):
+        role = interaction.guild.get_role(int(interaction.data["values"][0]))
+        guild_id, user_id = interaction.guild_id, interaction.user.id
+        if role is None or role not in interaction.user.roles or len(role.members) != 1:
+            await interaction.response.edit_message(content="That role can't be claimed anymore — run /buy again.", view=None)
+            return
+        user = db.get_user(guild_id, user_id)
+        if user["wallet"] < self.spec["price"]:
+            await interaction.response.edit_message(
+                content=f"Not enough in your wallet anymore — **{self.spec['name']}** costs **{self.spec['price']:,}** {CODE}.", view=None)
+            return
+        db.add_wallet(guild_id, user_id, -self.spec["price"])
+        try:
+            db.set_personal_role(guild_id, user_id, role.id)
+            await role.edit(color=discord.Color(int(self.hex.lstrip("#"), 16)))
+        except Exception:
+            db.add_wallet(guild_id, user_id, self.spec["price"])
+            await interaction.response.edit_message(content="Applying the color failed — you were refunded.", view=None)
+            return
+        self.stop()
+        await interaction.response.edit_message(
+            content=f"🎨 **{role.name}** is now your registered personal role, colored **{self.hex.upper()}** "
+                    f"({self.spec['price']:,} {CODE} paid). Future Role Color buys apply to it directly.", view=None)
+
+    async def on_timeout(self):
+        self.stop()
+
+
 class Shop(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -199,8 +246,27 @@ class Shop(commands.Cog):
             await interaction.response.send_message("You already own a personal role.", ephemeral=True)
             return
         if kind == "role_color" and not db.get_personal_role(guild_id, user_id):
+            # Self-claim: if the buyer already wears a role that is ONLY theirs
+            # (hand-made or granted outside the shop), let them claim it as
+            # their personal role right inside this purchase — no staff needed,
+            # so this scales to any server size. Nothing is charged unless
+            # they pick a role and the color is applied.
+            member = interaction.user
+            top = interaction.guild.me.top_role.position
+            eligible = [r for r in member.roles
+                        if not r.is_default() and not r.managed
+                        and len(r.members) == 1 and r.position < top][:25]
+            if not eligible:
+                await interaction.response.send_message(
+                    "Role colors apply to your personal role — you don't have one registered yet, and none of the "
+                    "roles you wear is exclusively yours to claim. Buy **Personal Role** from the shop first, "
+                    "or ask staff to link a role for you.", ephemeral=True)
+                return
+            view = RoleClaimView(spec, details, eligible)
             await interaction.response.send_message(
-                "Role colors apply to your personal role — you don't own one yet.", ephemeral=True)
+                f"You don't have a registered personal role yet — pick which of your roles is yours, "
+                f"and **{spec['name']}** ({spec['price']:,} {CODE}) will apply to it. Nothing is charged until you pick.",
+                view=view, ephemeral=True)
             return
 
         # charge first; refunds happen on staff denial
