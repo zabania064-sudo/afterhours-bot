@@ -213,14 +213,20 @@ class Admin(commands.Cog):
 
     @app_commands.command(name="resetsetting", description="[Staff] Reset one edited value back to its default")
     @app_commands.check(staff_check)
-    @app_commands.choices(setting=[app_commands.Choice(name=label, value=key) for key, (label, _l, _h) in EDITABLE.items()]
-                          + [app_commands.Choice(name=f"Price: {i['name']}", value=f"price:{i['id']}") for i in CONFIG["shop"]["items"]])
-    async def resetsetting(self, interaction: discord.Interaction, setting: app_commands.Choice[str]):
-        if setting.value not in db.get_overrides(interaction.guild_id):
+    async def resetsetting(self, interaction: discord.Interaction, setting: str):
+        if setting not in db.get_overrides(interaction.guild_id):
             await interaction.response.send_message("That setting hasn't been edited in this server.", ephemeral=True)
             return
-        db.clear_override(interaction.guild_id, setting.value)
-        await interaction.response.send_message(f"↩️ **{setting.name}** reset to the default value.", ephemeral=True)
+        db.clear_override(interaction.guild_id, setting)
+        await interaction.response.send_message(f"↩️ **{setting}** reset to the default value.", ephemeral=True)
+
+    @resetsetting.autocomplete("setting")
+    async def _reset_autocomplete(self, interaction: discord.Interaction, current: str):
+        # Autocomplete instead of static choices: the choice list grows with
+        # the shop catalog and Discord caps static choices at 25. This lists
+        # only settings actually edited in this server — all a reset can touch.
+        keys = sorted(db.get_overrides(interaction.guild_id))
+        return [app_commands.Choice(name=k, value=k) for k in keys if current.lower() in k.lower()][:25]
 
 
 async def setup(bot: commands.Bot):
