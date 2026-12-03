@@ -27,7 +27,9 @@ phases are live; a phase's commands don't exist in the server until it's approve
   `shop.staff_channel_id` to get request notifications in a staff channel.
 - **Phase 3 — gambling & rankings:** /coinflip, /slots, /dice, /highlow
   *(built)*, blackjack + roulette *(not yet)*, leaderboards *(built)*,
-  achievements and missions *(not yet)*
+  achievements and missions *(not yet)*, **/help — a full command index
+  grouped by category (economy, leveling, shop, gambling, staff) that only
+  lists commands from phases that are switched on** *(not yet)*
 - **Phase 4 — activities:** fishing, mining, inventory, trading *(not yet built)*
 
 ## Setup
