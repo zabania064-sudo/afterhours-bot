@@ -129,7 +129,15 @@
         "description": "Your own custom role with a name you choose. Staff approve the name, the bot creates and assigns it."
       },
       {
-        "id": "role_color",
+        "id": "gradient_color",
+      "name": "Gradient Role Color",
+      "category": "Personalization",
+      "price": 1500,
+      "kind": "gradient_color",
+      "description": "A two-color gradient on your personal role. Give two hex colors, e.g. #008080 #DCB45F. Needs a boosted server (Discord's rule); if Discord rejects it you are refunded."
+    },
+    {
+      "id": "role_color",
         "name": "Custom Role Color",
         "category": "Personalization",
         "price": 750,

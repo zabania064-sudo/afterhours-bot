@@ -19,6 +19,7 @@ CODE = CONFIG["currency_code"]
 ITEMS = {item["id"]: item for item in CONFIG["shop"]["items"]}
 CATEGORIES = list(dict.fromkeys(item["category"] for item in CONFIG["shop"]["items"]))
 HEX_RE = re.compile(r"^#?[0-9a-fA-F]{6}$")
+HEX_FIND = re.compile(r"#?[0-9a-fA-F]{6}\b")
 
 
 def _item_choices():
@@ -107,15 +108,22 @@ class RoleClaimView(discord.ui.View):
         db.add_wallet(guild_id, user_id, -self.spec["price"])
         try:
             db.set_personal_role(guild_id, user_id, role.id)
-            await role.edit(color=discord.Color(int(self.hex.lstrip("#"), 16)))
+            if self.spec["kind"] == "gradient_color":
+                hexes = HEX_FIND.findall(self.hex or "")
+                await role.edit(color=discord.Color(int(hexes[0].lstrip("#"), 16)),
+                                secondary_color=discord.Color(int(hexes[1].lstrip("#"), 16)))
+                shown = f"{hexes[0].upper()} → {hexes[1].upper()} (gradient)"
+            else:
+                await role.edit(color=discord.Color(int(self.hex.lstrip("#"), 16)))
+                shown = self.hex.upper()
         except Exception:
             db.add_wallet(guild_id, user_id, self.spec["price"])
             await interaction.response.edit_message(content="Applying the color failed — you were refunded.", view=None)
             return
         self.stop()
         await interaction.response.edit_message(
-            content=f"🎨 **{role.name}** is now your registered personal role, colored **{self.hex.upper()}** "
-                    f"({self.spec['price']:,} {CODE} paid). Future Role Color buys apply to it directly.", view=None)
+            content=f"🎨 **{role.name}** is now your registered personal role, colored **{shown}** "
+                    f"({self.spec['price']:,} {CODE} paid). Future color buys apply to it directly.", view=None)
 
     async def on_timeout(self):
         self.stop()
@@ -232,6 +240,7 @@ class Shop(commands.Cog):
         needs_details = {
             "personal_role": "the name you want for your role",
             "role_color": "a hex color, e.g. #DCB45F",
+            "gradient_color": "two hex colors, e.g. #008080 #DCB45F",
             "nickname": "the nickname you want",
         }
         if kind in needs_details and not details:
@@ -242,10 +251,17 @@ class Shop(commands.Cog):
         if kind == "role_color" and not HEX_RE.match(details or ""):
             await interaction.response.send_message("That doesn't look like a hex color (example: #DCB45F).", ephemeral=True)
             return
+        if kind == "gradient_color":
+            hexes = HEX_FIND.findall(details or "")
+            if len(hexes) != 2:
+                await interaction.response.send_message(
+                    "A gradient needs exactly two hex colors (example: #008080 #DCB45F).", ephemeral=True)
+                return
+            details = " ".join(h if h.startswith("#") else f"#{h}" for h in hexes)
         if kind == "personal_role" and db.get_personal_role(guild_id, user_id):
             await interaction.response.send_message("You already own a personal role.", ephemeral=True)
             return
-        if kind == "role_color" and not db.get_personal_role(guild_id, user_id):
+        if kind in ("role_color", "gradient_color") and not db.get_personal_role(guild_id, user_id):
             # Self-claim: if the buyer already wears a role that is ONLY theirs
             # (hand-made or granted outside the shop), let them claim it as
             # their personal role right inside this purchase — no staff needed,
@@ -301,6 +317,18 @@ class Shop(commands.Cog):
             color = discord.Color(int(details.lstrip("#"), 16))
             await role.edit(color=color)
             return f"🎨 Your personal role **{role.name}** is now {details.upper()}."
+        if kind == "gradient_color":
+            role_id = db.get_personal_role(interaction.guild_id, member.id)
+            role = interaction.guild.get_role(role_id)
+            if role is None:
+                raise RuntimeError("your personal role no longer exists")
+            hexes = HEX_FIND.findall(details or "")
+            primary = discord.Color(int(hexes[0].lstrip("#"), 16))
+            secondary = discord.Color(int(hexes[1].lstrip("#"), 16))
+            await role.edit(color=primary, secondary_color=secondary)
+            return (f"🌈 Your personal role **{role.name}** now fades "
+                    f"{hexes[0].upper()} → {hexes[1].upper()} (gradient needs a boosted server — "
+                    "if it shows as a solid color, that's Discord's boost gate).")
         if kind == "auto_role":
             role = discord.utils.get(interaction.guild.roles, name=spec["role"])
             if role is None:
