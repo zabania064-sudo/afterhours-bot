@@ -21,7 +21,7 @@ phases are live; a phase's commands don't exist in the server until it's approve
 - **Phase 2 — shop & profiles (BUILT):** shop with categories (Personalization,
   Roles, Privileges, Collectibles, Seasonal), /buy with details, personal roles
   and role colors, custom nicknames, voice channels, featured member and emoji
-  suggestions via a staff-approval queue (/requests, /approve, /deny — denials
+  suggestions via a staff-approval queue (/requests, /approvepurchase, /deny — denials
   refund in full), collectibles shown on /profile. The catalog (names, prices,
   categories) lives in `config.json` under `shop.items`; set
   `shop.staff_channel_id` to get request notifications in a staff channel.

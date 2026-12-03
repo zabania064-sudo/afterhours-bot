@@ -44,7 +44,7 @@ class Shop(commands.Cog):
                 detail = f" — *{req['details']}*" if req["details"] else ""
                 lines.append(f"**#{req['id']}** <@{req['user_id']}> — **{name}** ({req['price']:,} {CODE}){detail}")
             embed.description = "\n".join(lines)[:4000]
-        embed.set_footer(text="Handle with /approve <id> or /deny <id> (denials refund in full). This board updates itself.")
+        embed.set_footer(text="Handle with /approvepurchase <id> or /deny <id> (denials refund in full). This board updates itself.")
         return embed
 
     async def _refresh_board(self, guild: discord.Guild):
@@ -201,7 +201,7 @@ class Shop(commands.Cog):
         await channel.send(
             f"🛎️ **Shop request #{req_id}** — {interaction.user.mention} bought **{spec['name']}** "
             f"({spec['price']:,} {CODE}). Details: {details or '—'}\n"
-            f"Approve with /approve {req_id} or deny with /deny {req_id} (denial refunds the buyer).")
+            f"Approve with /approvepurchase {req_id} or deny with /deny {req_id} (denial refunds the buyer).")
 
     @app_commands.command(name="requests", description="[Staff] List pending shop requests")
     @app_commands.checks.has_permissions(manage_guild=True)
@@ -214,7 +214,7 @@ class Shop(commands.Cog):
                  f"({r['price']:,} {CODE}) · details: {r['details'] or '—'}" for r in rows]
         await interaction.response.send_message("\n".join(lines), ephemeral=True)
 
-    @app_commands.command(name="approve", description="[Staff] Approve a shop request and apply its effect")
+    @app_commands.command(name="approvepurchase", description="[Staff] Approve a shop purchase request and apply its effect")
     @app_commands.checks.has_permissions(manage_guild=True)
     async def approve(self, interaction: discord.Interaction, request_id: int):
         await interaction.response.defer(ephemeral=True)
