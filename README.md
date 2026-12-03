@@ -31,6 +31,10 @@ phases are live; a phase's commands don't exist in the server until it's approve
   grouped by category (economy, leveling, shop, gambling, staff) that only
   lists commands from phases that are switched on** *(not yet)*
 - **Phase 4 — activities:** fishing, mining, inventory, trading *(not yet built)*
+- **Final pass — output UI polish** *(after all phases)*: one consistent
+  visual language across every command output — embed colors per category,
+  uniform currency/number formatting, footers, tidy error messages — so the
+  whole bot reads as one designed product, not four phases bolted together
 
 ## Setup
 
