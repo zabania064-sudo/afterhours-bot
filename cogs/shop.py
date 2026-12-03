@@ -24,6 +24,55 @@ def _item_choices():
     return [app_commands.Choice(name=i["name"], value=i["id"]) for i in CONFIG["shop"]["items"]]
 
 
+class RequestsView(discord.ui.View):
+    """Mudae-style paginated browser for the pending-request queue:
+    arrow buttons flip pages like a book; only the staff member who
+    opened it can turn its pages."""
+
+    PER_PAGE = 5
+
+    def __init__(self, rows, author_id: int):
+        super().__init__(timeout=300)
+        self.rows = rows
+        self.author_id = author_id
+        self.page = 0
+
+    @property
+    def max_page(self) -> int:
+        return max(0, (len(self.rows) - 1) // self.PER_PAGE)
+
+    def embed(self) -> discord.Embed:
+        start = self.page * self.PER_PAGE
+        chunk = self.rows[start:start + self.PER_PAGE]
+        embed = discord.Embed(title="🛒 Pending shop requests", color=discord.Color.gold())
+        lines = []
+        for req in chunk:
+            name = ITEMS.get(req["item_id"], {}).get("name", req["item_id"])
+            detail = f" — *{req['details']}*" if req["details"] else ""
+            lines.append(f"**#{req['id']}** <@{req['user_id']}> — **{name}** ({req['price']:,} {CODE}){detail}")
+        embed.description = "\n".join(lines) if lines else "No pending requests."
+        embed.set_footer(text=f"Page {self.page + 1} of {self.max_page + 1} • Handle with /approvepurchase <id> or /deny <id>")
+        self.prev_button.disabled = self.page <= 0
+        self.next_button.disabled = self.page >= self.max_page
+        return embed
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.author_id:
+            await interaction.response.send_message("This is someone else's list — run /requests to open your own.", ephemeral=True)
+            return False
+        return True
+
+    @discord.ui.button(label="◀", style=discord.ButtonStyle.secondary)
+    async def prev_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self.page -= 1
+        await interaction.response.edit_message(embed=self.embed(), view=self)
+
+    @discord.ui.button(label="▶", style=discord.ButtonStyle.secondary)
+    async def next_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self.page += 1
+        await interaction.response.edit_message(embed=self.embed(), view=self)
+
+
 class Shop(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -203,16 +252,15 @@ class Shop(commands.Cog):
             f"({spec['price']:,} {CODE}). Details: {details or '—'}\n"
             f"Approve with /approvepurchase {req_id} or deny with /deny {req_id} (denial refunds the buyer).")
 
-    @app_commands.command(name="requests", description="[Staff] List pending shop requests")
+    @app_commands.command(name="requests", description="[Staff] Browse pending shop requests (arrow buttons flip pages)")
     @app_commands.checks.has_permissions(manage_guild=True)
     async def requests(self, interaction: discord.Interaction):
-        rows = db.pending_requests(interaction.guild_id)
+        rows = db.pending_requests(interaction.guild_id, limit=200)
         if not rows:
             await interaction.response.send_message("No pending requests.", ephemeral=True)
             return
-        lines = [f"**#{r['id']}** — <@{r['user_id']}> · **{ITEMS.get(r['item_id'], {}).get('name', r['item_id'])}** "
-                 f"({r['price']:,} {CODE}) · details: {r['details'] or '—'}" for r in rows]
-        await interaction.response.send_message("\n".join(lines), ephemeral=True)
+        view = RequestsView(rows, interaction.user.id)
+        await interaction.response.send_message(embed=view.embed(), view=view, ephemeral=True)
 
     @app_commands.command(name="approvepurchase", description="[Staff] Approve a shop purchase request and apply its effect")
     @app_commands.checks.has_permissions(manage_guild=True)
