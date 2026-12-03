@@ -76,6 +76,10 @@ class AfterHoursBot(commands.Bot):
         if str(guild.id) == os.environ.get("TEST_GUILD_ID"):
             await self._sync_test_guild()
 
+    async def on_interaction(self, interaction: discord.Interaction):
+        cmd = interaction.command.name if interaction.command else "?"
+        print(f"interaction: /{cmd} from user {interaction.user.id} in guild {interaction.guild_id}", flush=True)
+
     async def on_ready(self):
         print(f"Logged in as {self.user} (id {self.user.id})")
 
