@@ -1,10 +1,12 @@
-"""Staff tools: event payouts, balance adjustments, rank-role setup."""
+"""Staff tools: event payouts, balance adjustments, rank-role setup, and
+live economy settings (/settings, /edit, /editprice, /resetsetting)."""
 import discord
 from discord import app_commands
 from discord.ext import commands
 
 from core import db
 from core.config import CONFIG
+from core.settings import EDITABLE, cfg_for
 
 CFG = CONFIG
 CODE = CFG["currency_code"]
@@ -52,6 +54,78 @@ class Admin(commands.Cog):
         msg.append("Note: drag the bot's role ABOVE these roles in Server Settings → Roles, "
                    "or it can't assign them on level-up.")
         await interaction.response.send_message("\n".join(msg), ephemeral=True)
+
+    # ---------- live economy settings ----------
+
+    @app_commands.command(name="settings", description="[Staff] View this server's current economy settings")
+    @app_commands.checks.has_permissions(manage_guild=True)
+    async def settings(self, interaction: discord.Interaction):
+        cfg = cfg_for(interaction.guild_id)
+        overrides = db.get_overrides(interaction.guild_id)
+        lines = []
+        for key, (label, _lo, _hi) in EDITABLE.items():
+            node = cfg
+            for part in key.split("."):
+                node = node[part]
+            mark = " *(edited)*" if key in overrides else ""
+            lines.append(f"**{label}**: {node:,}{mark}")
+        prices = [f"**{i['name']}**: {i['price']:,} {CODE}" + (" *(edited)*" if f"price:{i['id']}" in overrides else "")
+                  for i in cfg["shop"]["items"]]
+        embed = discord.Embed(title="⚙️ Economy settings (this server)", color=discord.Color.blurple())
+        embed.add_field(name="Values", value="\n".join(lines), inline=False)
+        embed.add_field(name="Shop prices", value="\n".join(prices), inline=False)
+        embed.set_footer(text="Change with /edit and /editprice — /resetsetting restores a default.")
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+
+    @app_commands.command(name="edit", description="[Staff] Edit an economy value for this server (cooldowns, rewards, bet limits)")
+    @app_commands.choices(setting=[app_commands.Choice(name=label, value=key) for key, (label, _l, _h) in EDITABLE.items()])
+    async def edit(self, interaction: discord.Interaction, setting: app_commands.Choice[str], value: int):
+        label, lo, hi = EDITABLE[setting.value]
+        if not lo <= value <= hi:
+            await interaction.response.send_message(f"{label} must be between {lo:,} and {hi:,}.", ephemeral=True)
+            return
+        # keep min/max pairs sane against the effective config
+        cfg = cfg_for(interaction.guild_id)
+        if setting.value.endswith(".min"):
+            sibling = setting.value[:-4] + ".max"
+            node = cfg
+            for part in sibling.split("."):
+                node = node[part]
+            if value > node:
+                await interaction.response.send_message(
+                    f"That would put the minimum above the current maximum ({node:,}). Raise the maximum first.", ephemeral=True)
+                return
+        if setting.value.endswith(".max"):
+            sibling = setting.value[:-4] + ".min"
+            node = cfg
+            for part in sibling.split("."):
+                node = node[part]
+            if value < node:
+                await interaction.response.send_message(
+                    f"That would put the maximum below the current minimum ({node:,}). Lower the minimum first.", ephemeral=True)
+                return
+        db.set_override(interaction.guild_id, setting.value, str(value))
+        await interaction.response.send_message(f"⚙️ **{label}** is now **{value:,}** for this server.", ephemeral=True)
+
+    @app_commands.command(name="editprice", description="[Staff] Change a shop item's price for this server")
+    @app_commands.choices(item=[app_commands.Choice(name=i["name"], value=i["id"]) for i in CONFIG["shop"]["items"]])
+    async def editprice(self, interaction: discord.Interaction, item: app_commands.Choice[str], price: int):
+        if not 0 <= price <= 100_000_000:
+            await interaction.response.send_message("Price must be between 0 and 100,000,000.", ephemeral=True)
+            return
+        db.set_override(interaction.guild_id, f"price:{item.value}", str(price))
+        name = next(i["name"] for i in CONFIG["shop"]["items"] if i["id"] == item.value)
+        await interaction.response.send_message(f"⚙️ **{name}** now costs **{price:,}** {CODE} in this server.", ephemeral=True)
+
+    @app_commands.command(name="resetsetting", description="[Staff] Reset one edited value back to its default")
+    @app_commands.choices(setting=[app_commands.Choice(name=label, value=key) for key, (label, _l, _h) in EDITABLE.items()]
+                          + [app_commands.Choice(name=f"Price: {i['name']}", value=f"price:{i['id']}") for i in CONFIG["shop"]["items"]])
+    async def resetsetting(self, interaction: discord.Interaction, setting: app_commands.Choice[str]):
+        if setting.value not in db.get_overrides(interaction.guild_id):
+            await interaction.response.send_message("That setting hasn't been edited in this server.", ephemeral=True)
+            return
+        db.clear_override(interaction.guild_id, setting.value)
+        await interaction.response.send_message(f"↩️ **{setting.name}** reset to the default value.", ephemeral=True)
 
 
 async def setup(bot: commands.Bot):

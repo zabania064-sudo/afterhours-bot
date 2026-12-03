@@ -72,6 +72,16 @@ def _connect() -> sqlite3.Connection:
         )
         _conn.execute(
             """
+            CREATE TABLE IF NOT EXISTS settings (
+                guild_id INTEGER NOT NULL,
+                key      TEXT    NOT NULL,
+                value    TEXT    NOT NULL,
+                PRIMARY KEY (guild_id, key)
+            )
+            """
+        )
+        _conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS user_items (
                 guild_id INTEGER NOT NULL,
                 user_id  INTEGER NOT NULL,
@@ -204,6 +214,30 @@ def add_user_item(guild_id: int, user_id: int, item_id: str) -> None:
             "INSERT OR IGNORE INTO user_items (guild_id, user_id, item_id) VALUES (?, ?, ?)",
             (guild_id, user_id, item_id),
         )
+        conn.commit()
+
+
+def get_overrides(guild_id: int) -> dict[str, str]:
+    conn = _connect()
+    with _lock:
+        rows = conn.execute("SELECT key, value FROM settings WHERE guild_id = ?", (guild_id,)).fetchall()
+        return {r["key"]: r["value"] for r in rows}
+
+
+def set_override(guild_id: int, key: str, value: str) -> None:
+    conn = _connect()
+    with _lock:
+        conn.execute(
+            "INSERT OR REPLACE INTO settings (guild_id, key, value) VALUES (?, ?, ?)",
+            (guild_id, key, value),
+        )
+        conn.commit()
+
+
+def clear_override(guild_id: int, key: str) -> None:
+    conn = _connect()
+    with _lock:
+        conn.execute("DELETE FROM settings WHERE guild_id = ? AND key = ?", (guild_id, key))
         conn.commit()
 
 

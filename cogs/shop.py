@@ -12,6 +12,7 @@ from discord.ext import commands
 
 from core import db
 from core.config import CONFIG
+from core.settings import cfg_for, items_for
 
 CODE = CONFIG["currency_code"]
 ITEMS = {item["id"]: item for item in CONFIG["shop"]["items"]}
@@ -20,8 +21,7 @@ HEX_RE = re.compile(r"^#?[0-9a-fA-F]{6}$")
 
 
 def _item_choices():
-    return [app_commands.Choice(name=f"{i['name']} — {i['price']:,} {CODE}", value=i["id"])
-            for i in CONFIG["shop"]["items"]]
+    return [app_commands.Choice(name=i["name"], value=i["id"]) for i in CONFIG["shop"]["items"]]
 
 
 class Shop(commands.Cog):
@@ -37,7 +37,7 @@ class Shop(commands.Cog):
         embed = discord.Embed(title="🌙 After Hours Shop", color=discord.Color.gold())
         for cat in cats:
             lines = []
-            for item in CONFIG["shop"]["items"]:
+            for item in cfg_for(interaction.guild_id)["shop"]["items"]:
                 if item["category"] != cat:
                     continue
                 mode = "staff approval" if item["kind"] == "request" or item.get("request") else "instant"
@@ -53,7 +53,7 @@ class Shop(commands.Cog):
     @app_commands.choices(item=_item_choices())
     async def buy(self, interaction: discord.Interaction, item: app_commands.Choice[str],
                   details: str | None = None):
-        spec = ITEMS[item.value]
+        spec = items_for(interaction.guild_id)[item.value]
         guild_id, user_id = interaction.guild_id, interaction.user.id
         user = db.get_user(guild_id, user_id)
 

@@ -8,6 +8,7 @@ from discord.ext import commands
 
 from core import db
 from core.config import CONFIG
+from core.settings import cfg_for
 
 CFG = CONFIG
 
@@ -54,19 +55,20 @@ class Levels(commands.Cog):
         self._last_message[message.author.id] = content
 
         guild_id, user_id = message.guild.id, message.author.id
+        cfg = cfg_for(guild_id)
         user = db.get_user(guild_id, user_id)
         now = time.time()
         fields: dict = {"msg_count": user["msg_count"] + 1}
 
-        if now - user["last_chat"] >= CFG["chat_reward"]["cooldown_seconds"]:
-            reward = random.randint(CFG["chat_reward"]["min"], CFG["chat_reward"]["max"])
+        if now - user["last_chat"] >= cfg["chat_reward"]["cooldown_seconds"]:
+            reward = random.randint(cfg["chat_reward"]["min"], cfg["chat_reward"]["max"])
             fields["last_chat"] = now
             fields["wallet"] = user["wallet"] + reward
             fields["total_earned"] = user["total_earned"] + reward
 
         leveled_up = False
-        if now - user["last_xp"] >= CFG["xp_gain"]["cooldown_seconds"]:
-            gained = random.randint(CFG["xp_gain"]["min"], CFG["xp_gain"]["max"])
+        if now - user["last_xp"] >= cfg["xp_gain"]["cooldown_seconds"]:
+            gained = random.randint(cfg["xp_gain"]["min"], cfg["xp_gain"]["max"])
             new_total = user["xp"] + gained
             old_level, _, _ = level_progress(user["xp"])
             new_level, _, _ = level_progress(new_total)
@@ -75,7 +77,7 @@ class Levels(commands.Cog):
             fields["level"] = new_level
             leveled_up = new_level > old_level
             if leveled_up:
-                bonus = new_level * CFG["level_up_bonus_per_level"]
+                bonus = new_level * cfg["level_up_bonus_per_level"]
                 fields["wallet"] = fields.get("wallet", user["wallet"]) + bonus
                 fields["total_earned"] = fields.get("total_earned", user["total_earned"]) + bonus
 
@@ -102,7 +104,7 @@ class Levels(commands.Cog):
                     note = f" New rank unlocked: **{rank}**"
                 except discord.Forbidden:
                     note = ""
-        bonus = new_level * CFG["level_up_bonus_per_level"]
+        bonus = new_level * cfg_for(message.guild.id)["level_up_bonus_per_level"]
         await message.channel.send(
             f"🌙 {member.mention} reached **Level {new_level}**! "
             f"Level-up bonus: **{bonus:,}** {CFG['currency_code']}.{note}"

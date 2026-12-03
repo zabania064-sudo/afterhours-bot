@@ -1,0 +1,55 @@
+"""Per-server settings: staff can override economy tunables in Discord with
+/edit, without touching config.json or restarting the bot.
+
+Effective config = config.json defaults + the guild's overrides from the DB.
+Overrides are stored as dotted keys (e.g. "daily.base") or "price:<item_id>"
+for shop prices.
+"""
+import copy
+
+from core import db
+from core.config import CONFIG
+
+# key -> (label, min_value, max_value)
+EDITABLE = {
+    "chat_reward.min": ("Chat reward minimum (AHC)", 0, 100000),
+    "chat_reward.max": ("Chat reward maximum (AHC)", 0, 100000),
+    "chat_reward.cooldown_seconds": ("Chat reward cooldown (seconds)", 0, 86400),
+    "xp_gain.min": ("Chat XP minimum", 0, 100000),
+    "xp_gain.max": ("Chat XP maximum", 0, 100000),
+    "xp_gain.cooldown_seconds": ("XP cooldown (seconds)", 0, 86400),
+    "daily.base": ("Daily reward base (AHC)", 0, 10000000),
+    "daily.streak_bonus_per_day": ("Daily streak bonus per day (AHC)", 0, 1000000),
+    "weekly.amount": ("Weekly reward (AHC)", 0, 10000000),
+    "work.cooldown_seconds": ("Work cooldown (seconds)", 0, 604800),
+    "gambling.min_bet": ("Minimum bet (AHC)", 1, 10000000),
+    "gambling.max_bet": ("Maximum bet (AHC)", 1, 100000000),
+    "gambling.cooldown_seconds": ("Gambling cooldown (seconds)", 0, 3600),
+    "level_up_bonus_per_level": ("Level-up bonus per level (AHC)", 0, 1000000),
+}
+
+
+def cfg_for(guild_id: int) -> dict:
+    """The effective config for a guild: defaults + that guild's overrides."""
+    cfg = copy.deepcopy(CONFIG)
+    for key, raw in db.get_overrides(guild_id).items():
+        try:
+            value = int(raw)
+        except ValueError:
+            continue
+        if key.startswith("price:"):
+            item_id = key[len("price:"):]
+            for item in cfg["shop"]["items"]:
+                if item["id"] == item_id:
+                    item["price"] = value
+        elif key in EDITABLE:
+            node = cfg
+            parts = key.split(".")
+            for part in parts[:-1]:
+                node = node[part]
+            node[parts[-1]] = value
+    return cfg
+
+
+def items_for(guild_id: int) -> dict:
+    return {item["id"]: item for item in cfg_for(guild_id)["shop"]["items"]}

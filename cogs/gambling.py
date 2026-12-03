@@ -8,8 +8,8 @@ from discord.ext import commands
 
 from core import db
 from core.config import CONFIG
+from core.settings import cfg_for
 
-CFG = CONFIG["gambling"]
 CODE = CONFIG["currency_code"]
 
 SLOT_SYMBOLS = ["🍋", "🍒", "🔔", "⭐", "🌙", "💎"]
@@ -23,12 +23,13 @@ class Gambling(commands.Cog):
 
     def _place_bet(self, interaction: discord.Interaction, bet: int) -> str | None:
         """Validates and deducts a bet. Returns an error message, or None on success."""
-        if bet < CFG["min_bet"]:
-            return f"Minimum bet is **{CFG['min_bet']:,}** {CODE}."
-        if bet > CFG["max_bet"]:
-            return f"Maximum bet is **{CFG['max_bet']:,}** {CODE}."
+        limits = cfg_for(interaction.guild_id)["gambling"]
+        if bet < limits["min_bet"]:
+            return f"Minimum bet is **{limits['min_bet']:,}** {CODE}."
+        if bet > limits["max_bet"]:
+            return f"Maximum bet is **{limits['max_bet']:,}** {CODE}."
         now = time.time()
-        if now - self._last_bet.get(interaction.user.id, 0) < CFG["cooldown_seconds"]:
+        if now - self._last_bet.get(interaction.user.id, 0) < limits["cooldown_seconds"]:
             return "Slow down — wait a few seconds between bets."
         user = db.get_user(interaction.guild_id, interaction.user.id)
         if bet > user["wallet"]:

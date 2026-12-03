@@ -9,6 +9,7 @@ from discord.ext import commands
 
 from core import db
 from core.config import CONFIG
+from core.settings import cfg_for
 
 CFG = CONFIG
 EMOJI = CFG["currency_emoji"]
@@ -46,9 +47,10 @@ class Economy(commands.Cog):
                 f"You already claimed today's reward. Next one in **{hours}h {mins}m**.", ephemeral=True
             )
             return
+        daily_cfg = cfg_for(interaction.guild_id)["daily"]
         streak = user["daily_streak"] + 1 if last and (now.date() - last.date()).days == 1 else 1
-        bonus = min(streak - 1, CFG["daily"]["streak_bonus_cap_days"]) * CFG["daily"]["streak_bonus_per_day"]
-        amount = CFG["daily"]["base"] + bonus
+        bonus = min(streak - 1, daily_cfg["streak_bonus_cap_days"]) * daily_cfg["streak_bonus_per_day"]
+        amount = daily_cfg["base"] + bonus
         db.update(interaction.guild_id, interaction.user.id, daily_last=time.time(), daily_streak=streak)
         db.add_wallet(interaction.guild_id, interaction.user.id, amount, earned=True)
         await interaction.response.send_message(
@@ -65,7 +67,7 @@ class Economy(commands.Cog):
                 f"Weekly reward already claimed. Next one in **{days}d {hours}h**.", ephemeral=True
             )
             return
-        amount = CFG["weekly"]["amount"]
+        amount = cfg_for(interaction.guild_id)["weekly"]["amount"]
         db.update(interaction.guild_id, interaction.user.id, weekly_last=time.time())
         db.add_wallet(interaction.guild_id, interaction.user.id, amount, earned=True)
         await interaction.response.send_message(f"Weekly reward claimed: {fmt(amount)}")
@@ -73,14 +75,15 @@ class Economy(commands.Cog):
     @app_commands.command(name="work", description="Work a random night job for AH Credits")
     async def work(self, interaction: discord.Interaction):
         user = db.get_user(interaction.guild_id, interaction.user.id)
-        remaining = user["work_last"] + CFG["work"]["cooldown_seconds"] - time.time()
+        work_cfg = cfg_for(interaction.guild_id)["work"]
+        remaining = user["work_last"] + work_cfg["cooldown_seconds"] - time.time()
         if remaining > 0:
             mins, secs = int(remaining // 60), int(remaining % 60)
             await interaction.response.send_message(
                 f"You're still tired from your last shift. Rest **{mins}m {secs}s** more.", ephemeral=True
             )
             return
-        job = random.choice(CFG["work"]["jobs"])
+        job = random.choice(work_cfg["jobs"])
         amount = random.randint(job["min"], job["max"])
         db.update(interaction.guild_id, interaction.user.id, work_last=time.time())
         db.add_wallet(interaction.guild_id, interaction.user.id, amount, earned=True)
