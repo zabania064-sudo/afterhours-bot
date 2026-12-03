@@ -40,10 +40,14 @@ class Admin(commands.Cog):
     @app_commands.checks.has_permissions(manage_guild=True)
     async def setupranks(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
-        created, existing = [], []
+        created, existing, cleaned = [], [], 0
         for entry in CFG["ranks"]:
-            if discord.utils.get(interaction.guild.roles, name=entry["role"]):
+            matches = [r for r in interaction.guild.roles if r.name == entry["role"]]
+            if matches:
                 existing.append(entry["role"])
+                for dup in matches[1:]:  # self-heal duplicates from earlier double runs
+                    await dup.delete(reason="Duplicate rank role")
+                    cleaned += 1
             else:
                 await interaction.guild.create_role(name=entry["role"], mentionable=False)
                 created.append(entry["role"])
@@ -52,6 +56,8 @@ class Admin(commands.Cog):
             msg.append("Created: " + ", ".join(created))
         if existing:
             msg.append("Already existed: " + ", ".join(existing))
+        if cleaned:
+            msg.append(f"Cleaned up {cleaned} duplicate role(s).")
         msg.append("Note: drag the bot's role ABOVE these roles in Server Settings → Roles, "
                    "or it can't assign them on level-up.")
         await interaction.followup.send("\n".join(msg))
@@ -79,6 +85,7 @@ class Admin(commands.Cog):
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     @app_commands.command(name="edit", description="[Staff] Edit an economy value for this server (cooldowns, rewards, bet limits)")
+    @app_commands.checks.has_permissions(manage_guild=True)
     @app_commands.choices(setting=[app_commands.Choice(name=label, value=key) for key, (label, _l, _h) in EDITABLE.items()])
     async def edit(self, interaction: discord.Interaction, setting: app_commands.Choice[str], value: int):
         label, lo, hi = EDITABLE[setting.value]
@@ -109,6 +116,7 @@ class Admin(commands.Cog):
         await interaction.response.send_message(f"⚙️ **{label}** is now **{value:,}** for this server.", ephemeral=True)
 
     @app_commands.command(name="editprice", description="[Staff] Change a shop item's price for this server")
+    @app_commands.checks.has_permissions(manage_guild=True)
     @app_commands.choices(item=[app_commands.Choice(name=i["name"], value=i["id"]) for i in CONFIG["shop"]["items"]])
     async def editprice(self, interaction: discord.Interaction, item: app_commands.Choice[str], price: int):
         if not 0 <= price <= 100_000_000:
@@ -119,6 +127,7 @@ class Admin(commands.Cog):
         await interaction.response.send_message(f"⚙️ **{name}** now costs **{price:,}** {CODE} in this server.", ephemeral=True)
 
     @app_commands.command(name="resetsetting", description="[Staff] Reset one edited value back to its default")
+    @app_commands.checks.has_permissions(manage_guild=True)
     @app_commands.choices(setting=[app_commands.Choice(name=label, value=key) for key, (label, _l, _h) in EDITABLE.items()]
                           + [app_commands.Choice(name=f"Price: {i['name']}", value=f"price:{i['id']}") for i in CONFIG["shop"]["items"]])
     async def resetsetting(self, interaction: discord.Interaction, setting: app_commands.Choice[str]):

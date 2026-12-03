@@ -31,6 +31,25 @@ class AfterHoursBot(commands.Bot):
         # proxy. discord.py does not read HTTPS_PROXY by itself, so pass it in.
         proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
         super().__init__(command_prefix="!", intents=intents, proxy=proxy)
+        self.tree.on_error = self._on_tree_error
+
+    async def _on_tree_error(self, interaction: discord.Interaction, error: Exception):
+        """Never leave a user staring at 'The application did not respond':
+        explain permission failures, and surface anything else plainly."""
+        from discord import app_commands
+        if isinstance(error, (app_commands.MissingPermissions, app_commands.CheckFailure)):
+            text = "⛔ You don't have the staff permission that command needs (Manage Server / Manage Roles)."
+        else:
+            name = interaction.command.name if interaction.command else "?"
+            print(f"Command error in /{name}: {error!r}")
+            text = "⚠️ That command hit an error — it's been logged. Try again in a moment."
+        try:
+            if interaction.response.is_done():
+                await interaction.followup.send(text, ephemeral=True)
+            else:
+                await interaction.response.send_message(text, ephemeral=True)
+        except Exception:
+            pass
 
     async def setup_hook(self):
         for cog in COGS:
