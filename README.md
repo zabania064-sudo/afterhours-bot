@@ -4,27 +4,25 @@ A full server economy + progression bot in Python (discord.py): virtual currency
 (**AH Credits / AHC**), wallet & bank, daily/weekly streaks, jobs, gambling,
 XP levels with rank roles, leaderboards, profiles and reputation.
 
-## What's in v1 (built)
+## Phases (the owner's test plan)
 
-- **Chat activity rewards** — chatting earns AHC + XP, with per-user cooldowns and
-  anti-spam (minimum message length, repeated-message filter)
-- **/daily** with streak bonuses, **/weekly**, **/work** (random night jobs, 1h cooldown)
-- **Wallet & bank** — /balance, /deposit, /withdraw, /pay
-- **Leveling** — XP curve with level-up AHC bonuses and automatic **rank roles**
-  (Lvl 5 Regular → Lvl 100 Eternal Night; run /setupranks once as staff)
-- **Gambling (wallet money only)** — /coinflip, /slots, /dice, /highlow,
-  with min/max bets and per-user cooldowns
-- **/profile** and **/rank** cards, **/rep** (one reputation point per day)
-- **Leaderboards** — richest, highest level, top earners, most active,
-  biggest gambling winners, most reputation
-- **Staff tools** — /give and /take for event rewards (Manage Server permission)
+Features unlock phase by phase. `config.json` → `enabled_phases` controls which
+phases are live; a phase's commands don't exist in the server until it's approved.
 
-## Roadmap (specced, not yet built)
-
-- Blackjack and roulette
-- Shop system with categories (Personalization, Roles, Privileges, Collectibles,
-  Seasonal) + staff-approval request queue for role/nickname/voice-channel perks
-- Fishing & mining with inventory, item trading, achievements, missions/quests
+- **Phase 1 — economy core (BUILT, ready to test):** chat activity rewards
+  (AHC + XP, per-user cooldowns, anti-spam), **/daily** with streak bonuses,
+  **/weekly**, **/work** (random night jobs), **wallet & bank**
+  (/balance, /deposit, /withdraw, /pay), **leveling** with level-up bonuses and
+  automatic rank roles (Lvl 5 Regular → Lvl 100 Eternal Night), staff tools
+  (/give, /take for event rewards, /setupranks)
+- **Phase 2 — shop & profiles:** shop with categories (Personalization, Roles,
+  Privileges, Collectibles, Seasonal), personal roles, role colors, purchases
+  with a staff-approval queue, /profile and /rep *(profile code is built;
+  the shop is not)*
+- **Phase 3 — gambling & rankings:** /coinflip, /slots, /dice, /highlow
+  *(built)*, blackjack + roulette *(not yet)*, leaderboards *(built)*,
+  achievements and missions *(not yet)*
+- **Phase 4 — activities:** fishing, mining, inventory, trading *(not yet built)*
 
 ## Setup
 

@@ -7,9 +7,18 @@ import asyncio
 import discord
 from discord.ext import commands
 
-from core.config import TOKEN
+from core.config import CONFIG, TOKEN
 
-COGS = ["cogs.economy", "cogs.levels", "cogs.gambling", "cogs.profile", "cogs.admin"]
+# Features unlock phase by phase (the owner's test plan). Only cogs whose
+# phase is listed in config.json "enabled_phases" are loaded, so a phase's
+# commands don't exist in the server until that phase is approved.
+PHASE_COGS = {
+    1: ["cogs.economy", "cogs.levels", "cogs.admin"],
+    2: ["cogs.profile"],        # + cogs.shop when built
+    3: ["cogs.gambling", "cogs.leaderboard"],
+    4: [],                      # fishing / mining / inventory / trading
+}
+COGS = [cog for phase, cogs in PHASE_COGS.items() if phase in CONFIG["enabled_phases"] for cog in cogs]
 
 
 class AfterHoursBot(commands.Bot):
