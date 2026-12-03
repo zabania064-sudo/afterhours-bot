@@ -34,6 +34,8 @@ phases are live; a phase's commands don't exist in the server until it's approve
   can pick a personal-role color without hunting hex codes themselves**
   *(not yet)*
 - **Phase 4 — activities:** fishing, mining, inventory, trading *(not yet built)*
+- **Parked ideas** *(not scheduled, not built)*: marriage & family tree
+  (Mudae-style — marry, family-tree view) — parked 2026-12-03 on Grimm's word
 - **Final pass — output UI polish** *(after all phases)*: one consistent
   visual language across every command output — embed colors per category,
   uniform currency/number formatting, footers, tidy error messages — so the
