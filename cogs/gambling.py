@@ -342,3 +342,7 @@ class BlackjackView(discord.ui.View):
 
 
 RED_NUMBERS = {1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36}
+
+
+async def setup(bot: commands.Bot):
+    await bot.add_cog(Gambling(bot))
