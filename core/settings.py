@@ -33,6 +33,9 @@ def cfg_for(guild_id: int) -> dict:
     """The effective config for a guild: defaults + that guild's overrides."""
     cfg = copy.deepcopy(CONFIG)
     for key, raw in db.get_overrides(guild_id).items():
+        if key == "staff_role_ids":
+            cfg["staff_role_ids"] = [int(x) for x in raw.split(",") if x.strip().isdigit()]
+            continue
         try:
             value = int(raw)
         except ValueError:

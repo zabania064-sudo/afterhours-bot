@@ -7,6 +7,7 @@ from discord.ext import commands
 from core import db
 from core.config import CONFIG
 from core.settings import EDITABLE, cfg_for
+from core.staff import staff_check
 
 CFG = CONFIG
 CODE = CFG["currency_code"]
@@ -17,7 +18,7 @@ class Admin(commands.Cog):
         self.bot = bot
 
     @app_commands.command(name="give", description="[Staff] Give AH Credits to a member (event rewards etc.)")
-    @app_commands.checks.has_permissions(manage_guild=True)
+    @app_commands.check(staff_check)
     async def give(self, interaction: discord.Interaction, member: discord.Member, amount: int):
         if amount <= 0:
             await interaction.response.send_message("Amount must be positive.", ephemeral=True)
@@ -26,7 +27,7 @@ class Admin(commands.Cog):
         await interaction.response.send_message(f"Gave **{amount:,}** {CODE} to {member.mention}.")
 
     @app_commands.command(name="take", description="[Staff] Remove AH Credits from a member's wallet")
-    @app_commands.checks.has_permissions(manage_guild=True)
+    @app_commands.check(staff_check)
     async def take(self, interaction: discord.Interaction, member: discord.Member, amount: int):
         if amount <= 0:
             await interaction.response.send_message("Amount must be positive.", ephemeral=True)
@@ -37,7 +38,7 @@ class Admin(commands.Cog):
         await interaction.response.send_message(f"Removed **{removed:,}** {CODE} from {member.mention}.")
 
     @app_commands.command(name="setupranks", description="[Staff] Create any missing rank roles from the level ladder")
-    @app_commands.checks.has_permissions(manage_guild=True)
+    @app_commands.check(staff_check)
     async def setupranks(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
         created, existing, cleaned = [], [], 0
@@ -65,7 +66,7 @@ class Admin(commands.Cog):
     # ---------- live economy settings ----------
 
     @app_commands.command(name="settings", description="[Staff] View this server's current economy settings")
-    @app_commands.checks.has_permissions(manage_guild=True)
+    @app_commands.check(staff_check)
     async def settings(self, interaction: discord.Interaction):
         cfg = cfg_for(interaction.guild_id)
         overrides = db.get_overrides(interaction.guild_id)
@@ -81,11 +82,14 @@ class Admin(commands.Cog):
         embed = discord.Embed(title="⚙️ Economy settings (this server)", color=discord.Color.blurple())
         embed.add_field(name="Values", value="\n".join(lines), inline=False)
         embed.add_field(name="Shop prices", value="\n".join(prices), inline=False)
+        staff_ids = cfg.get("staff_role_ids") or []
+        staff_text = ", ".join(f"<@&{rid}>" for rid in staff_ids) if staff_ids else "*(none set — Manage Server permission decides)*"
+        embed.add_field(name="Staff roles (can use AH staff commands)", value=staff_text, inline=False)
         embed.set_footer(text="Change with /edit and /editprice — /resetsetting restores a default.")
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     @app_commands.command(name="edit", description="[Staff] Edit an economy value for this server (cooldowns, rewards, bet limits)")
-    @app_commands.checks.has_permissions(manage_guild=True)
+    @app_commands.check(staff_check)
     @app_commands.choices(setting=[app_commands.Choice(name=label, value=key) for key, (label, _l, _h) in EDITABLE.items()])
     async def edit(self, interaction: discord.Interaction, setting: app_commands.Choice[str], value: int):
         label, lo, hi = EDITABLE[setting.value]
@@ -116,7 +120,7 @@ class Admin(commands.Cog):
         await interaction.response.send_message(f"⚙️ **{label}** is now **{value:,}** for this server.", ephemeral=True)
 
     @app_commands.command(name="editprice", description="[Staff] Change a shop item's price for this server")
-    @app_commands.checks.has_permissions(manage_guild=True)
+    @app_commands.check(staff_check)
     @app_commands.choices(item=[app_commands.Choice(name=i["name"], value=i["id"]) for i in CONFIG["shop"]["items"]])
     async def editprice(self, interaction: discord.Interaction, item: app_commands.Choice[str], price: int):
         if not 0 <= price <= 100_000_000:
@@ -126,8 +130,38 @@ class Admin(commands.Cog):
         name = next(i["name"] for i in CONFIG["shop"]["items"] if i["id"] == item.value)
         await interaction.response.send_message(f"⚙️ **{name}** now costs **{price:,}** {CODE} in this server.", ephemeral=True)
 
+    # ---------- staff roles: who may use AH's staff commands ----------
+
+    @app_commands.command(name="addstaffrole", description="[Staff] Allow a role to use AH's staff commands")
+    @app_commands.check(staff_check)
+    async def addstaffrole(self, interaction: discord.Interaction, role: discord.Role):
+        ids = list(cfg_for(interaction.guild_id).get("staff_role_ids") or [])
+        if role.id in ids:
+            await interaction.response.send_message(f"{role.mention} is already a staff role.", ephemeral=True)
+            return
+        ids.append(role.id)
+        db.set_override(interaction.guild_id, "staff_role_ids", ",".join(str(i) for i in ids))
+        await interaction.response.send_message(
+            f"🛡️ {role.mention} can now use AH's staff commands in this server.", ephemeral=True)
+
+    @app_commands.command(name="removestaffrole", description="[Staff] Remove a role from AH's staff roles")
+    @app_commands.check(staff_check)
+    async def removestaffrole(self, interaction: discord.Interaction, role: discord.Role):
+        ids = list(cfg_for(interaction.guild_id).get("staff_role_ids") or [])
+        if role.id not in ids:
+            await interaction.response.send_message(f"{role.mention} isn't a staff role.", ephemeral=True)
+            return
+        ids.remove(role.id)
+        if ids:
+            db.set_override(interaction.guild_id, "staff_role_ids", ",".join(str(i) for i in ids))
+            note = "Staff commands now follow the remaining staff role(s)."
+        else:
+            db.clear_override(interaction.guild_id, "staff_role_ids")
+            note = "No staff roles left — staff commands fall back to the Manage Server permission."
+        await interaction.response.send_message(f"🛡️ {role.mention} removed. {note}", ephemeral=True)
+
     @app_commands.command(name="resetsetting", description="[Staff] Reset one edited value back to its default")
-    @app_commands.checks.has_permissions(manage_guild=True)
+    @app_commands.check(staff_check)
     @app_commands.choices(setting=[app_commands.Choice(name=label, value=key) for key, (label, _l, _h) in EDITABLE.items()]
                           + [app_commands.Choice(name=f"Price: {i['name']}", value=f"price:{i['id']}") for i in CONFIG["shop"]["items"]])
     async def resetsetting(self, interaction: discord.Interaction, setting: app_commands.Choice[str]):

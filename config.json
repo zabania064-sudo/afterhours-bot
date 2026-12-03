@@ -11,6 +11,7 @@
   },
   "currency_code": "AHC",
   "currency_emoji": "\ud83c\udf19",
+  "staff_role_ids": [],
   "currency_name": "AH Credits",
   "daily": {
     "base": 500,
