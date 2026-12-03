@@ -35,7 +35,14 @@ class Profile(commands.Cog):
         embed.add_field(name="Messages", value=f"{user['msg_count']:,}", inline=True)
         embed.add_field(name="Lifetime earned", value=f"{user['total_earned']:,} {CODE}", inline=True)
         embed.add_field(name="Reputation", value=f"⭐ {user['rep']}", inline=True)
-        embed.add_field(name="Achievements", value="Coming in a later update", inline=False)
+        role_id = db.get_personal_role(interaction.guild_id, member.id)
+        role = interaction.guild.get_role(role_id) if role_id else None
+        embed.add_field(name="Personal role", value=role.name if role else "—", inline=True)
+        owned = db.get_user_items(interaction.guild_id, member.id)
+        names = {i["id"]: i["name"] for i in CONFIG["shop"]["items"]}
+        collection = ", ".join(names.get(i, i) for i in owned) if owned else "—"
+        embed.add_field(name="Collectibles", value=collection, inline=True)
+        embed.add_field(name="Achievements", value="Coming in Phase 3", inline=False)
         await interaction.response.send_message(embed=embed)
 
     @app_commands.command(name="rep", description="Give a reputation point to a member (once per day)")

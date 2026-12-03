@@ -1,0 +1,237 @@
+"""Phase 2 shop: categories, purchases, staff-approval requests.
+
+Money comes out of the wallet at purchase time. Items whose effect needs a
+human (or a permission check) become staff requests instead of applying
+instantly; denying a request refunds the buyer in full.
+"""
+import re
+
+import discord
+from discord import app_commands
+from discord.ext import commands
+
+from core import db
+from core.config import CONFIG
+
+CODE = CONFIG["currency_code"]
+ITEMS = {item["id"]: item for item in CONFIG["shop"]["items"]}
+CATEGORIES = list(dict.fromkeys(item["category"] for item in CONFIG["shop"]["items"]))
+HEX_RE = re.compile(r"^#?[0-9a-fA-F]{6}$")
+
+
+def _item_choices():
+    return [app_commands.Choice(name=f"{i['name']} — {i['price']:,} {CODE}", value=i["id"])
+            for i in CONFIG["shop"]["items"]]
+
+
+class Shop(commands.Cog):
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+
+    # ---------------- browsing ----------------
+
+    @app_commands.command(name="shop", description="Browse the After Hours shop")
+    @app_commands.choices(category=[app_commands.Choice(name=c, value=c) for c in CATEGORIES])
+    async def shop(self, interaction: discord.Interaction, category: app_commands.Choice[str] | None = None):
+        cats = [category.value] if category else CATEGORIES
+        embed = discord.Embed(title="🌙 After Hours Shop", color=discord.Color.gold())
+        for cat in cats:
+            lines = []
+            for item in CONFIG["shop"]["items"]:
+                if item["category"] != cat:
+                    continue
+                mode = "staff approval" if item["kind"] == "request" or item.get("request") else "instant"
+                lines.append(f"**{item['name']}** — {item['price']:,} {CODE} ({mode})\n{item['description']}")
+            if lines:
+                embed.add_field(name=cat, value="\n\n".join(lines), inline=False)
+        embed.set_footer(text="Buy with /buy — some items ask for details, e.g. /buy personal_role details: Night Owl")
+        await interaction.response.send_message(embed=embed)
+
+    # ---------------- buying ----------------
+
+    @app_commands.command(name="buy", description="Buy an item from the shop")
+    @app_commands.choices(item=_item_choices())
+    async def buy(self, interaction: discord.Interaction, item: app_commands.Choice[str],
+                  details: str | None = None):
+        spec = ITEMS[item.value]
+        guild_id, user_id = interaction.guild_id, interaction.user.id
+        user = db.get_user(guild_id, user_id)
+
+        if user["wallet"] < spec["price"]:
+            await interaction.response.send_message(
+                f"Not enough in your wallet — **{spec['name']}** costs **{spec['price']:,}** {CODE}, "
+                f"you have **{user['wallet']:,}**. (Bank money doesn't count; withdraw first.)",
+                ephemeral=True)
+            return
+
+        kind = spec["kind"]
+        needs_details = {
+            "personal_role": "the name you want for your role",
+            "role_color": "a hex color, e.g. #DCB45F",
+            "nickname": "the nickname you want",
+        }
+        if kind in needs_details and not details:
+            await interaction.response.send_message(
+                f"This item needs details: {needs_details[kind]}. "
+                f"Run it again as /buy {spec['id']} details: <your choice>", ephemeral=True)
+            return
+        if kind == "role_color" and not HEX_RE.match(details or ""):
+            await interaction.response.send_message("That doesn't look like a hex color (example: #DCB45F).", ephemeral=True)
+            return
+        if kind == "personal_role" and db.get_personal_role(guild_id, user_id):
+            await interaction.response.send_message("You already own a personal role.", ephemeral=True)
+            return
+        if kind == "role_color" and not db.get_personal_role(guild_id, user_id):
+            await interaction.response.send_message(
+                "Role colors apply to your personal role — you don't own one yet.", ephemeral=True)
+            return
+
+        # charge first; refunds happen on staff denial
+        db.add_wallet(guild_id, user_id, -spec["price"])
+
+        if kind == "request" or spec.get("request"):
+            req_id = db.create_request(guild_id, user_id, spec["id"], details or "", spec["price"])
+            await self._notify_staff(interaction, req_id, spec, details)
+            await interaction.response.send_message(
+                f"Request **#{req_id}** sent to staff: **{spec['name']}** ({spec['price']:,} {CODE} paid). "
+                f"You'll be refunded in full if it's denied.")
+            return
+
+        # instant items
+        try:
+            result = await self._apply_instant(interaction, spec, details)
+        except Exception as exc:  # never keep money for a failed grant
+            db.add_wallet(guild_id, user_id, spec["price"])
+            await interaction.response.send_message(f"That purchase failed ({exc}) — you were refunded.", ephemeral=True)
+            return
+        await interaction.response.send_message(result)
+
+    async def _apply_instant(self, interaction: discord.Interaction, spec: dict, details: str | None) -> str:
+        kind = spec["kind"]
+        member = interaction.user
+        if kind == "role_color":
+            role_id = db.get_personal_role(interaction.guild_id, member.id)
+            role = interaction.guild.get_role(role_id)
+            if role is None:
+                raise RuntimeError("your personal role no longer exists")
+            color = discord.Color(int(details.lstrip("#"), 16))
+            await role.edit(color=color)
+            return f"🎨 Your personal role **{role.name}** is now {details.upper()}."
+        if kind == "auto_role":
+            role = discord.utils.get(interaction.guild.roles, name=spec["role"])
+            if role is None:
+                raise RuntimeError(f"the role '{spec['role']}' hasn't been created in this server yet")
+            if role in member.roles:
+                raise RuntimeError("you already have that role")
+            await member.add_roles(role)
+            return f"✅ **{spec['role']}** is yours. Welcome to the club."
+        if kind == "collectible":
+            db.add_user_item(interaction.guild_id, member.id, spec["id"])
+            return f"✨ **{spec['name']}** added to your profile's collection."
+        raise RuntimeError(f"unknown item kind {kind}")
+
+    # ---------------- staff approval flow ----------------
+
+    async def _notify_staff(self, interaction: discord.Interaction, req_id: int, spec: dict, details: str | None):
+        channel_id = CONFIG["shop"].get("staff_channel_id")
+        if not channel_id:
+            return
+        channel = interaction.guild.get_channel(channel_id)
+        if channel is None:
+            return
+        await channel.send(
+            f"🛎️ **Shop request #{req_id}** — {interaction.user.mention} bought **{spec['name']}** "
+            f"({spec['price']:,} {CODE}). Details: {details or '—'}\n"
+            f"Approve with /approve {req_id} or deny with /deny {req_id} (denial refunds the buyer).")
+
+    @app_commands.command(name="requests", description="[Staff] List pending shop requests")
+    @app_commands.checks.has_permissions(manage_guild=True)
+    async def requests(self, interaction: discord.Interaction):
+        rows = db.pending_requests(interaction.guild_id)
+        if not rows:
+            await interaction.response.send_message("No pending requests.", ephemeral=True)
+            return
+        lines = [f"**#{r['id']}** — <@{r['user_id']}> · **{ITEMS.get(r['item_id'], {}).get('name', r['item_id'])}** "
+                 f"({r['price']:,} {CODE}) · details: {r['details'] or '—'}" for r in rows]
+        await interaction.response.send_message("\n".join(lines), ephemeral=True)
+
+    @app_commands.command(name="approve", description="[Staff] Approve a shop request and apply its effect")
+    @app_commands.checks.has_permissions(manage_guild=True)
+    async def approve(self, interaction: discord.Interaction, request_id: int):
+        req = db.get_request(request_id)
+        if req is None or req["guild_id"] != interaction.guild_id or req["status"] != "pending":
+            await interaction.response.send_message("No such pending request.", ephemeral=True)
+            return
+        spec = ITEMS.get(req["item_id"], {})
+        member = interaction.guild.get_member(req["user_id"])
+        if member is None:
+            await interaction.response.send_message("That member has left the server.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True)
+        try:
+            note = await self._apply_request(interaction, req, spec, member)
+        except discord.Forbidden:
+            await interaction.followup.send(
+                "I don't have permission to do that — check my role position and permissions, then approve again.",
+                ephemeral=True)
+            return
+        except Exception as exc:
+            await interaction.followup.send(f"Applying it failed ({exc}). The request is still pending.", ephemeral=True)
+            return
+        db.set_request_status(request_id, "approved")
+        await interaction.followup.send(f"✅ Request #{request_id} approved. {note}", ephemeral=True)
+        try:
+            await member.send(f"✅ Your shop request **{spec.get('name', req['item_id'])}** was approved. {note}")
+        except discord.Forbidden:
+            pass
+
+    async def _apply_request(self, interaction: discord.Interaction, req, spec: dict, member: discord.Member) -> str:
+        item_id, details = req["item_id"], req["details"]
+        if item_id == "personal_role":
+            role = await interaction.guild.create_role(name=details[:100] or f"{member.display_name}'s role")
+            await member.add_roles(role)
+            db.set_personal_role(interaction.guild_id, member.id, role.id)
+            return f"Personal role **{role.name}** created and assigned."
+        if item_id == "nickname":
+            await member.edit(nick=details[:32])
+            return f"Nickname set to **{details[:32]}**."
+        if item_id == "voice_channel":
+            name = details[:100] or f"{member.display_name}'s channel"
+            overwrites = {member: discord.PermissionOverwrite(manage_channels=True, move_members=True)}
+            channel = await interaction.guild.create_voice_channel(name, overwrites=overwrites)
+            return f"Voice channel **{channel.name}** created — they can manage it."
+        if item_id == "role_icon":
+            role_id = db.get_personal_role(interaction.guild_id, member.id)
+            role = interaction.guild.get_role(role_id) if role_id else None
+            if role is None:
+                return "Approved — but they have no personal role, so staff should set the icon manually once they do."
+            return ("Approved. Role icons need a boosted server (level 2) and an image — "
+                    "staff can set it on the role from the details the buyer provided.")
+        if item_id == "featured_member":
+            return "Approved — staff: post their feature in the featured channel."
+        if item_id == "emoji_suggestion":
+            return "Approved — staff: add the suggested emoji from the details provided."
+        return "Approved."
+
+    @app_commands.command(name="deny", description="[Staff] Deny a shop request (buyer is refunded in full)")
+    @app_commands.checks.has_permissions(manage_guild=True)
+    async def deny(self, interaction: discord.Interaction, request_id: int):
+        req = db.get_request(request_id)
+        if req is None or req["guild_id"] != interaction.guild_id or req["status"] != "pending":
+            await interaction.response.send_message("No such pending request.", ephemeral=True)
+            return
+        db.set_request_status(request_id, "denied")
+        db.add_wallet(interaction.guild_id, req["user_id"], req["price"])
+        await interaction.response.send_message(
+            f"❌ Request #{request_id} denied — **{req['price']:,}** {CODE} refunded to <@{req['user_id']}>.",
+            ephemeral=True)
+        member = interaction.guild.get_member(req["user_id"])
+        if member is not None:
+            try:
+                await member.send(f"❌ Your shop request #{request_id} was denied and **{req['price']:,}** {CODE} was refunded to your wallet.")
+            except discord.Forbidden:
+                pass
+
+
+async def setup(bot: commands.Bot):
+    await bot.add_cog(Shop(bot))

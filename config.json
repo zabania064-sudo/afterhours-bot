@@ -1,1 +1,212 @@
-{"enabled_phases":[1],"chat_reward":{"cooldown_seconds":60,"max":15,"min":5,"min_message_length":3},"currency_code":"AHC","currency_emoji":"🌙","currency_name":"AH Credits","daily":{"base":500,"streak_bonus_cap_days":20,"streak_bonus_per_day":50},"gambling":{"cooldown_seconds":5,"max_bet":10000,"min_bet":10},"level_up_bonus_per_level":100,"ranks":[{"level":5,"role":"Regular"},{"level":10,"role":"Familiar Face"},{"level":20,"role":"Night Dweller"},{"level":30,"role":"After Hours Regular"},{"level":50,"role":"Veteran"},{"level":75,"role":"Nightbound"},{"level":100,"role":"Eternal Night"}],"weekly":{"amount":5000},"work":{"cooldown_seconds":3600,"jobs":[{"lines":["You mixed drinks at the After Hours bar and earned {amount} AHC in tips."],"max":300,"min":120,"name":"Bartender"},{"lines":["You delivered late-night orders across the city and earned {amount} AHC."],"max":280,"min":100,"name":"Delivery Rider"},{"lines":["You kept watch through the night shift and earned {amount} AHC."],"max":320,"min":140,"name":"Night Guard"},{"lines":["Your midnight set had the whole floor moving. You earned {amount} AHC."],"max":400,"min":150,"name":"DJ"},{"lines":["You sold out your late-night snacks and earned {amount} AHC."],"max":240,"min":80,"name":"Street Vendor"},{"lines":["You powered the night owls with coffee and earned {amount} AHC."],"max":260,"min":90,"name":"Barista"}]},"xp_gain":{"cooldown_seconds":60,"max":25,"min":15}}
+{
+  "enabled_phases": [
+    1,
+    2
+  ],
+  "chat_reward": {
+    "cooldown_seconds": 60,
+    "max": 15,
+    "min": 5,
+    "min_message_length": 3
+  },
+  "currency_code": "AHC",
+  "currency_emoji": "\ud83c\udf19",
+  "currency_name": "AH Credits",
+  "daily": {
+    "base": 500,
+    "streak_bonus_cap_days": 20,
+    "streak_bonus_per_day": 50
+  },
+  "gambling": {
+    "cooldown_seconds": 5,
+    "max_bet": 10000,
+    "min_bet": 10
+  },
+  "level_up_bonus_per_level": 100,
+  "ranks": [
+    {
+      "level": 5,
+      "role": "Regular"
+    },
+    {
+      "level": 10,
+      "role": "Familiar Face"
+    },
+    {
+      "level": 20,
+      "role": "Night Dweller"
+    },
+    {
+      "level": 30,
+      "role": "After Hours Regular"
+    },
+    {
+      "level": 50,
+      "role": "Veteran"
+    },
+    {
+      "level": 75,
+      "role": "Nightbound"
+    },
+    {
+      "level": 100,
+      "role": "Eternal Night"
+    }
+  ],
+  "weekly": {
+    "amount": 5000
+  },
+  "work": {
+    "cooldown_seconds": 3600,
+    "jobs": [
+      {
+        "lines": [
+          "You mixed drinks at the After Hours bar and earned {amount} AHC in tips."
+        ],
+        "max": 300,
+        "min": 120,
+        "name": "Bartender"
+      },
+      {
+        "lines": [
+          "You delivered late-night orders across the city and earned {amount} AHC."
+        ],
+        "max": 280,
+        "min": 100,
+        "name": "Delivery Rider"
+      },
+      {
+        "lines": [
+          "You kept watch through the night shift and earned {amount} AHC."
+        ],
+        "max": 320,
+        "min": 140,
+        "name": "Night Guard"
+      },
+      {
+        "lines": [
+          "Your midnight set had the whole floor moving. You earned {amount} AHC."
+        ],
+        "max": 400,
+        "min": 150,
+        "name": "DJ"
+      },
+      {
+        "lines": [
+          "You sold out your late-night snacks and earned {amount} AHC."
+        ],
+        "max": 240,
+        "min": 80,
+        "name": "Street Vendor"
+      },
+      {
+        "lines": [
+          "You powered the night owls with coffee and earned {amount} AHC."
+        ],
+        "max": 260,
+        "min": 90,
+        "name": "Barista"
+      }
+    ]
+  },
+  "xp_gain": {
+    "cooldown_seconds": 60,
+    "max": 25,
+    "min": 15
+  },
+  "shop": {
+    "staff_channel_id": null,
+    "items": [
+      {
+        "id": "personal_role",
+        "name": "Personal Role",
+        "category": "Personalization",
+        "price": 5000,
+        "kind": "request",
+        "description": "Your own custom role with a name you choose. Staff approve the name, the bot creates and assigns it."
+      },
+      {
+        "id": "role_color",
+        "name": "Custom Role Color",
+        "category": "Personalization",
+        "price": 750,
+        "kind": "role_color",
+        "description": "Set the color of your personal role to any hex color. Applies instantly."
+      },
+      {
+        "id": "nickname",
+        "name": "Custom Nickname",
+        "category": "Personalization",
+        "price": 1500,
+        "kind": "request",
+        "description": "Request a custom server nickname. Staff approve it, the bot sets it."
+      },
+      {
+        "id": "role_icon",
+        "name": "Role Icon",
+        "category": "Personalization",
+        "price": 3000,
+        "kind": "request",
+        "description": "An icon on your personal role. Needs a boosted server (level 2); staff set it from your image."
+      },
+      {
+        "id": "night_vip",
+        "name": "Night VIP",
+        "category": "Roles",
+        "price": 10000,
+        "kind": "auto_role",
+        "role": "Night VIP",
+        "description": "The exclusive Night VIP role. Staff create the role in the server first; buying assigns it instantly."
+      },
+      {
+        "id": "seasonal_role",
+        "name": "Seasonal Role",
+        "category": "Seasonal",
+        "price": 2500,
+        "kind": "auto_role",
+        "role": "Christmas 2026",
+        "description": "Limited-edition seasonal role. Edit the role name in config each season."
+      },
+      {
+        "id": "voice_channel",
+        "name": "Custom Voice Channel",
+        "category": "Privileges",
+        "price": 8000,
+        "kind": "request",
+        "description": "Your own voice channel, created on staff approval \u2014 you get manage rights on it."
+      },
+      {
+        "id": "featured_member",
+        "name": "Featured Member",
+        "category": "Privileges",
+        "price": 2000,
+        "kind": "request",
+        "description": "Get featured in the server featured channel. Staff post it on approval."
+      },
+      {
+        "id": "emoji_suggestion",
+        "name": "Custom Emoji Suggestion",
+        "category": "Privileges",
+        "price": 1000,
+        "kind": "request",
+        "description": "Submit an emoji for staff consideration. Put the emoji name in details."
+      },
+      {
+        "id": "moon_charm",
+        "name": "Moon Charm",
+        "category": "Collectibles",
+        "price": 1200,
+        "kind": "collectible",
+        "description": "A collectible moon charm for your profile."
+      },
+      {
+        "id": "golden_badge",
+        "name": "Golden Badge",
+        "category": "Collectibles",
+        "price": 5000,
+        "kind": "collectible",
+        "description": "A golden badge for your profile. Flex responsibly."
+      }
+    ]
+  }
+}

@@ -15,10 +15,13 @@ phases are live; a phase's commands don't exist in the server until it's approve
   (/balance, /deposit, /withdraw, /pay), **leveling** with level-up bonuses and
   automatic rank roles (Lvl 5 Regular → Lvl 100 Eternal Night), staff tools
   (/give, /take for event rewards, /setupranks)
-- **Phase 2 — shop & profiles:** shop with categories (Personalization, Roles,
-  Privileges, Collectibles, Seasonal), personal roles, role colors, purchases
-  with a staff-approval queue, /profile and /rep *(profile code is built;
-  the shop is not)*
+- **Phase 2 — shop & profiles (BUILT):** shop with categories (Personalization,
+  Roles, Privileges, Collectibles, Seasonal), /buy with details, personal roles
+  and role colors, custom nicknames, voice channels, featured member and emoji
+  suggestions via a staff-approval queue (/requests, /approve, /deny — denials
+  refund in full), collectibles shown on /profile. The catalog (names, prices,
+  categories) lives in `config.json` under `shop.items`; set
+  `shop.staff_channel_id` to get request notifications in a staff channel.
 - **Phase 3 — gambling & rankings:** /coinflip, /slots, /dice, /highlow
   *(built)*, blackjack + roulette *(not yet)*, leaderboards *(built)*,
   achievements and missions *(not yet)*

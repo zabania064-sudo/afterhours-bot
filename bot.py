@@ -15,7 +15,7 @@ from core.config import CONFIG, TOKEN
 # commands don't exist in the server until that phase is approved.
 PHASE_COGS = {
     1: ["cogs.economy", "cogs.levels", "cogs.admin"],
-    2: ["cogs.profile"],        # + cogs.shop when built
+    2: ["cogs.profile", "cogs.shop"],
     3: ["cogs.gambling", "cogs.leaderboard"],
     4: [],                      # fishing / mining / inventory / trading
 }

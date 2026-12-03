@@ -46,6 +46,40 @@ def _connect() -> sqlite3.Connection:
             )
             """
         )
+        _conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS requests (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                guild_id    INTEGER NOT NULL,
+                user_id     INTEGER NOT NULL,
+                item_id     TEXT    NOT NULL,
+                details     TEXT    NOT NULL DEFAULT '',
+                price       INTEGER NOT NULL DEFAULT 0,
+                status      TEXT    NOT NULL DEFAULT 'pending',
+                created_at  REAL    NOT NULL DEFAULT 0
+            )
+            """
+        )
+        _conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS personal_roles (
+                guild_id INTEGER NOT NULL,
+                user_id  INTEGER NOT NULL,
+                role_id  INTEGER NOT NULL,
+                PRIMARY KEY (guild_id, user_id)
+            )
+            """
+        )
+        _conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS user_items (
+                guild_id INTEGER NOT NULL,
+                user_id  INTEGER NOT NULL,
+                item_id  TEXT    NOT NULL,
+                PRIMARY KEY (guild_id, user_id, item_id)
+            )
+            """
+        )
         _conn.commit()
     return _conn
 
@@ -105,3 +139,79 @@ def leaderboard(guild_id: int, column: str, limit: int = 10) -> list[sqlite3.Row
 
 def now() -> float:
     return time.time()
+
+
+# ---------- Phase 2: shop requests, personal roles, owned items ----------
+
+def create_request(guild_id: int, user_id: int, item_id: str, details: str, price: int) -> int:
+    conn = _connect()
+    with _lock:
+        cur = conn.execute(
+            "INSERT INTO requests (guild_id, user_id, item_id, details, price, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (guild_id, user_id, item_id, details, price, now()),
+        )
+        conn.commit()
+        return cur.lastrowid
+
+
+def get_request(request_id: int) -> sqlite3.Row | None:
+    conn = _connect()
+    with _lock:
+        return conn.execute("SELECT * FROM requests WHERE id = ?", (request_id,)).fetchone()
+
+
+def set_request_status(request_id: int, status: str) -> None:
+    conn = _connect()
+    with _lock:
+        conn.execute("UPDATE requests SET status = ? WHERE id = ?", (status, request_id))
+        conn.commit()
+
+
+def pending_requests(guild_id: int, limit: int = 20) -> list[sqlite3.Row]:
+    conn = _connect()
+    with _lock:
+        return conn.execute(
+            "SELECT * FROM requests WHERE guild_id = ? AND status = 'pending' ORDER BY id LIMIT ?",
+            (guild_id, limit),
+        ).fetchall()
+
+
+def set_personal_role(guild_id: int, user_id: int, role_id: int) -> None:
+    conn = _connect()
+    with _lock:
+        conn.execute(
+            "INSERT OR REPLACE INTO personal_roles (guild_id, user_id, role_id) VALUES (?, ?, ?)",
+            (guild_id, user_id, role_id),
+        )
+        conn.commit()
+
+
+def get_personal_role(guild_id: int, user_id: int) -> int | None:
+    conn = _connect()
+    with _lock:
+        row = conn.execute(
+            "SELECT role_id FROM personal_roles WHERE guild_id = ? AND user_id = ?",
+            (guild_id, user_id),
+        ).fetchone()
+        return row["role_id"] if row else None
+
+
+def add_user_item(guild_id: int, user_id: int, item_id: str) -> None:
+    conn = _connect()
+    with _lock:
+        conn.execute(
+            "INSERT OR IGNORE INTO user_items (guild_id, user_id, item_id) VALUES (?, ?, ?)",
+            (guild_id, user_id, item_id),
+        )
+        conn.commit()
+
+
+def get_user_items(guild_id: int, user_id: int) -> list[str]:
+    conn = _connect()
+    with _lock:
+        rows = conn.execute(
+            "SELECT item_id FROM user_items WHERE guild_id = ? AND user_id = ?",
+            (guild_id, user_id),
+        ).fetchall()
+        return [r["item_id"] for r in rows]
