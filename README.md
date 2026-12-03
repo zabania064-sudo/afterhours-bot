@@ -14,7 +14,10 @@ phases are live; a phase's commands don't exist in the server until it's approve
   **/weekly**, **/work** (random night jobs), **wallet & bank**
   (/balance, /deposit, /withdraw, /pay), **leveling** with level-up bonuses and
   automatic rank roles (Lvl 5 Regular → Lvl 100 Eternal Night), staff tools
-  (/give, /take for event rewards, /setupranks)
+  (/give, /take for event rewards, /setupranks), **live settings editing** —
+  /settings, /edit (cooldowns, reward amounts, XP rates, bet limits),
+  /editprice (shop prices), /resetsetting; edits are per-server, apply
+  instantly, and survive restarts (stored as overrides over config.json)
 - **Phase 2 — shop & profiles (BUILT):** shop with categories (Personalization,
   Roles, Privileges, Collectibles, Seasonal), /buy with details, personal roles
   and role colors, custom nicknames, voice channels, featured member and emoji
