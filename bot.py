@@ -54,8 +54,13 @@ class AfterHoursBot(commands.Bot):
     async def setup_hook(self):
         for cog in COGS:
             await self.load_extension(cog)
-        await self.tree.sync()
-        print(f"Loaded {len(COGS)} cogs, slash commands synced.")
+        if os.environ.get("TEST_GUILD_ID"):
+            # Dev mode: guild-only sync. Registering globally AND in the test
+            # guild makes the client show every command twice.
+            print(f"Loaded {len(COGS)} cogs (dev mode: guild sync only).")
+        else:
+            await self.tree.sync()
+            print(f"Loaded {len(COGS)} cogs, slash commands synced.")
         await self._sync_test_guild()
 
     async def _sync_test_guild(self):
