@@ -158,16 +158,16 @@ class Shop(commands.Cog):
     @app_commands.command(name="approve", description="[Staff] Approve a shop request and apply its effect")
     @app_commands.checks.has_permissions(manage_guild=True)
     async def approve(self, interaction: discord.Interaction, request_id: int):
+        await interaction.response.defer(ephemeral=True)
         req = db.get_request(request_id)
         if req is None or req["guild_id"] != interaction.guild_id or req["status"] != "pending":
-            await interaction.response.send_message("No such pending request.", ephemeral=True)
+            await interaction.followup.send("No such pending request.")
             return
         spec = ITEMS.get(req["item_id"], {})
         member = interaction.guild.get_member(req["user_id"])
         if member is None:
-            await interaction.response.send_message("That member has left the server.", ephemeral=True)
+            await interaction.followup.send("That member has left the server.")
             return
-        await interaction.response.defer(ephemeral=True)
         try:
             note = await self._apply_request(interaction, req, spec, member)
         except discord.Forbidden:

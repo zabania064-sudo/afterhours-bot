@@ -39,6 +39,7 @@ class Admin(commands.Cog):
     @app_commands.command(name="setupranks", description="[Staff] Create any missing rank roles from the level ladder")
     @app_commands.checks.has_permissions(manage_guild=True)
     async def setupranks(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
         created, existing = [], []
         for entry in CFG["ranks"]:
             if discord.utils.get(interaction.guild.roles, name=entry["role"]):
@@ -53,7 +54,7 @@ class Admin(commands.Cog):
             msg.append("Already existed: " + ", ".join(existing))
         msg.append("Note: drag the bot's role ABOVE these roles in Server Settings → Roles, "
                    "or it can't assign them on level-up.")
-        await interaction.response.send_message("\n".join(msg), ephemeral=True)
+        await interaction.followup.send("\n".join(msg))
 
     # ---------- live economy settings ----------
 

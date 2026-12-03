@@ -37,7 +37,7 @@ phases are live; a phase's commands don't exist in the server until it's approve
    Under Bot → Privileged Gateway Intents, enable **Server Members** and
    **Message Content**.
 2. **Invite the bot** to your server (replace YOUR_CLIENT_ID):
-   `https://discord.com/oauth2/authorize?client_id=YOUR_CLIENT_ID&permissions=139586790464&scope=bot%20applications.commands`
+   `https://discord.com/oauth2/authorize?client_id=YOUR_CLIENT_ID&permissions=469847120&scope=bot%20applications.commands`
 3. **Configure:**
    ```bash
    cp .env.example .env   # paste the token into .env — never commit this file
