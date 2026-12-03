@@ -1,0 +1,52 @@
+"""/help (only shows commands from enabled phases) and /colors (the preset
+role-color palette with tap-to-copy hexes). Both are Phase 3 additions."""
+import discord
+from discord import app_commands
+from discord.ext import commands
+
+from core.config import CONFIG
+
+SECTIONS = [
+    (1, "💰 Economy", ["/balance", "/daily", "/weekly", "/work", "/deposit", "/withdraw", "/pay"]),
+    (1, "⭐ Leveling", ["/rank"]),
+    (2, "🛒 Shop & Profile", ["/shop", "/buy", "/profile", "/rep"]),
+    (3, "🎲 Gambling", ["/coinflip", "/slots", "/dice", "/highlow", "/blackjack", "/roulette"]),
+    (3, "🏆 Progress", ["/leaderboard", "/achievements", "/missions"]),
+    (3, "🎨 Colors", ["/colors"]),
+    (1, "🛠️ Staff", ["/give", "/take", "/setupranks", "/settings", "/edit", "/editprice", "/resetsetting",
+                     "/requests", "/approvepurchase", "/deny", "/setstaffchannel", "/linkrole",
+                     "/addstaffrole", "/removestaffrole", "/addmodrole", "/removemodrole",
+                     "/setkeyrole", "/removekeyrole"]),
+]
+
+
+class Help(commands.Cog):
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+
+    @app_commands.command(name="help", description="Every After Hours command, grouped")
+    async def help(self, interaction: discord.Interaction):
+        enabled = set(CONFIG["enabled_phases"])
+        embed = discord.Embed(title="🌙 After Hours — commands", color=discord.Color.blurple(),
+                              description="Earn AH Credits by chatting, working and playing. Spend them in /shop.")
+        for phase, title, cmds in SECTIONS:
+            if phase in enabled:
+                embed.add_field(name=title, value=" ".join(f"`{c}`" for c in cmds), inline=False)
+        embed.set_footer(text="Staff commands only work for staff roles (or the Key Role, when one is set).")
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+
+    @app_commands.command(name="colors", description="Preset role colors — tap a hex to copy it, then /buy role_color")
+    async def colors(self, interaction: discord.Interaction):
+        embed = discord.Embed(title="🎨 Role color presets", color=discord.Color.teal(),
+                              description="Tap a hex to copy it, then use it with **/buy role_color** "
+                                            "(or two of them with **/buy gradient_color**).")
+        presets = CONFIG["color_presets"]
+        for i in range(0, len(presets), 8):
+            chunk = presets[i:i + 8]
+            embed.add_field(name="Presets" if i == 0 else "More presets",
+                            value="\n".join(f"**{p['name']}** — `{p['hex']}`" for p in chunk), inline=True)
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+
+
+async def setup(bot: commands.Bot):
+    await bot.add_cog(Help(bot))

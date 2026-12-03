@@ -42,7 +42,13 @@ class Profile(commands.Cog):
         names = {i["id"]: i["name"] for i in CONFIG["shop"]["items"]}
         collection = ", ".join(names.get(i, i) for i in owned) if owned else "—"
         embed.add_field(name="Collectibles", value=collection, inline=True)
-        embed.add_field(name="Achievements", value="Coming in Phase 3", inline=False)
+        unlocked = db.get_unlocked(interaction.guild_id, member.id)
+        by_id = {a["id"]: a for a in CONFIG["achievements"]}
+        recent = [by_id[aid] for aid in list(unlocked)[:3] if aid in by_id]
+        ach_text = f"{len(unlocked)}/{len(CONFIG['achievements'])} unlocked"
+        if recent:
+            ach_text += ": " + ", ".join(f"{a['icon']} {a['name']}" for a in recent)
+        embed.add_field(name="Achievements", value=ach_text, inline=False)
         await interaction.response.send_message(embed=embed)
 
     @app_commands.command(name="rep", description="Give a reputation point to a member (once per day)")

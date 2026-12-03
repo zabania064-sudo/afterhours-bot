@@ -9,6 +9,7 @@ from discord.ext import commands
 
 from core import db
 from core.config import CONFIG
+from core.progress import bump_missions, check_achievements, mission_suffix, unlock_suffix
 from core.settings import cfg_for
 
 CFG = CONFIG
@@ -53,8 +54,11 @@ class Economy(commands.Cog):
         amount = daily_cfg["base"] + bonus
         db.update(interaction.guild_id, interaction.user.id, daily_last=time.time(), daily_streak=streak)
         db.add_wallet(interaction.guild_id, interaction.user.id, amount, earned=True)
+        done = bump_missions(interaction.guild_id, interaction.user.id, "daily")
+        newly = check_achievements(interaction.guild_id, interaction.user.id)
         await interaction.response.send_message(
             f"Daily reward claimed: {fmt(amount)} (streak: **{streak}** day{'s' if streak != 1 else ''})"
+            + mission_suffix(done) + unlock_suffix(newly)
         )
 
     @app_commands.command(name="weekly", description="Claim your weekly reward")
@@ -88,7 +92,10 @@ class Economy(commands.Cog):
         db.update(interaction.guild_id, interaction.user.id, work_last=time.time())
         db.add_wallet(interaction.guild_id, interaction.user.id, amount, earned=True)
         line = random.choice(job["lines"]).format(amount=f"{amount:,}")
-        await interaction.response.send_message(f"**{job['name']}** — {line}")
+        done = bump_missions(interaction.guild_id, interaction.user.id, "work")
+        newly = check_achievements(interaction.guild_id, interaction.user.id)
+        await interaction.response.send_message(
+            f"**{job['name']}** — {line}" + mission_suffix(done) + unlock_suffix(newly))
 
     @app_commands.command(name="deposit", description="Move AH Credits from your wallet to your bank")
     async def deposit(self, interaction: discord.Interaction, amount: int):

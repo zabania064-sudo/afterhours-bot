@@ -90,6 +90,35 @@ def _connect() -> sqlite3.Connection:
             )
             """
         )
+        _conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS user_achievements (
+                guild_id      INTEGER NOT NULL,
+                user_id       INTEGER NOT NULL,
+                achievement_id TEXT   NOT NULL,
+                unlocked_at   REAL    NOT NULL DEFAULT 0,
+                PRIMARY KEY (guild_id, user_id, achievement_id)
+            )
+            """
+        )
+        _conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS mission_progress (
+                guild_id  INTEGER NOT NULL,
+                user_id   INTEGER NOT NULL,
+                day       TEXT    NOT NULL,
+                mission_id TEXT   NOT NULL,
+                progress  INTEGER NOT NULL DEFAULT 0,
+                done      INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (guild_id, user_id, day, mission_id)
+            )
+            """
+        )
+        # Phase 3 stat columns (added after the original schema shipped)
+        cols = {r["name"] for r in _conn.execute("PRAGMA table_info(users)").fetchall()}
+        for col in ("games_played", "games_won", "biggest_win", "missions_done"):
+            if col not in cols:
+                _conn.execute(f"ALTER TABLE users ADD COLUMN {col} INTEGER NOT NULL DEFAULT 0")
         _conn.commit()
     return _conn
 
@@ -249,3 +278,83 @@ def get_user_items(guild_id: int, user_id: int) -> list[str]:
             (guild_id, user_id),
         ).fetchall()
         return [r["item_id"] for r in rows]
+
+
+# ---------- Phase 3: gambling stats, achievements, missions ----------
+
+def record_game(guild_id: int, user_id: int, wager: int, payout: int) -> None:
+    """Track gambling stats for achievements/leaderboards. payout is the
+    TOTAL returned to the player (0 on a loss)."""
+    user = get_user(guild_id, user_id)
+    net = payout - wager
+    update(guild_id, user_id,
+           games_played=user["games_played"] + 1,
+           games_won=user["games_won"] + (1 if payout > wager else 0),
+           biggest_win=max(user["biggest_win"], net if net > 0 else 0))
+
+
+def get_unlocked(guild_id: int, user_id: int) -> set[str]:
+    conn = _connect()
+    with _lock:
+        rows = conn.execute(
+            "SELECT achievement_id FROM user_achievements WHERE guild_id = ? AND user_id = ?",
+            (guild_id, user_id),
+        ).fetchall()
+        return {r["achievement_id"] for r in rows}
+
+
+def unlock(guild_id: int, user_id: int, achievement_id: str) -> bool:
+    """Returns True only when this call newly unlocked it."""
+    conn = _connect()
+    with _lock:
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO user_achievements (guild_id, user_id, achievement_id, unlocked_at) "
+            "VALUES (?, ?, ?, ?)",
+            (guild_id, user_id, achievement_id, now()),
+        )
+        conn.commit()
+        return cur.rowcount > 0
+
+
+def get_mission_rows(guild_id: int, user_id: int, day: str) -> dict[str, sqlite3.Row]:
+    conn = _connect()
+    with _lock:
+        rows = conn.execute(
+            "SELECT * FROM mission_progress WHERE guild_id = ? AND user_id = ? AND day = ?",
+            (guild_id, user_id, day),
+        ).fetchall()
+        return {r["mission_id"]: r for r in rows}
+
+
+def bump_mission(guild_id: int, user_id: int, day: str, mission_id: str, amount: int) -> tuple[int, bool]:
+    """Add progress; returns (new_progress, already_done)."""
+    conn = _connect()
+    with _lock:
+        conn.execute(
+            "INSERT OR IGNORE INTO mission_progress (guild_id, user_id, day, mission_id) VALUES (?, ?, ?, ?)",
+            (guild_id, user_id, day, mission_id),
+        )
+        row = conn.execute(
+            "SELECT progress, done FROM mission_progress WHERE guild_id = ? AND user_id = ? AND day = ? AND mission_id = ?",
+            (guild_id, user_id, day, mission_id),
+        ).fetchone()
+        if row["done"]:
+            conn.commit()
+            return row["progress"], True
+        new_progress = row["progress"] + amount
+        conn.execute(
+            "UPDATE mission_progress SET progress = ? WHERE guild_id = ? AND user_id = ? AND day = ? AND mission_id = ?",
+            (new_progress, guild_id, user_id, day, mission_id),
+        )
+        conn.commit()
+        return new_progress, False
+
+
+def complete_mission(guild_id: int, user_id: int, day: str, mission_id: str) -> None:
+    conn = _connect()
+    with _lock:
+        conn.execute(
+            "UPDATE mission_progress SET done = 1 WHERE guild_id = ? AND user_id = ? AND day = ? AND mission_id = ?",
+            (guild_id, user_id, day, mission_id),
+        )
+        conn.commit()

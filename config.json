@@ -1,7 +1,8 @@
 {
   "enabled_phases": [
     1,
-    2
+    2,
+    3
   ],
   "chat_reward": {
     "cooldown_seconds": 60,
@@ -10,7 +11,7 @@
     "min_message_length": 3
   },
   "currency_code": "AHC",
-  "currency_emoji": "\ud83c\udf19",
+  "currency_emoji": "🌙",
   "staff_role_ids": [],
   "mod_role_ids": [],
   "key_role_id": null,
@@ -130,14 +131,14 @@
       },
       {
         "id": "gradient_color",
-      "name": "Gradient Role Color",
-      "category": "Personalization",
-      "price": 1500,
-      "kind": "gradient_color",
-      "description": "A two-color gradient on your personal role. Give two hex colors, e.g. #008080 #DCB45F. Needs a boosted server (Discord's rule); if Discord rejects it you are refunded."
-    },
-    {
-      "id": "role_color",
+        "name": "Gradient Role Color",
+        "category": "Personalization",
+        "price": 1500,
+        "kind": "gradient_color",
+        "description": "A two-color gradient on your personal role. Give two hex colors, e.g. #008080 #DCB45F. Needs a boosted server (Discord's rule); if Discord rejects it you are refunded."
+      },
+      {
+        "id": "role_color",
         "name": "Custom Role Color",
         "category": "Personalization",
         "price": 750,
@@ -184,7 +185,7 @@
         "category": "Privileges",
         "price": 8000,
         "kind": "request",
-        "description": "Your own voice channel, created on staff approval \u2014 you get manage rights on it."
+        "description": "Your own voice channel, created on staff approval — you get manage rights on it."
       },
       {
         "id": "featured_member",
@@ -219,5 +220,267 @@
         "description": "A golden badge for your profile. Flex responsibly."
       }
     ]
-  }
+  },
+  "achievements": [
+    {
+      "id": "first_steps",
+      "name": "First Steps",
+      "icon": "🌱",
+      "description": "Reach level 5",
+      "stat": "level",
+      "target": 5,
+      "reward": 250
+    },
+    {
+      "id": "regular",
+      "name": "Regular",
+      "icon": "🌙",
+      "description": "Reach level 10",
+      "stat": "level",
+      "target": 10,
+      "reward": 500
+    },
+    {
+      "id": "night_dweller",
+      "name": "Night Dweller",
+      "icon": "🦉",
+      "description": "Reach level 25",
+      "stat": "level",
+      "target": 25,
+      "reward": 1500
+    },
+    {
+      "id": "eternal_night",
+      "name": "Eternal Night",
+      "icon": "👑",
+      "description": "Reach level 50",
+      "stat": "level",
+      "target": 50,
+      "reward": 5000
+    },
+    {
+      "id": "chatterbox",
+      "name": "Chatterbox",
+      "icon": "💬",
+      "description": "Send 500 messages",
+      "stat": "msg_count",
+      "target": 500,
+      "reward": 500
+    },
+    {
+      "id": "voice_of_night",
+      "name": "Voice of the Night",
+      "icon": "📣",
+      "description": "Send 2,500 messages",
+      "stat": "msg_count",
+      "target": 2500,
+      "reward": 2000
+    },
+    {
+      "id": "self_made",
+      "name": "Self-Made",
+      "icon": "💼",
+      "description": "Earn 25,000 AHC in total",
+      "stat": "total_earned",
+      "target": 25000,
+      "reward": 1000
+    },
+    {
+      "id": "tycoon",
+      "name": "Tycoon",
+      "icon": "💰",
+      "description": "Hold 100,000 AHC (wallet + bank)",
+      "stat": "balance",
+      "target": 100000,
+      "reward": 2500
+    },
+    {
+      "id": "week_streak",
+      "name": "Week Streak",
+      "icon": "🔥",
+      "description": "Keep a 7-day daily streak",
+      "stat": "daily_streak",
+      "target": 7,
+      "reward": 700
+    },
+    {
+      "id": "month_streak",
+      "name": "Month Streak",
+      "icon": "☄️",
+      "description": "Keep a 30-day daily streak",
+      "stat": "daily_streak",
+      "target": 30,
+      "reward": 3000
+    },
+    {
+      "id": "gambler",
+      "name": "Gambler",
+      "icon": "🎲",
+      "description": "Play 50 gambling games",
+      "stat": "games_played",
+      "target": 50,
+      "reward": 800
+    },
+    {
+      "id": "winner",
+      "name": "Winner",
+      "icon": "🏆",
+      "description": "Win 25 gambling games",
+      "stat": "games_won",
+      "target": 25,
+      "reward": 1000
+    },
+    {
+      "id": "high_roller",
+      "name": "High Roller",
+      "icon": "🎰",
+      "description": "Win 5,000+ AHC in a single game",
+      "stat": "biggest_win",
+      "target": 5000,
+      "reward": 1500
+    },
+    {
+      "id": "quester",
+      "name": "Quester",
+      "icon": "🗺️",
+      "description": "Complete 10 daily missions",
+      "stat": "missions_done",
+      "target": 10,
+      "reward": 1000
+    }
+  ],
+  "missions": {
+    "pool": [
+      {
+        "id": "chat_25",
+        "name": "Night Chatter",
+        "kind": "chat",
+        "target": 25,
+        "reward": 150,
+        "description": "Send 25 messages"
+      },
+      {
+        "id": "chat_60",
+        "name": "Voice of the Night",
+        "kind": "chat",
+        "target": 60,
+        "reward": 300,
+        "description": "Send 60 messages"
+      },
+      {
+        "id": "work_2",
+        "name": "Night Shift",
+        "kind": "work",
+        "target": 2,
+        "reward": 200,
+        "description": "Work 2 shifts"
+      },
+      {
+        "id": "work_4",
+        "name": "Double Shift",
+        "kind": "work",
+        "target": 4,
+        "reward": 400,
+        "description": "Work 4 shifts"
+      },
+      {
+        "id": "gamble_5",
+        "name": "Warm-Up Laps",
+        "kind": "gamble_play",
+        "target": 5,
+        "reward": 200,
+        "description": "Play 5 gambling games"
+      },
+      {
+        "id": "gamble_12",
+        "name": "Casino Regular",
+        "kind": "gamble_play",
+        "target": 12,
+        "reward": 450,
+        "description": "Play 12 gambling games"
+      },
+      {
+        "id": "win_2",
+        "name": "Lucky Streak",
+        "kind": "gamble_win",
+        "target": 2,
+        "reward": 250,
+        "description": "Win 2 gambling games"
+      },
+      {
+        "id": "daily_1",
+        "name": "Checking In",
+        "kind": "daily",
+        "target": 1,
+        "reward": 100,
+        "description": "Claim your daily reward"
+      }
+    ]
+  },
+  "color_presets": [
+    {
+      "name": "Moonlight",
+      "hex": "#C9D6FF"
+    },
+    {
+      "name": "Lunar White",
+      "hex": "#F5F5F3"
+    },
+    {
+      "name": "Teal",
+      "hex": "#008080"
+    },
+    {
+      "name": "Teal Green",
+      "hex": "#00695C"
+    },
+    {
+      "name": "Green Teal (bright)",
+      "hex": "#00A693"
+    },
+    {
+      "name": "Dark Teal",
+      "hex": "#006D77"
+    },
+    {
+      "name": "Midnight Blue",
+      "hex": "#1F2A6B"
+    },
+    {
+      "name": "Deep Purple",
+      "hex": "#5B2A86"
+    },
+    {
+      "name": "Neon Violet",
+      "hex": "#9D4DFF"
+    },
+    {
+      "name": "Neon Cyan",
+      "hex": "#00E5FF"
+    },
+    {
+      "name": "Neon Pink",
+      "hex": "#FF4D9D"
+    },
+    {
+      "name": "Laurel Gold",
+      "hex": "#C19A3D"
+    },
+    {
+      "name": "Ember Orange",
+      "hex": "#E8622C"
+    },
+    {
+      "name": "Blood Red",
+      "hex": "#9E2B25"
+    },
+    {
+      "name": "Sage Green",
+      "hex": "#8FAE8B"
+    },
+    {
+      "name": "Charcoal",
+      "hex": "#2B2B30"
+    }
+  ]
 }

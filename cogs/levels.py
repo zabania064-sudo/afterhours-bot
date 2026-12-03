@@ -8,6 +8,7 @@ from discord.ext import commands
 
 from core import db
 from core.config import CONFIG
+from core.progress import bump_missions, check_achievements, mission_suffix, unlock_suffix
 from core.settings import cfg_for
 
 CFG = CONFIG
@@ -82,6 +83,13 @@ class Levels(commands.Cog):
                 fields["total_earned"] = fields.get("total_earned", user["total_earned"]) + bonus
 
         db.update(guild_id, user_id, **fields)
+
+        if "last_chat" in fields or leveled_up:
+            done = bump_missions(guild_id, user_id, "chat") if "last_chat" in fields else []
+            newly = check_achievements(guild_id, user_id)
+            text = (mission_suffix(done) + unlock_suffix(newly)).strip()
+            if text:
+                await message.channel.send(f"{message.author.mention}\n{text}")
 
         if leveled_up:
             new_level = fields["level"]
