@@ -3,6 +3,7 @@
 Run:  python bot.py        (needs DISCORD_TOKEN in .env)
 """
 import asyncio
+import os
 
 import discord
 from discord.ext import commands
@@ -26,7 +27,10 @@ class AfterHoursBot(commands.Bot):
         intents = discord.Intents.default()
         intents.members = True          # needed for rank roles + member lookups
         intents.message_content = True  # needed for chat activity rewards
-        super().__init__(command_prefix="!", intents=intents)
+        # Some hosts (this dev VM) can only reach Discord through an egress
+        # proxy. discord.py does not read HTTPS_PROXY by itself, so pass it in.
+        proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+        super().__init__(command_prefix="!", intents=intents, proxy=proxy)
 
     async def setup_hook(self):
         for cog in COGS:
