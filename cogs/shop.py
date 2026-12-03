@@ -126,6 +126,15 @@ class Shop(commands.Cog):
             except Exception as exc:
                 print(f"board refresh failed for guild {guild.id}: {exc!r}")
 
+    @app_commands.command(name="linkrole", description="[Staff] Register an existing role as a member's personal role (so Role Color works on it)")
+    @app_commands.check(staff_check)
+    async def linkrole(self, interaction: discord.Interaction, member: discord.Member, role: discord.Role):
+        db.set_personal_role(interaction.guild_id, member.id, role.id)
+        await interaction.response.send_message(
+            f"🔗 {role.mention} is now registered as {member.mention}'s personal role — "
+            "Role Color purchases will apply to it. (The role must sit below the bot's role in the role list for recoloring to work.)",
+            ephemeral=True)
+
     @app_commands.command(name="setstaffchannel", description="[Staff] Set the channel where the shop request board lives")
     @app_commands.check(staff_check)
     async def setstaffchannel(self, interaction: discord.Interaction, channel: discord.TextChannel):
