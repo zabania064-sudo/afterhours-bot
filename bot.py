@@ -37,6 +37,25 @@ class AfterHoursBot(commands.Bot):
             await self.load_extension(cog)
         await self.tree.sync()
         print(f"Loaded {len(COGS)} cogs, slash commands synced.")
+        await self._sync_test_guild()
+
+    async def _sync_test_guild(self):
+        """Guild-scoped commands update almost instantly (global ones lag),
+        so during development the test server gets its own sync."""
+        guild_id = os.environ.get("TEST_GUILD_ID")
+        if not guild_id:
+            return
+        guild = discord.Object(id=int(guild_id))
+        try:
+            self.tree.copy_global_to(guild=guild)
+            await self.tree.sync(guild=guild)
+            print(f"Test-guild command sync OK for guild {guild_id}.")
+        except Exception as exc:
+            print(f"Test-guild sync skipped ({exc}) — is the bot in that server yet?")
+
+    async def on_guild_join(self, guild: discord.Guild):
+        if str(guild.id) == os.environ.get("TEST_GUILD_ID"):
+            await self._sync_test_guild()
 
     async def on_ready(self):
         print(f"Logged in as {self.user} (id {self.user.id})")
