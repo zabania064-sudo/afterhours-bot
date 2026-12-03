@@ -13,7 +13,7 @@ from discord.ext import commands
 from core import db
 from core.config import CONFIG
 from core.settings import cfg_for, items_for
-from core.staff import staff_check
+from core.staff import purchase_check, staff_check
 
 CODE = CONFIG["currency_code"]
 ITEMS = {item["id"]: item for item in CONFIG["shop"]["items"]}
@@ -254,7 +254,7 @@ class Shop(commands.Cog):
             f"Approve with /approvepurchase {req_id} or deny with /deny {req_id} (denial refunds the buyer).")
 
     @app_commands.command(name="requests", description="[Staff] Browse pending shop requests (arrow buttons flip pages)")
-    @app_commands.check(staff_check)
+    @app_commands.check(purchase_check)
     async def requests(self, interaction: discord.Interaction):
         rows = db.pending_requests(interaction.guild_id, limit=200)
         if not rows:
@@ -264,7 +264,7 @@ class Shop(commands.Cog):
         await interaction.response.send_message(embed=view.embed(), view=view, ephemeral=True)
 
     @app_commands.command(name="approvepurchase", description="[Staff] Approve a shop purchase request and apply its effect")
-    @app_commands.check(staff_check)
+    @app_commands.check(purchase_check)
     async def approve(self, interaction: discord.Interaction, request_id: int):
         await interaction.response.defer(ephemeral=True)
         req = db.get_request(request_id)
@@ -323,7 +323,7 @@ class Shop(commands.Cog):
         return "Approved."
 
     @app_commands.command(name="deny", description="[Staff] Deny a shop request (buyer is refunded in full)")
-    @app_commands.check(staff_check)
+    @app_commands.check(purchase_check)
     async def deny(self, interaction: discord.Interaction, request_id: int):
         req = db.get_request(request_id)
         if req is None or req["guild_id"] != interaction.guild_id or req["status"] != "pending":

@@ -88,6 +88,9 @@ class Admin(commands.Cog):
         staff_ids = cfg.get("staff_role_ids") or []
         staff_text = ", ".join(f"<@&{rid}>" for rid in staff_ids) if staff_ids else "*(none set — Manage Server permission decides)*"
         embed.add_field(name="Staff roles (can use AH staff commands)", value=staff_text, inline=False)
+        mod_ids = cfg.get("mod_role_ids") or []
+        mod_text = ", ".join(f"<@&{rid}>" for rid in mod_ids) if mod_ids else "*(none set)*"
+        embed.add_field(name="Mod roles (purchase duty only)", value=mod_text, inline=False)
         embed.set_footer(text="Change with /edit and /editprice — /resetsetting restores a default.")
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
@@ -162,6 +165,32 @@ class Admin(commands.Cog):
             db.clear_override(interaction.guild_id, "staff_role_ids")
             note = "No staff roles left — staff commands fall back to the Manage Server permission."
         await interaction.response.send_message(f"🛡️ {role.mention} removed. {note}", ephemeral=True)
+
+    @app_commands.command(name="addmodrole", description="[Staff] Give a role purchase duty only (/requests, /approvepurchase, /deny)")
+    @app_commands.check(staff_check)
+    async def addmodrole(self, interaction: discord.Interaction, role: discord.Role):
+        ids = list(cfg_for(interaction.guild_id).get("mod_role_ids") or [])
+        if role.id in ids:
+            await interaction.response.send_message(f"{role.mention} is already a mod role.", ephemeral=True)
+            return
+        ids.append(role.id)
+        db.set_override(interaction.guild_id, "mod_role_ids", ",".join(str(i) for i in ids))
+        await interaction.response.send_message(
+            f"🛠️ {role.mention} now has **purchase duty**: /requests, /approvepurchase, /deny — nothing else.", ephemeral=True)
+
+    @app_commands.command(name="removemodrole", description="[Staff] Remove a role's purchase duty")
+    @app_commands.check(staff_check)
+    async def removemodrole(self, interaction: discord.Interaction, role: discord.Role):
+        ids = list(cfg_for(interaction.guild_id).get("mod_role_ids") or [])
+        if role.id not in ids:
+            await interaction.response.send_message(f"{role.mention} isn't a mod role.", ephemeral=True)
+            return
+        ids.remove(role.id)
+        if ids:
+            db.set_override(interaction.guild_id, "mod_role_ids", ",".join(str(i) for i in ids))
+        else:
+            db.clear_override(interaction.guild_id, "mod_role_ids")
+        await interaction.response.send_message(f"🛠️ {role.mention} no longer has purchase duty.", ephemeral=True)
 
     @app_commands.command(name="setkeyrole", description="[Staff] Set the Key Role — the ONLY role that can use AH staff commands")
     @app_commands.check(key_check)

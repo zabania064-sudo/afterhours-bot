@@ -34,6 +34,18 @@ def is_staff(interaction) -> bool:
     return bool(perms and perms.manage_guild)
 
 
+def is_mod(interaction) -> bool:
+    """The narrow tier: purchase-duty only (/requests, /approvepurchase,
+    /deny). Full staff always qualify; mod-role holders qualify for these
+    commands regardless of the Key Role, which governs FULL staff access."""
+    if interaction.guild is None or interaction.guild_id is None:
+        return False
+    if is_staff(interaction):
+        return True
+    mod_ids = cfg_for(interaction.guild_id).get("mod_role_ids") or []
+    return any(_holds(interaction.user, int(rid)) for rid in mod_ids)
+
+
 def can_manage_key(interaction) -> bool:
     """Gate for /setkeyrole and /removekeyrole themselves: the server owner
     always can (the recovery path), a current key holder can, and while no
@@ -57,3 +69,8 @@ def staff_check(interaction) -> bool:
 def key_check(interaction) -> bool:
     """app_commands.check predicate for the key-management commands."""
     return can_manage_key(interaction)
+
+
+def purchase_check(interaction) -> bool:
+    """app_commands.check predicate for the purchase-duty commands."""
+    return is_mod(interaction)
