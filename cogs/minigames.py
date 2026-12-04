@@ -1,0 +1,514 @@
+"""Minigames: /tictactoe (PvP), /quiz, /reaction, /riddle.
+
+Solo games pay small AHC prizes from the house and sit on per-user
+cooldowns so they cannot be farmed. Tic-tac-toe is member vs member;
+the winner's prize has its own longer cooldown for the same reason.
+"""
+import asyncio
+import random
+import secrets
+import time
+
+import discord
+from discord import app_commands
+from discord.ext import commands
+
+from core import db
+from core.config import CONFIG
+
+CODE = CONFIG["currency_code"]
+
+QUIZ_REWARD = 100
+RIDDLE_REWARD = 100
+TICTACTOE_PRIZE = 100
+SOLO_COOLDOWN = 300        # quiz / riddle / reaction, seconds per user
+TTT_PRIZE_COOLDOWN = 600   # winner-prize cooldown per user
+QUIZ_TIME = 15             # seconds to answer a quiz question
+RIDDLE_TIME = 120          # seconds to submit a riddle answer
+
+QUIZ_QUESTIONS = [
+    ("What does CPU stand for?", ["Central Processing Unit", "Computer Personal Unit", "Central Program Utility", "Core Processing Utility"], "Central Processing Unit"),
+    ("Which planet is known as the Red Planet?", ["Mars", "Venus", "Jupiter", "Mercury"], "Mars"),
+    ("How many sides does a hexagon have?", ["6", "5", "7", "8"], "6"),
+    ("Who wrote Romeo and Juliet?", ["William Shakespeare", "Charles Dickens", "Jane Austen", "Mark Twain"], "William Shakespeare"),
+    ("What is the chemical symbol for gold?", ["Au", "Ag", "Gd", "Go"], "Au"),
+    ("What type is Pikachu?", ["Electric", "Fire", "Water", "Grass"], "Electric"),
+    ("What year was the first iPhone released?", ["2007", "2005", "2010", "2003"], "2007"),
+    ("Which anime features Goku as the main character?", ["Dragon Ball", "Naruto", "One Piece", "Bleach"], "Dragon Ball"),
+    ("What does 'www' stand for?", ["World Wide Web", "World Web Window", "Wide World Web", "Web World Wide"], "World Wide Web"),
+    ("How many minutes are there in a full day?", ["1440", "1240", "1600", "1340"], "1440"),
+    ("Which ancient country invented paper?", ["China", "Egypt", "Greece", "India"], "China"),
+    ("What is the largest ocean on Earth?", ["Pacific", "Atlantic", "Indian", "Arctic"], "Pacific"),
+    ("In Minecraft, which mob explodes when it gets close to you?", ["Creeper", "Zombie", "Skeleton", "Enderman"], "Creeper"),
+    ("What gas do plants absorb from the air?", ["Carbon dioxide", "Oxygen", "Nitrogen", "Hydrogen"], "Carbon dioxide"),
+    ("How many players of one soccer team are on the field at once?", ["11", "9", "10", "12"], "11"),
+    ("What is 15% of 200?", ["30", "20", "25", "35"], "30"),
+    ("Which language is mainly spoken in Brazil?", ["Portuguese", "Spanish", "French", "Italian"], "Portuguese"),
+    ("Who painted the Mona Lisa?", ["Leonardo da Vinci", "Vincent van Gogh", "Pablo Picasso", "Claude Monet"], "Leonardo da Vinci"),
+    ("What is the main ingredient in guacamole?", ["Avocado", "Tomato", "Onion", "Pepper"], "Avocado"),
+    ("Which of these consoles came out first?", ["Sega Genesis", "PlayStation", "Xbox", "Nintendo Switch"], "Sega Genesis"),
+    ("What does RAM stand for?", ["Random Access Memory", "Rapid Action Module", "Read And Modify", "Remote Access Machine"], "Random Access Memory"),
+    ("How many continents are there on Earth?", ["7", "5", "6", "8"], "7"),
+    ("In chess, which piece moves in an L shape?", ["Knight", "Bishop", "Rook", "Queen"], "Knight"),
+    ("What is the fastest land animal?", ["Cheetah", "Lion", "Horse", "Gazelle"], "Cheetah"),
+    ("What year did humans first land on the Moon?", ["1969", "1972", "1965", "1975"], "1969"),
+    ("How many hearts does an octopus have?", ["3", "1", "2", "4"], "3"),
+    ("Which metal is liquid at room temperature?", ["Mercury", "Lead", "Tin", "Aluminum"], "Mercury"),
+    ("In which game do you fight the Ender Dragon?", ["Minecraft", "Terraria", "Roblox", "Fortnite"], "Minecraft"),
+]
+
+RIDDLES = [
+    ("I speak without a mouth and hear without ears. I have no body, but I come alive with wind. What am I?", ["echo"]),
+    ("The more of me you take, the more you leave behind. What am I?", ["footsteps", "steps", "footprints"]),
+    ("What has keys but can't open a single lock?", ["piano"]),
+    ("What gets wetter the more it dries?", ["towel"]),
+    ("I have cities but no houses, forests but no trees, and rivers without water. What am I?", ["map"]),
+    ("What runs but never walks, has a mouth but never talks, has a bed but never sleeps?", ["river"]),
+    ("What has a head and a tail but no body?", ["coin"]),
+    ("What comes once in a minute, twice in a moment, but never in a thousand years?", ["letter m", "m"]),
+    ("What has many teeth but can't bite?", ["comb"]),
+    ("What belongs to you, but everyone else uses it more than you do?", ["your name", "name"]),
+    ("What can you catch, but never throw?", ["cold", "a cold"]),
+    ("What gets bigger the more you take away from it?", ["hole"]),
+    ("What has one eye but can't see?", ["needle"]),
+    ("What goes up but never comes down?", ["age", "your age"]),
+    ("What has hands but can't clap?", ["clock"]),
+    ("What can fill a room but takes up no space?", ["light"]),
+    ("What has words but never speaks?", ["book", "a book"]),
+    ("What is full of holes but still holds water?", ["sponge"]),
+    ("What begins with T, ends with T, and has T in it?", ["teapot"]),
+    ("The person who makes me has no need of me; the person who buys me has no use for me; the person who uses me can neither see nor feel me. What am I?", ["coffin"]),
+]
+
+
+def _norm(text: str) -> str:
+    s = text.strip().lower().rstrip(".! ")
+    for prefix in ("the ", "a ", "an "):
+        if s.startswith(prefix):
+            s = s[len(prefix):]
+    return s
+
+
+def _pay(guild_id: int, user_id: int, amount: int) -> None:
+    if amount <= 0:
+        return
+    user = db.get_user(guild_id, user_id)
+    db.add_wallet(guild_id, user_id, amount)
+    db.update(guild_id, user_id, total_won=user["total_won"] + amount)
+
+
+class Minigames(commands.Cog):
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+        self._cd: dict[tuple[int, int, str], float] = {}
+
+    def _cooldown_left(self, guild_id: int, user_id: int, game: str, seconds: int) -> int:
+        last = self._cd.get((guild_id, user_id, game), 0.0)
+        left = int(last + seconds - time.time())
+        return max(0, left)
+
+    def _stamp(self, guild_id: int, user_id: int, game: str) -> None:
+        self._cd[(guild_id, user_id, game)] = time.time()
+
+    async def _cd_reject(self, interaction: discord.Interaction, game: str, left: int):
+        await interaction.response.send_message(
+            f"⏳ You played {game} too recently — try again in **{left // 60}m {left % 60}s**.", ephemeral=True)
+
+    # ---------- quiz ----------
+
+    @app_commands.command(name="quiz", description="Answer a trivia question under a time limit for AHC")
+    async def quiz(self, interaction: discord.Interaction):
+        left = self._cooldown_left(interaction.guild_id, interaction.user.id, "quiz", SOLO_COOLDOWN)
+        if left:
+            return await self._cd_reject(interaction, "quiz", left)
+        self._stamp(interaction.guild_id, interaction.user.id, "quiz")
+        question, options, answer = secrets.choice(QUIZ_QUESTIONS)
+        view = QuizView(self, interaction, question, options, answer)
+        await interaction.response.send_message(view.text(), view=view)
+        view.message = await interaction.original_response()
+
+    # ---------- riddle ----------
+
+    @app_commands.command(name="riddle", description="Solve a randomized riddle for AHC")
+    async def riddle(self, interaction: discord.Interaction):
+        left = self._cooldown_left(interaction.guild_id, interaction.user.id, "riddle", SOLO_COOLDOWN)
+        if left:
+            return await self._cd_reject(interaction, "riddle", left)
+        self._stamp(interaction.guild_id, interaction.user.id, "riddle")
+        riddle_text, answers = secrets.choice(RIDDLES)
+        view = RiddleView(self, interaction, riddle_text, answers)
+        await interaction.response.send_message(view.text(), view=view)
+        view.message = await interaction.original_response()
+
+    # ---------- reaction ----------
+
+    @app_commands.command(name="reaction", description="Test your reaction speed — click the instant it turns green")
+    async def reaction(self, interaction: discord.Interaction):
+        left = self._cooldown_left(interaction.guild_id, interaction.user.id, "reaction", SOLO_COOLDOWN)
+        if left:
+            return await self._cd_reject(interaction, "reaction", left)
+        self._stamp(interaction.guild_id, interaction.user.id, "reaction")
+        view = ReactionView(self, interaction)
+        await interaction.response.send_message("🎯 **Reaction test** — click the button the instant it turns green...", view=view)
+        view.message = await interaction.original_response()
+        view.start()
+
+    # ---------- tic-tac-toe ----------
+
+    @app_commands.command(name="tictactoe", description="Challenge another member to tic-tac-toe")
+    async def tictactoe(self, interaction: discord.Interaction, opponent: discord.Member):
+        if opponent.id == interaction.user.id:
+            return await interaction.response.send_message("You can't play against yourself.", ephemeral=True)
+        if opponent.bot:
+            return await interaction.response.send_message("Bots don't play. Challenge a human.", ephemeral=True)
+        view = ChallengeView(self, interaction, opponent)
+        await interaction.response.send_message(
+            f"🎮 {interaction.user.mention} challenges {opponent.mention} to **tic-tac-toe**! "
+            f"Winner takes **{TICTACTOE_PRIZE:,}** {CODE}.", view=view)
+        view.message = await interaction.original_response()
+
+
+# ---------------- quiz ----------------
+
+class QuizView(discord.ui.View):
+    def __init__(self, cog: Minigames, interaction: discord.Interaction, question: str, options: list[str], answer: str):
+        super().__init__(timeout=QUIZ_TIME)
+        self.cog = cog
+        self.guild_id = interaction.guild_id
+        self.user_id = interaction.user.id
+        self.question = question
+        self.answer = answer
+        self.settled = False
+        self.message: discord.Message | None = None
+        shuffled = list(options)
+        random.shuffle(shuffled)
+        for opt in shuffled:
+            btn = discord.ui.Button(label=opt, style=discord.ButtonStyle.secondary)
+            btn.callback = self._make_callback(opt)
+            self.add_item(btn)
+
+    def text(self, result: str = "") -> str:
+        base = f"❓ **Quiz** — {self.question}\nYou have **{QUIZ_TIME} seconds**. Correct answer pays **{QUIZ_REWARD:,}** {CODE}."
+        return base + (f"\n\n{result}" if result else "")
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.user_id:
+            await interaction.response.send_message("This isn't your quiz — start your own with /quiz.", ephemeral=True)
+            return False
+        return True
+
+    def _make_callback(self, opt: str):
+        async def cb(interaction: discord.Interaction):
+            if self.settled:
+                return
+            self.settled = True
+            for child in self.children:
+                child.disabled = True
+                if isinstance(child, discord.ui.Button) and child.label == self.answer:
+                    child.style = discord.ButtonStyle.success
+                elif isinstance(child, discord.ui.Button) and child.label == opt:
+                    child.style = discord.ButtonStyle.danger
+            self.stop()
+            if opt == self.answer:
+                _pay(self.guild_id, self.user_id, QUIZ_REWARD)
+                result = f"✅ **Correct!** You won **{QUIZ_REWARD:,}** {CODE}."
+            else:
+                result = f"❌ Wrong — the answer was **{self.answer}**."
+            await interaction.response.edit_message(content=self.text(result), view=self)
+        return cb
+
+    async def on_timeout(self):
+        if self.settled:
+            return
+        self.settled = True
+        for child in self.children:
+            child.disabled = True
+        if self.message is not None:
+            try:
+                await self.message.edit(content=self.text(f"⏰ Time's up — the answer was **{self.answer}**."), view=self)
+            except discord.HTTPException:
+                pass
+
+
+# ---------------- riddle ----------------
+
+class RiddleModal(discord.ui.Modal, title="Your answer"):
+    guess = discord.ui.TextInput(label="Answer", placeholder="Type your answer...", max_length=60)
+
+    def __init__(self, view: "RiddleView"):
+        super().__init__()
+        self.view_ref = view
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await self.view_ref.submit_answer(interaction, str(self.guess))
+
+
+class RiddleView(discord.ui.View):
+    def __init__(self, cog: Minigames, interaction: discord.Interaction, riddle_text: str, answers: list[str]):
+        super().__init__(timeout=RIDDLE_TIME)
+        self.cog = cog
+        self.guild_id = interaction.guild_id
+        self.user_id = interaction.user.id
+        self.riddle_text = riddle_text
+        self.answers = answers
+        self.settled = False
+        self.message: discord.Message | None = None
+
+    def text(self, result: str = "") -> str:
+        base = f"🧩 **Riddle** — {self.riddle_text}\nPress **Answer** and type yours. Correct pays **{RIDDLE_REWARD:,}** {CODE}."
+        return base + (f"\n\n{result}" if result else "")
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.user_id:
+            await interaction.response.send_message("This isn't your riddle — start your own with /riddle.", ephemeral=True)
+            return False
+        return True
+
+    @discord.ui.button(label="Answer", style=discord.ButtonStyle.primary)
+    async def answer_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_modal(RiddleModal(self))
+
+    async def submit_answer(self, interaction: discord.Interaction, guess: str):
+        if self.settled:
+            await interaction.response.send_message("This riddle is already over.", ephemeral=True)
+            return
+        self.settled = True
+        for child in self.children:
+            child.disabled = True
+        self.stop()
+        if _norm(guess) in {_norm(a) for a in self.answers}:
+            _pay(self.guild_id, self.user_id, RIDDLE_REWARD)
+            result = f"✅ **Correct!** It was **{self.answers[0]}**. You won **{RIDDLE_REWARD:,}** {CODE}."
+        else:
+            result = f"❌ Not quite — the answer was **{self.answers[0]}**."
+        await interaction.response.send_message(self.text(result))
+
+    async def on_timeout(self):
+        if self.settled:
+            return
+        self.settled = True
+        for child in self.children:
+            child.disabled = True
+        if self.message is not None:
+            try:
+                await self.message.edit(content=self.text(f"⏰ Time's up — the answer was **{self.answers[0]}**."), view=self)
+            except discord.HTTPException:
+                pass
+
+
+# ---------------- reaction ----------------
+
+def reaction_reward(ms: float) -> tuple[int, str]:
+    if ms < 200:
+        return 100, "⚡ Inhuman."
+    if ms < 280:
+        return 75, "🔥 Godlike."
+    if ms < 360:
+        return 50, "💨 Fast."
+    if ms < 500:
+        return 25, "👍 Solid."
+    return 10, "🐢 The chat believes in you."
+
+
+class ReactionView(discord.ui.View):
+    def __init__(self, cog: Minigames, interaction: discord.Interaction):
+        super().__init__(timeout=30)
+        self.cog = cog
+        self.guild_id = interaction.guild_id
+        self.user_id = interaction.user.id
+        self.ready_at: float | None = None
+        self.settled = False
+        self.message: discord.Message | None = None
+        self.button = discord.ui.Button(label="Wait for it...", style=discord.ButtonStyle.secondary, disabled=True)
+        self.button.callback = self._clicked
+        self.add_item(self.button)
+
+    def start(self):
+        asyncio.create_task(self._arm())
+
+    async def _arm(self):
+        await asyncio.sleep(random.uniform(2.5, 6.0))
+        if self.settled:
+            return
+        self.ready_at = time.perf_counter()
+        self.button.disabled = False
+        self.button.label = "CLICK!"
+        self.button.style = discord.ButtonStyle.success
+        if self.message is not None:
+            try:
+                await self.message.edit(content="🎯 **Reaction test** — NOW!", view=self)
+            except discord.HTTPException:
+                pass
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.user_id:
+            await interaction.response.send_message("This isn't your test — start your own with /reaction.", ephemeral=True)
+            return False
+        return True
+
+    async def _clicked(self, interaction: discord.Interaction):
+        if self.settled or self.ready_at is None:
+            return
+        self.settled = True
+        ms = (time.perf_counter() - self.ready_at) * 1000
+        reward, label = reaction_reward(ms)
+        _pay(self.guild_id, self.user_id, reward)
+        self.button.disabled = True
+        self.stop()
+        await interaction.response.edit_message(
+            content=f"🎯 **{ms:.0f} ms.** {label} You earned **{reward:,}** {CODE}.", view=self)
+
+    async def on_timeout(self):
+        if self.settled:
+            return
+        self.settled = True
+        self.button.disabled = True
+        if self.message is not None:
+            try:
+                await self.message.edit(content="🎯 Too slow — the moment passed. No prize this time.", view=self)
+            except discord.HTTPException:
+                pass
+
+
+# ---------------- tic-tac-toe ----------------
+
+TTT_LINES = [(0, 1, 2), (3, 4, 5), (6, 7, 8), (0, 3, 6), (1, 4, 7), (2, 5, 8), (0, 4, 8), (2, 4, 6)]
+
+
+def ttt_winner(board: list[str]) -> str | None:
+    for a, b, c in TTT_LINES:
+        if board[a] and board[a] == board[b] == board[c]:
+            return board[a]
+    return None
+
+
+class ChallengeView(discord.ui.View):
+    def __init__(self, cog: Minigames, interaction: discord.Interaction, opponent: discord.Member):
+        super().__init__(timeout=60)
+        self.cog = cog
+        self.guild_id = interaction.guild_id
+        self.challenger = interaction.user
+        self.opponent = opponent
+        self.settled = False
+        self.message: discord.Message | None = None
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.opponent.id:
+            await interaction.response.send_message("Only the challenged player can answer this.", ephemeral=True)
+            return False
+        return True
+
+    @discord.ui.button(label="Accept", style=discord.ButtonStyle.success)
+    async def accept(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if self.settled:
+            return
+        self.settled = True
+        self.stop()
+        board = TictactoeView(self.cog, self.guild_id, self.challenger, self.opponent)
+        await interaction.response.edit_message(content=board.text(), view=board)
+        board.message = interaction.message
+
+    @discord.ui.button(label="Decline", style=discord.ButtonStyle.danger)
+    async def decline(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if self.settled:
+            return
+        self.settled = True
+        for child in self.children:
+            child.disabled = True
+        self.stop()
+        await interaction.response.edit_message(
+            content=f"🎮 {self.opponent.mention} declined the tic-tac-toe challenge from {self.challenger.mention}.", view=self)
+
+    async def on_timeout(self):
+        if self.settled:
+            return
+        self.settled = True
+        for child in self.children:
+            child.disabled = True
+        if self.message is not None:
+            try:
+                await self.message.edit(content="🎮 The tic-tac-toe challenge expired unanswered.", view=self)
+            except discord.HTTPException:
+                pass
+
+
+class TictactoeView(discord.ui.View):
+    def __init__(self, cog: Minigames, guild_id: int, challenger, opponent):
+        super().__init__(timeout=300)
+        self.cog = cog
+        self.guild_id = guild_id
+        self.players = {"❌": challenger, "⭕": opponent}
+        self.turn = "❌"
+        self.board: list[str] = [""] * 9
+        self.settled = False
+        self.message: discord.Message | None = None
+        self.cells: list[discord.ui.Button] = []
+        for i in range(9):
+            btn = discord.ui.Button(label="·", style=discord.ButtonStyle.secondary, row=i // 3)
+            btn.callback = self._make_callback(i)
+            self.cells.append(btn)
+            self.add_item(btn)
+
+    def text(self, result: str = "") -> str:
+        current = self.players[self.turn]
+        base = f"🎮 **Tic-tac-toe** — ❌ {self.players['❌'].mention} vs ⭕ {self.players['⭕'].mention}\nTurn: {self.turn} ({current.mention})"
+        return base + (f"\n\n{result}" if result else "")
+
+    def _make_callback(self, idx: int):
+        async def cb(interaction: discord.Interaction):
+            if self.settled:
+                return
+            if interaction.user.id != self.players[self.turn].id:
+                await interaction.response.send_message("Not your turn.", ephemeral=True)
+                return
+            if self.board[idx]:
+                await interaction.response.send_message("That cell is taken.", ephemeral=True)
+                return
+            self.board[idx] = self.turn
+            btn = self.cells[idx]
+            btn.label = self.turn
+            btn.style = discord.ButtonStyle.primary if self.turn == "❌" else discord.ButtonStyle.danger
+            btn.disabled = True
+            winner = ttt_winner(self.board)
+            if winner:
+                await self._end(interaction, winner)
+            elif all(self.board):
+                await self._end(interaction, None)
+            else:
+                self.turn = "⭕" if self.turn == "❌" else "❌"
+                await interaction.response.edit_message(content=self.text(), view=self)
+        return cb
+
+    async def _end(self, interaction: discord.Interaction, winner: str | None):
+        self.settled = True
+        for btn in self.cells:
+            btn.disabled = True
+        self.stop()
+        if winner is None:
+            result = "🤝 **Draw.** No prize — run it back."
+        else:
+            champ = self.players[winner]
+            left = self.cog._cooldown_left(self.guild_id, champ.id, "ttt_prize", TTT_PRIZE_COOLDOWN)
+            if left:
+                result = f"🏆 {winner} {champ.mention} **wins!** (Winner prize is on cooldown for them — glory only this time.)"
+            else:
+                self.cog._stamp(self.guild_id, champ.id, "ttt_prize")
+                _pay(self.guild_id, champ.id, TICTACTOE_PRIZE)
+                result = f"🏆 {winner} {champ.mention} **wins {TICTACTOE_PRIZE:,}** {CODE}!"
+        await interaction.response.edit_message(content=self.text(result), view=self)
+
+    async def on_timeout(self):
+        if self.settled:
+            return
+        self.settled = True
+        for btn in self.cells:
+            btn.disabled = True
+        if self.message is not None:
+            try:
+                await self.message.edit(content=self.text("⏰ Game timed out — abandoned."), view=self)
+            except discord.HTTPException:
+                pass
+
+
+async def setup(bot: commands.Bot):
+    await bot.add_cog(Minigames(bot))
