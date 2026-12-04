@@ -14,15 +14,14 @@ CFG = CONFIG
 CODE = CFG["currency_code"]
 
 
-async def order_rank_block(guild: discord.Guild, rank_roles: list, badge_roles: list) -> bool:
-    """Force the rank + badge block to the very bottom of the role list,
+async def order_rank_block(guild: discord.Guild, block: list) -> bool:
+    """Force the rank block to the very bottom of the role list,
     in ladder order, with ONE complete reorder: every role in the guild
     gets its exact slot (@everyone 0, the block at 1..N in ladder order,
     everything else above in its current relative order). A partial
     payload is what Discord rejected before (400/50013); a complete,
     consistent one goes through. Returns True only if the response
     proves the block landed in slots 1..N in order."""
-    block = list(rank_roles) + list(badge_roles)
     block_ids = {r.id for r in block}
     fresh = await guild.fetch_roles()
     by_id = {r.id: r for r in fresh}
@@ -66,7 +65,7 @@ class Admin(commands.Cog):
         db.add_wallet(interaction.guild_id, member.id, -removed)
         await interaction.response.send_message(f"Removed **{removed:,}** {CODE} from {member.mention}.")
 
-    @app_commands.command(name="setlevel", description="[Staff] Set a member's level (testing) — grants rank + badge roles")
+    @app_commands.command(name="setlevel", description="[Staff] Set a member's level (testing) — grants the rank role")
     @app_commands.check(staff_check)
     async def setlevel(self, interaction: discord.Interaction, member: discord.Member, level: int):
         if level < 0 or level > 100:
@@ -90,26 +89,12 @@ class Admin(commands.Cog):
                     notes.append(f"rank **{rank}**")
                 except discord.Forbidden:
                     pass
-        earned = []
-        for milestone in CFG.get("level_badges", []):
-            if milestone > level:
-                continue
-            if db.add_level_badge(interaction.guild_id, member.id, milestone):
-                earned.append(milestone)
-            badge_role = discord.utils.get(interaction.guild.roles, name=f"Lv {milestone}")
-            if badge_role is not None and badge_role not in member.roles:
-                try:
-                    await member.add_roles(badge_role)
-                except discord.Forbidden:
-                    pass
         msg = f"Set {member.mention} to **Level {level}** ({total_xp:,} XP)."
         if notes:
             msg += " Granted " + ", ".join(notes) + "."
-        if earned:
-            msg += " New badge(s): " + ", ".join(f"🏅 Lv {m}" for m in earned) + "."
         await interaction.followup.send(msg)
 
-    @app_commands.command(name="setupranks", description="[Staff] Create/fix rank + badge roles (colors, order) from the ladder")
+    @app_commands.command(name="setupranks", description="[Staff] Create/fix rank roles (colors, order) from the ladder")
     @app_commands.check(staff_check)
     async def setupranks(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
@@ -132,22 +117,6 @@ class Admin(commands.Cog):
                 role = await interaction.guild.create_role(name=name, colour=color, mentionable=False)
                 created.append(name)
             rank_roles.append(role)
-        badge_roles = []
-        for milestone in CFG.get("level_badges", []):
-            name = f"Lv {milestone}"
-            matches = [r for r in interaction.guild.roles if r.name == name]
-            if matches:
-                role = matches[0]
-                existing.append(name)
-                for dup in matches[1:]:
-                    await dup.delete(reason="Duplicate badge role")
-                    cleaned += 1
-                if role.colour != discord.Colour.default():  # badges stay colorless on purpose
-                    await role.edit(colour=discord.Colour.default(), reason="Badge roles carry no color")
-            else:
-                role = await interaction.guild.create_role(name=name, mentionable=False)
-                created.append(name)
-            badge_roles.append(role)
         # Retired rank names: delete the role only while nobody wears it;
         # wearers keep theirs until their next level-up swaps it off.
         for legacy in CFG.get("legacy_ranks", []):
@@ -155,15 +124,12 @@ class Admin(commands.Cog):
                 if not role.members:
                     await role.delete(reason="Retired rank role name")
                     cleaned += 1
-        # Park the whole block at the BOTTOM of the role list: any personal
-        # or purchased role sits above this block, so its color always wins
-        # the member's display name color. (One bulk edit_role_positions
-        # call fails here: it asks for slots above the bot's own top role,
-        # which Discord rejects with 400/50013 — an HTTPException, not a
-        # Forbidden. Exact-slot moves in ascending order work.)
-        parked = await order_rank_block(interaction.guild, rank_roles, badge_roles)
+        # Park the block at the BOTTOM of the role list: any personal
+        # or purchased role sits above it, so its color always wins
+        # the member's display name color.
+        parked = await order_rank_block(interaction.guild, rank_roles)
         if not parked:
-            existing.append("(the role order could not be fully forced: drag the rank + badge "
+            existing.append("(the role order could not be fully forced: drag the rank "
                             "block to the very bottom of the role list in Server Settings)")
         msg = []
         if created:
@@ -174,9 +140,9 @@ class Admin(commands.Cog):
             msg.append(f"Recolored {recolored} role(s) to the ladder colors.")
         if cleaned:
             msg.append(f"Cleaned up {cleaned} duplicate role(s).")
-        msg.append("Rank + badge roles sit at the bottom of the role list on purpose: a member's "
+        msg.append("Rank roles sit at the bottom of the role list on purpose: a member's "
                    "name color comes from their highest COLORED role, so personal roles above "
-                   "this block always win. Badge roles have no color at all.")
+                   "this block always win.")
         msg.append("Note: drag the bot's role ABOVE these roles in Server Settings → Roles, "
                    "or it can't assign them on level-up.")
         await interaction.followup.send("\n".join(msg))

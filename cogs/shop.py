@@ -76,7 +76,7 @@ class RequestsView(discord.ui.View):
 
 
 async def lift_above_ranks(role: discord.Role) -> None:
-    """A personal role must sit ABOVE the rank/badge block, or the rank
+    """A personal role must sit ABOVE the rank block, or the rank
     role's color takes over the member's name color on level-up (Discord
     colors a name from the highest COLORED role). The block lives in the
     position-1 pile, so position 2 clears it. Roles already higher are
