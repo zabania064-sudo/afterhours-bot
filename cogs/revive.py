@@ -45,11 +45,10 @@ def _last_used(guild_id: int) -> float:
         return 0.0
 
 
-def _is_key_or_owner(interaction: discord.Interaction) -> bool:
-    member = interaction.user
-    if interaction.guild is not None and member.id == interaction.guild.owner_id:
+def _is_key_or_owner(guild: discord.Guild, member) -> bool:
+    if guild is not None and member.id == guild.owner_id:
         return True
-    key_role = cfg_for(interaction.guild_id).get("key_role_id")
+    key_role = cfg_for(guild.id).get("key_role_id") if guild is not None else None
     return bool(key_role) and any(r.id == int(key_role) for r in getattr(member, "roles", []))
 
 
@@ -57,7 +56,7 @@ def revive_edit_check(interaction: discord.Interaction) -> bool:
     """Cooldown editing gate: owner or Key Role holder ONLY — not staff."""
     if interaction.guild is None or interaction.guild_id is None:
         return False
-    return _is_key_or_owner(interaction)
+    return _is_key_or_owner(interaction.guild, interaction.user)
 
 
 def _fmt_left(seconds: float) -> str:
@@ -83,7 +82,7 @@ class Revive(commands.Cog):
             return
         cooldown = _cooldown_minutes(guild_id) * 60
         remaining = _last_used(guild_id) + cooldown - time.time()
-        if remaining > 0 and not _is_key_or_owner(interaction):
+        if remaining > 0 and not _is_key_or_owner(interaction.guild, interaction.user):
             await interaction.response.send_message(
                 f"🔒 Chat revive is on cooldown — **{_fmt_left(remaining)}** left. "
                 "Nobody can fire it during the lock except the server owner or the Key Role holder.",
@@ -93,6 +92,33 @@ class Revive(commands.Cog):
         await interaction.response.send_message(
             f"💬 {role.mention} **Chat revive!** {interaction.user.mention} is calling the chat back to life.",
             allowed_mentions=discord.AllowedMentions(roles=True, users=True))
+
+    @commands.Cog.listener()
+    async def on_message(self, message: discord.Message):
+        """The server's native style: members revive by @-mentioning the
+        role in chat. The bot polices the SAME timer on those pings: a
+        mention while unlocked starts the lock; a mention while locked
+        (from anyone but the owner / Key Role holder) gets deleted, with
+        a short-lived notice. Owner/Key mentions always stand and reset
+        the timer."""
+        if message.author.bot or message.guild is None:
+            return
+        role_id = _role_id(message.guild.id)
+        if not role_id or not any(r.id == role_id for r in message.role_mentions):
+            return
+        cooldown = _cooldown_minutes(message.guild.id) * 60
+        remaining = _last_used(message.guild.id) + cooldown - time.time()
+        if remaining > 0 and not _is_key_or_owner(message.guild, message.author):
+            try:
+                await message.delete()
+            except discord.HTTPException:
+                pass
+            await message.channel.send(
+                f"🔒 {message.author.mention} Chat revive is on cooldown — **{_fmt_left(remaining)}** left. "
+                "Only the owner or the Key Role holder can revive during a lock.",
+                delete_after=10)
+            return
+        db.set_override(message.guild.id, "chatrevive_last_used", str(time.time()))
 
     @app_commands.command(name="setreviverole", description="[Staff] Set which role /chatrevive pings")
     @app_commands.check(staff_check)
