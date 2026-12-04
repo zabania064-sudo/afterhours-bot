@@ -23,7 +23,7 @@
   },
   "gambling": {
     "cooldown_seconds": 5,
-    "max_bet": 10000,
+    "max_bet": 250000,
     "min_bet": 10
   },
   "level_up_bonus_per_level": 100,
