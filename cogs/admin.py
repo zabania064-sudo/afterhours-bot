@@ -14,6 +14,34 @@ CFG = CONFIG
 CODE = CFG["currency_code"]
 
 
+async def order_rank_block(guild: discord.Guild, rank_roles: list, badge_roles: list) -> bool:
+    """Force the rank + badge block to the very bottom of the role list,
+    in ladder order, with ONE complete reorder: every role in the guild
+    gets its exact slot (@everyone 0, the block at 1..N in ladder order,
+    everything else above in its current relative order). A partial
+    payload is what Discord rejected before (400/50013); a complete,
+    consistent one goes through. Returns True only if the response
+    proves the block landed in slots 1..N in order."""
+    block = list(rank_roles) + list(badge_roles)
+    block_ids = {r.id for r in block}
+    fresh = await guild.fetch_roles()
+    by_id = {r.id: r for r in fresh}
+    if any(r.id not in by_id for r in block):
+        return False
+    ordered_block = [by_id[r.id] for r in block]
+    others = [r for r in sorted(fresh, key=lambda r: r.position)
+              if r.id not in block_ids and not r.is_default()]
+    everyone = next(r for r in fresh if r.is_default())
+    ordered = [everyone] + ordered_block + others
+    try:
+        data = await guild.edit_role_positions({role: i for i, role in enumerate(ordered)},
+                                               reason="Park rank block at the bottom")
+    except discord.HTTPException:
+        return False
+    landed = sorted(data, key=lambda r: r.position)
+    return [r.id for r in landed[1:len(block) + 1]] == [r.id for r in ordered_block]
+
+
 class Admin(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -129,25 +157,14 @@ class Admin(commands.Cog):
                     cleaned += 1
         # Park the whole block at the BOTTOM of the role list: any personal
         # or purchased role sits above this block, so its color always wins
-        # the member's display name color. Move roles one at a time to
-        # position 1, top of the stack first, so they settle in ladder
-        # order. (One bulk edit_role_positions call fails here: it asks for
-        # slots above the bot's own top role, which Discord rejects with
-        # 400/50013 — and that error is an HTTPException, not a Forbidden.)
-        reorder_failed = False
-        for role in reversed(badge_roles):
-            try:
-                await role.edit(position=1, reason="Park badge roles at the bottom")
-            except discord.HTTPException:
-                reorder_failed = True
-        for role in reversed(rank_roles):
-            try:
-                await role.edit(position=1, reason="Park rank roles at the bottom")
-            except discord.HTTPException:
-                reorder_failed = True
-        if reorder_failed:
-            existing.append("(some roles could not be reordered: keep the rank + badge roles "
-                            "below personal roles in the role list)")
+        # the member's display name color. (One bulk edit_role_positions
+        # call fails here: it asks for slots above the bot's own top role,
+        # which Discord rejects with 400/50013 — an HTTPException, not a
+        # Forbidden. Exact-slot moves in ascending order work.)
+        parked = await order_rank_block(interaction.guild, rank_roles, badge_roles)
+        if not parked:
+            existing.append("(the role order could not be fully forced: drag the rank + badge "
+                            "block to the very bottom of the role list in Server Settings)")
         msg = []
         if created:
             msg.append("Created: " + ", ".join(created))
