@@ -119,22 +119,27 @@ class Admin(commands.Cog):
                 role = await interaction.guild.create_role(name=name, mentionable=False)
                 created.append(name)
             badge_roles.append(role)
-        # Park the whole block at the BOTTOM of the role list: rank roles
-        # ascending (Lv 5 lowest), badge roles just above them. Any personal
+        # Park the whole block at the BOTTOM of the role list: any personal
         # or purchased role sits above this block, so its color always wins
-        # the member's display name color.
-        positions = {}
-        pos = 1
-        for role in rank_roles:
-            positions[role] = pos
-            pos += 1
-        for role in badge_roles:
-            positions[role] = pos
-            pos += 1
-        try:
-            await interaction.guild.edit_role_positions(positions)
-        except discord.Forbidden:
-            existing.append("(could not reorder roles: drag the rank + badge roles to the bottom of the role list manually)")
+        # the member's display name color. Move roles one at a time to
+        # position 1, top of the stack first, so they settle in ladder
+        # order. (One bulk edit_role_positions call fails here: it asks for
+        # slots above the bot's own top role, which Discord rejects with
+        # 400/50013 — and that error is an HTTPException, not a Forbidden.)
+        reorder_failed = False
+        for role in reversed(badge_roles):
+            try:
+                await role.edit(position=1, reason="Park badge roles at the bottom")
+            except discord.HTTPException:
+                reorder_failed = True
+        for role in reversed(rank_roles):
+            try:
+                await role.edit(position=1, reason="Park rank roles at the bottom")
+            except discord.HTTPException:
+                reorder_failed = True
+        if reorder_failed:
+            existing.append("(some roles could not be reordered: keep the rank + badge roles "
+                            "below personal roles in the role list)")
         msg = []
         if created:
             msg.append("Created: " + ", ".join(created))
