@@ -16,7 +16,7 @@ from core.config import CONFIG, TOKEN
 PHASE_COGS = {
     1: ["cogs.economy", "cogs.levels", "cogs.admin"],
     2: ["cogs.profile", "cogs.shop"],
-    3: ["cogs.gambling", "cogs.leaderboard", "cogs.achievements", "cogs.missions", "cogs.help"],
+    3: ["cogs.gambling", "cogs.leaderboard", "cogs.achievements", "cogs.missions", "cogs.help", "cogs.revive"],
     4: [],                      # fishing / mining / inventory / trading
 }
 COGS = [cog for phase, cogs in PHASE_COGS.items() if phase in CONFIG["enabled_phases"] for cog in cogs]

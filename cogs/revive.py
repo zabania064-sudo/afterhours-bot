@@ -1,0 +1,129 @@
+"""Chat revive: one ping, then a server-wide lock that only the key breaks.
+
+- /chatrevive — anyone can fire it (when it is not locked). It pings the
+  revive role set with /setreviverole and starts the cooldown.
+- The lock is SERVER-WIDE: while it runs, mods and admins are locked out
+  too. Only the server owner or the Key Role holder can fire through it
+  (firing through resets the timer).
+- /revivecooldown — the cooldown length, editable ONLY by the owner or
+  the Key Role holder. It is deliberately NOT part of /edit's settings,
+  so plain staff cannot touch it.
+State lives in the settings table (db overrides), so a restart keeps it.
+"""
+import time
+
+import discord
+from discord import app_commands
+from discord.ext import commands
+
+from core import db
+from core.config import CONFIG
+from core.settings import cfg_for
+from core.staff import staff_check
+
+DEFAULT_MINUTES = CONFIG.get("chatrevive", {}).get("cooldown_minutes", 60)
+
+
+def _cooldown_minutes(guild_id: int) -> int:
+    raw = db.get_overrides(guild_id).get("chatrevive_cooldown_minutes")
+    try:
+        return int(raw) if raw is not None else DEFAULT_MINUTES
+    except ValueError:
+        return DEFAULT_MINUTES
+
+
+def _role_id(guild_id: int) -> int | None:
+    raw = db.get_overrides(guild_id).get("chatrevive_role_id")
+    return int(raw) if raw and raw.isdigit() else None
+
+
+def _last_used(guild_id: int) -> float:
+    raw = db.get_overrides(guild_id).get("chatrevive_last_used")
+    try:
+        return float(raw) if raw else 0.0
+    except ValueError:
+        return 0.0
+
+
+def _is_key_or_owner(interaction: discord.Interaction) -> bool:
+    member = interaction.user
+    if interaction.guild is not None and member.id == interaction.guild.owner_id:
+        return True
+    key_role = cfg_for(interaction.guild_id).get("key_role_id")
+    return bool(key_role) and any(r.id == int(key_role) for r in getattr(member, "roles", []))
+
+
+def revive_edit_check(interaction: discord.Interaction) -> bool:
+    """Cooldown editing gate: owner or Key Role holder ONLY — not staff."""
+    if interaction.guild is None or interaction.guild_id is None:
+        return False
+    return _is_key_or_owner(interaction)
+
+
+def _fmt_left(seconds: float) -> str:
+    minutes = int(seconds + 59) // 60  # ceil, so "1 min left" never means 3 seconds
+    if minutes < 60:
+        return f"{minutes} min"
+    hours, mins = divmod(minutes, 60)
+    return f"{hours}h {mins:02d}m" if mins else f"{hours}h"
+
+
+class Revive(commands.Cog):
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+
+    @app_commands.command(name="chatrevive", description="Ping the Chat Revive role — then it locks server-wide until the cooldown ends")
+    async def chatrevive(self, interaction: discord.Interaction):
+        guild_id = interaction.guild_id
+        role_id = _role_id(guild_id)
+        role = interaction.guild.get_role(role_id) if role_id else None
+        if role is None:
+            await interaction.response.send_message(
+                "No revive role is set yet — a staff member can set one with /setreviverole.", ephemeral=True)
+            return
+        cooldown = _cooldown_minutes(guild_id) * 60
+        remaining = _last_used(guild_id) + cooldown - time.time()
+        if remaining > 0 and not _is_key_or_owner(interaction):
+            await interaction.response.send_message(
+                f"🔒 Chat revive is on cooldown — **{_fmt_left(remaining)}** left. "
+                "Nobody can fire it during the lock except the server owner or the Key Role holder.",
+                ephemeral=True)
+            return
+        db.set_override(guild_id, "chatrevive_last_used", str(time.time()))
+        await interaction.response.send_message(
+            f"💬 {role.mention} **Chat revive!** {interaction.user.mention} is calling the chat back to life.",
+            allowed_mentions=discord.AllowedMentions(roles=True, users=True))
+
+    @app_commands.command(name="setreviverole", description="[Staff] Set which role /chatrevive pings")
+    @app_commands.check(staff_check)
+    async def setreviverole(self, interaction: discord.Interaction, role: discord.Role):
+        db.set_override(interaction.guild_id, "chatrevive_role_id", str(role.id))
+        if not role.mentionable:
+            try:
+                await role.edit(mentionable=True, reason="Chat Revive role must be pingable")
+            except discord.HTTPException:
+                pass
+        await interaction.response.send_message(
+            f"💬 /chatrevive will now ping {role.mention}. Cooldown is currently "
+            f"**{_cooldown_minutes(interaction.guild_id)} min** (owner / Key Role can change it with /revivecooldown).",
+            ephemeral=True)
+
+    @app_commands.command(name="revivecooldown", description="[Owner/Key] View or set the /chatrevive cooldown in minutes")
+    @app_commands.check(revive_edit_check)
+    async def revivecooldown(self, interaction: discord.Interaction, minutes: int | None = None):
+        if minutes is None:
+            await interaction.response.send_message(
+                f"💬 Chat revive cooldown is **{_cooldown_minutes(interaction.guild_id)} min**. "
+                "Run /revivecooldown with a number of minutes to change it — only the server "
+                "owner and the Key Role holder can.", ephemeral=True)
+            return
+        if minutes < 1 or minutes > 1440:
+            await interaction.response.send_message("Cooldown must be between 1 and 1440 minutes (24h).", ephemeral=True)
+            return
+        db.set_override(interaction.guild_id, "chatrevive_cooldown_minutes", str(minutes))
+        await interaction.response.send_message(
+            f"💬 Chat revive cooldown set to **{minutes} min**. It applies from the next revive.", ephemeral=True)
+
+
+async def setup(bot: commands.Bot):
+    await bot.add_cog(Revive(bot))

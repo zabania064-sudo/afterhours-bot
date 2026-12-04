@@ -13,6 +13,7 @@ SECTIONS = [
     (3, "🎲 Gambling", ["/coinflip", "/slots", "/dice", "/highlow", "/blackjack", "/roulette"]),
     (3, "🏆 Progress", ["/leaderboard", "/achievements", "/missions"]),
     (3, "🎨 Colors", ["/colors"]),
+    (3, "💬 Community", ["/chatrevive", "/setreviverole", "/revivecooldown"]),
     (1, "🛠️ Staff", ["/give", "/take", "/setlevel", "/setupranks", "/settings", "/edit", "/editprice", "/resetsetting",
                      "/requests", "/approvepurchase", "/deny", "/setstaffchannel", "/linkrole",
                      "/addstaffrole", "/removestaffrole", "/addmodrole", "/removemodrole",

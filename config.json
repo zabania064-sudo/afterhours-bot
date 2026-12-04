@@ -527,5 +527,8 @@
     "Shadow Keeper",
     "The After Hours Legend",
     "Veteran"
-  ]
+  ],
+  "chatrevive": {
+    "cooldown_minutes": 60
+  }
 }
