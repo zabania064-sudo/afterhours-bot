@@ -8,7 +8,7 @@ from core import db
 from core.config import CONFIG
 from core.settings import EDITABLE, cfg_for
 from core.staff import key_check, staff_check
-from cogs.levels import rank_for_level, xp_for_next
+from cogs.levels import rank_for_level, rank_role_names, xp_for_next
 
 CFG = CONFIG
 CODE = CFG["currency_code"]
@@ -52,7 +52,7 @@ class Admin(commands.Cog):
         if rank:
             role = discord.utils.get(interaction.guild.roles, name=rank)
             if role is not None:
-                ladder = {r["role"] for r in CFG["ranks"]} | set(CFG.get("legacy_ranks", []))
+                ladder = rank_role_names()
                 to_remove = [r for r in member.roles if r.name in ladder and r.name != rank]
                 try:
                     if to_remove:
@@ -88,11 +88,12 @@ class Admin(commands.Cog):
         created, existing, cleaned, recolored = [], [], 0, 0
         rank_roles = []
         for entry in CFG["ranks"]:
+            name = f"Lv {entry['level']} {entry['role']}"
             color = discord.Colour.from_str(entry["color"]) if entry.get("color") else discord.Colour.default()
-            matches = [r for r in interaction.guild.roles if r.name == entry["role"]]
+            matches = [r for r in interaction.guild.roles if r.name == name]
             if matches:
                 role = matches[0]
-                existing.append(entry["role"])
+                existing.append(name)
                 for dup in matches[1:]:  # self-heal duplicates from earlier double runs
                     await dup.delete(reason="Duplicate rank role")
                     cleaned += 1
@@ -100,8 +101,8 @@ class Admin(commands.Cog):
                     await role.edit(colour=color, reason="Rank ladder color")
                     recolored += 1
             else:
-                role = await interaction.guild.create_role(name=entry["role"], colour=color, mentionable=False)
-                created.append(entry["role"])
+                role = await interaction.guild.create_role(name=name, colour=color, mentionable=False)
+                created.append(name)
             rank_roles.append(role)
         badge_roles = []
         for milestone in CFG.get("level_badges", []):
@@ -119,6 +120,13 @@ class Admin(commands.Cog):
                 role = await interaction.guild.create_role(name=name, mentionable=False)
                 created.append(name)
             badge_roles.append(role)
+        # Retired rank names: delete the role only while nobody wears it;
+        # wearers keep theirs until their next level-up swaps it off.
+        for legacy in CFG.get("legacy_ranks", []):
+            for role in [r for r in interaction.guild.roles if r.name == legacy]:
+                if not role.members:
+                    await role.delete(reason="Retired rank role name")
+                    cleaned += 1
         # Park the whole block at the BOTTOM of the role list: any personal
         # or purchased role sits above this block, so its color always wins
         # the member's display name color. Move roles one at a time to

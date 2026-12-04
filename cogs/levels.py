@@ -32,8 +32,14 @@ def rank_for_level(level: int) -> str | None:
     rank = None
     for entry in CFG["ranks"]:
         if level >= entry["level"]:
-            rank = entry["role"]
+            rank = f"Lv {entry['level']} {entry['role']}"
     return rank
+
+
+def rank_role_names() -> set[str]:
+    """Every role name the ladder swap may remove: current Lv-prefixed
+    names plus all retired naming schemes."""
+    return {f"Lv {e['level']} {e['role']}" for e in CFG["ranks"]} | set(CFG.get("legacy_ranks", []))
 
 
 def badges_crossed(old_level: int, new_level: int) -> list[int]:
@@ -106,7 +112,7 @@ class Levels(commands.Cog):
         if rank:
             role = discord.utils.get(message.guild.roles, name=rank)
             if role is not None:
-                ladder = {r["role"] for r in CFG["ranks"]} | set(CFG.get("legacy_ranks", []))
+                ladder = rank_role_names()
                 to_remove = [r for r in member.roles if r.name in ladder and r.name != rank]
                 try:
                     if to_remove:
