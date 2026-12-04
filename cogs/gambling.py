@@ -1,6 +1,5 @@
 """Gambling suite. Bets come out of the wallet only — bank money is safe."""
 import asyncio
-import math
 import random
 import secrets
 import time
@@ -383,16 +382,10 @@ RED_NUMBERS = {1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36
 
 MINES_TILES = 9           # 3x3 grid: 9 tile buttons + cash out below
 MINES_COUNT = 3           # fixed mine count — players do not choose it
-MINES_HOUSE_EDGE = 0.97   # fair odds x 0.97 — the house keeps 3% in expectation
 MINES_MAX_PAYOUT = 1_000_000
-
-
-def mines_multiplier(tiles: int, mines: int, picks: int) -> float:
-    """Fair multiplier after `picks` safe tiles: C(tiles,picks)/C(tiles-mines,picks),
-    scaled by the house edge. picks=0 is a plain refund (1.0)."""
-    if picks == 0:
-        return 1.0
-    return math.comb(tiles, picks) / math.comb(tiles - mines, picks) * MINES_HOUSE_EDGE
+# Payout multiplier by safe picks, set by Grimm (2026-12-05). Index = picks;
+# 0 picks is a plain refund. Deliberately flatter than fair odds — his table.
+MINES_MULTIPLIERS = [1.0, 1.43, 2.00, 2.99, 4.99, 9.98, 29.93]
 
 
 class MinesView(discord.ui.View):
@@ -428,16 +421,16 @@ class MinesView(discord.ui.View):
         return True
 
     def _current_payout(self) -> int:
-        mult = mines_multiplier(MINES_TILES, self.mines_count, len(self.revealed))
+        mult = MINES_MULTIPLIERS[len(self.revealed)]
         return min(int(self.bet * mult), MINES_MAX_PAYOUT)
 
     def board_text(self, result: str = "") -> str:
         picks = len(self.revealed)
-        mult = mines_multiplier(MINES_TILES, self.mines_count, picks)
+        mult = MINES_MULTIPLIERS[picks]
         text = (f"💣 **Mines** — bet **{self.bet:,}** {CODE} · **{self.mines_count}** mines hidden in {MINES_TILES} tiles\n"
                 f"Tiles found: **{picks}** · Multiplier: **{mult:.2f}×** · Cash out now: **{self._current_payout():,}** {CODE}")
         if picks < MINES_TILES - self.mines_count:
-            nxt = mines_multiplier(MINES_TILES, self.mines_count, picks + 1)
+            nxt = MINES_MULTIPLIERS[picks + 1]
             text += f"\nNext safe tile: **{nxt:.2f}×** → **{min(int(self.bet * nxt), MINES_MAX_PAYOUT):,}** {CODE}"
         return text + (f"\n\n{result}" if result else "")
 
@@ -460,7 +453,7 @@ class MinesView(discord.ui.View):
             btn.disabled = True
             if len(self.revealed) == MINES_TILES - self.mines_count:
                 payout = self._current_payout()
-                mult = mines_multiplier(MINES_TILES, self.mines_count, len(self.revealed))
+                mult = MINES_MULTIPLIERS[len(self.revealed)]
                 await self._finish(interaction,
                                    f"🎉 **FULL CLEAR!** Every safe tile found at **{mult:.2f}×** — you won **{payout:,}** {CODE}!",
                                    payout)
@@ -476,7 +469,7 @@ class MinesView(discord.ui.View):
             await self._finish(interaction, "Cancelled — bet refunded.", self.bet)
         else:
             payout = self._current_payout()
-            mult = mines_multiplier(MINES_TILES, self.mines_count, len(self.revealed))
+            mult = MINES_MULTIPLIERS[len(self.revealed)]
             await self._finish(interaction,
                                f"💰 Cashed out at **{mult:.2f}×** — you won **{payout:,}** {CODE}!",
                                payout)
@@ -514,7 +507,7 @@ class MinesView(discord.ui.View):
             await self._finish(None, "⏰ Timed out — bet refunded.", self.bet)
         else:
             payout = self._current_payout()
-            mult = mines_multiplier(MINES_TILES, self.mines_count, len(self.revealed))
+            mult = MINES_MULTIPLIERS[len(self.revealed)]
             await self._finish(None,
                                f"⏰ Timed out — auto cash out at **{mult:.2f}×** for **{payout:,}** {CODE}.",
                                payout)
