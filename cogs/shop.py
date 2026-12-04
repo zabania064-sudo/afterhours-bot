@@ -75,6 +75,19 @@ class RequestsView(discord.ui.View):
         await interaction.response.edit_message(embed=self.embed(), view=self)
 
 
+async def lift_above_ranks(role: discord.Role) -> None:
+    """A personal role must sit ABOVE the rank/badge block, or the rank
+    role's color takes over the member's name color on level-up (Discord
+    colors a name from the highest COLORED role). The block lives in the
+    position-1 pile, so position 2 clears it. Roles already higher are
+    left exactly where they are."""
+    if role.position <= 1:
+        try:
+            await role.edit(position=2, reason="Keep personal role above the rank roles")
+        except discord.HTTPException:
+            pass
+
+
 class RoleClaimView(discord.ui.View):
     """Self-claim picker shown when a Role Color buyer has no registered
     personal role: they choose one of the roles only they wear, it becomes
@@ -116,6 +129,7 @@ class RoleClaimView(discord.ui.View):
             else:
                 await role.edit(color=discord.Color(int(self.hex.lstrip("#"), 16)))
                 shown = self.hex.upper()
+            await lift_above_ranks(role)
         except Exception:
             db.add_wallet(guild_id, user_id, self.spec["price"])
             await interaction.response.edit_message(content="Applying the color failed — you were refunded.", view=None)
@@ -185,6 +199,7 @@ class Shop(commands.Cog):
     @app_commands.check(staff_check)
     async def linkrole(self, interaction: discord.Interaction, member: discord.Member, role: discord.Role):
         db.set_personal_role(interaction.guild_id, member.id, role.id)
+        await lift_above_ranks(role)
         await interaction.response.send_message(
             f"🔗 {role.mention} is now registered as {member.mention}'s personal role — "
             "Role Color purchases will apply to it. (The role must sit below the bot's role in the role list for recoloring to work.)",
@@ -316,6 +331,7 @@ class Shop(commands.Cog):
                 raise RuntimeError("your personal role no longer exists")
             color = discord.Color(int(details.lstrip("#"), 16))
             await role.edit(color=color)
+            await lift_above_ranks(role)
             return f"🎨 Your personal role **{role.name}** is now {details.upper()}."
         if kind == "gradient_color":
             role_id = db.get_personal_role(interaction.guild_id, member.id)
@@ -326,6 +342,7 @@ class Shop(commands.Cog):
             primary = discord.Color(int(hexes[0].lstrip("#"), 16))
             secondary = discord.Color(int(hexes[1].lstrip("#"), 16))
             await role.edit(color=primary, secondary_color=secondary)
+            await lift_above_ranks(role)
             return (f"🌈 Your personal role **{role.name}** now fades "
                     f"{hexes[0].upper()} → {hexes[1].upper()} (gradient needs a boosted server — "
                     "if it shows as a solid color, that's Discord's boost gate).")
