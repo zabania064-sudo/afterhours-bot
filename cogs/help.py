@@ -10,7 +10,7 @@ SECTIONS = [
     (1, "💰 Economy", ["/balance", "/daily", "/weekly", "/work", "/deposit", "/withdraw", "/pay"]),
     (1, "⭐ Leveling", ["/rank"]),
     (2, "🛒 Shop & Profile", ["/shop", "/buy", "/profile", "/rep"]),
-    (3, "🎲 Gambling", ["/coinflip", "/slots", "/dice", "/highlow", "/blackjack", "/roulette"]),
+    (3, "🎲 Gambling", ["/coinflip", "/slots", "/dice", "/highlow", "/blackjack", "/roulette", "/mine"]),
     (3, "🏆 Progress", ["/leaderboard", "/achievements", "/missions"]),
     (3, "🎨 Colors", ["/colors"]),
     (3, "💬 Community", ["/chatrevive", "/setreviverole", "/revivecooldown"]),

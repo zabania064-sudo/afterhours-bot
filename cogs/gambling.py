@@ -1,6 +1,8 @@
 """Gambling suite. Bets come out of the wallet only — bank money is safe."""
 import asyncio
+import math
 import random
+import secrets
 import time
 from pathlib import Path
 
@@ -219,6 +221,16 @@ class Gambling(commands.Cog):
             msg = f"🎡 The ball lands on **{spin}** ({color}). Your **{label}** bet lost **{bet:,}** {CODE}."
         await interaction.response.send_message(msg + self._settle(interaction, bet, payout))
 
+    @app_commands.command(name="mine", description="Mines: reveal tiles, dodge the mines, cash out before you hit one")
+    async def mine(self, interaction: discord.Interaction, bet: int, mines: int = 3):
+        if mines < 1 or mines > MINES_TILES - 1:
+            return await self._reject(interaction, f"Mines must be between 1 and {MINES_TILES - 1}.")
+        if err := self._place_bet(interaction, bet):
+            return await self._reject(interaction, err)
+        view = MinesView(self, interaction, bet, mines)
+        await interaction.response.send_message(view.board_text(), view=view)
+        view.message = await interaction.original_response()
+
 
 # ---------------- blackjack ----------------
 
@@ -358,6 +370,146 @@ class BlackjackView(discord.ui.View):
 
 
 RED_NUMBERS = {1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36}
+
+
+# ---------------- mines ----------------
+
+MINES_TILES = 20          # 5x4 grid: 20 tile buttons + cash out fits Discord's 25-button cap
+MINES_HOUSE_EDGE = 0.97   # fair odds x 0.97 — the house keeps 3% in expectation
+MINES_MAX_PAYOUT = 1_000_000
+
+
+def mines_multiplier(tiles: int, mines: int, picks: int) -> float:
+    """Fair multiplier after `picks` safe tiles: C(tiles,picks)/C(tiles-mines,picks),
+    scaled by the house edge. picks=0 is a plain refund (1.0)."""
+    if picks == 0:
+        return 1.0
+    return math.comb(tiles, picks) / math.comb(tiles - mines, picks) * MINES_HOUSE_EDGE
+
+
+class MinesView(discord.ui.View):
+    def __init__(self, cog: "Gambling", interaction: discord.Interaction, bet: int, mines_count: int):
+        super().__init__(timeout=180)
+        self.cog = cog
+        self.guild_id = interaction.guild_id
+        self.user_id = interaction.user.id
+        self.bet = bet
+        self.mines_count = mines_count
+        # Mine placement uses the OS CSPRNG (secrets.SystemRandom): no seed,
+        # no pattern, nothing to predict or reproduce.
+        self.mines = set(secrets.SystemRandom().sample(range(MINES_TILES), mines_count))
+        self.revealed: set[int] = set()
+        self.settled = False
+        self.message: discord.Message | None = None
+        self.tile_buttons: list[discord.ui.Button] = []
+        for i in range(MINES_TILES):
+            btn = discord.ui.Button(style=discord.ButtonStyle.secondary, emoji="⬜",
+                                    row=i // 5, custom_id=f"mine_tile_{i}")
+            btn.callback = self._make_tile_callback(i)
+            self.tile_buttons.append(btn)
+            self.add_item(btn)
+        self.cashout_button = discord.ui.Button(label="✖ Cancel — refund bet",
+                                                style=discord.ButtonStyle.danger, row=4)
+        self.cashout_button.callback = self._cashout
+        self.add_item(self.cashout_button)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.user_id:
+            await interaction.response.send_message("This isn't your board — start your own with /mine.", ephemeral=True)
+            return False
+        return True
+
+    def _current_payout(self) -> int:
+        mult = mines_multiplier(MINES_TILES, self.mines_count, len(self.revealed))
+        return min(int(self.bet * mult), MINES_MAX_PAYOUT)
+
+    def board_text(self, result: str = "") -> str:
+        picks = len(self.revealed)
+        mult = mines_multiplier(MINES_TILES, self.mines_count, picks)
+        text = (f"💣 **Mines** — bet **{self.bet:,}** {CODE} · **{self.mines_count}** mines hidden in {MINES_TILES} tiles\n"
+                f"Tiles found: **{picks}** · Multiplier: **{mult:.2f}×** · Cash out now: **{self._current_payout():,}** {CODE}")
+        if picks < MINES_TILES - self.mines_count:
+            nxt = mines_multiplier(MINES_TILES, self.mines_count, picks + 1)
+            text += f"\nNext safe tile: **{nxt:.2f}×** → **{min(int(self.bet * nxt), MINES_MAX_PAYOUT):,}** {CODE}"
+        return text + (f"\n\n{result}" if result else "")
+
+    def _refresh_cashout(self):
+        if self.revealed:
+            self.cashout_button.label = f"💰 Cash Out — {self._current_payout():,} {CODE}"
+            self.cashout_button.style = discord.ButtonStyle.success
+
+    def _make_tile_callback(self, idx: int):
+        async def cb(interaction: discord.Interaction):
+            if self.settled or idx in self.revealed:
+                return
+            if idx in self.mines:
+                await self._finish(interaction, f"💣 **BOOM!** That tile was a mine. You lost **{self.bet:,}** {CODE}.", 0, hit=idx)
+                return
+            self.revealed.add(idx)
+            btn = self.tile_buttons[idx]
+            btn.emoji = "💎"
+            btn.style = discord.ButtonStyle.success
+            btn.disabled = True
+            if len(self.revealed) == MINES_TILES - self.mines_count:
+                payout = self._current_payout()
+                mult = mines_multiplier(MINES_TILES, self.mines_count, len(self.revealed))
+                await self._finish(interaction,
+                                   f"🎉 **FULL CLEAR!** Every safe tile found at **{mult:.2f}×** — you won **{payout:,}** {CODE}!",
+                                   payout)
+            else:
+                self._refresh_cashout()
+                await interaction.response.edit_message(content=self.board_text(), view=self)
+        return cb
+
+    async def _cashout(self, interaction: discord.Interaction):
+        if self.settled:
+            return
+        if not self.revealed:
+            await self._finish(interaction, "Cancelled — bet refunded.", self.bet)
+        else:
+            payout = self._current_payout()
+            mult = mines_multiplier(MINES_TILES, self.mines_count, len(self.revealed))
+            await self._finish(interaction,
+                               f"💰 Cashed out at **{mult:.2f}×** — you won **{payout:,}** {CODE}!",
+                               payout)
+
+    async def _finish(self, interaction: discord.Interaction | None, result: str, payout: int, hit: int | None = None):
+        if self.settled:
+            return
+        self.settled = True
+        for i, btn in enumerate(self.tile_buttons):
+            btn.disabled = True
+            if i in self.mines:
+                btn.emoji = "💣"
+                btn.style = discord.ButtonStyle.danger if i == hit else discord.ButtonStyle.secondary
+            elif i not in self.revealed:
+                btn.emoji = "💎"
+                btn.style = discord.ButtonStyle.secondary
+        self.cashout_button.disabled = True
+        self.stop()
+        fake = type("I", (), {"guild_id": self.guild_id, "user": type("U", (), {"id": self.user_id})()})()
+        self.cog._payout(fake, payout)
+        suffix = self.cog._settle(fake, self.bet, payout)
+        text = self.board_text(result=result + suffix)
+        try:
+            if interaction is not None:
+                await interaction.response.edit_message(content=text, view=self)
+            elif self.message is not None:
+                await self.message.edit(content=text, view=self)
+        except discord.HTTPException:
+            pass
+
+    async def on_timeout(self):
+        if self.settled:
+            return
+        if not self.revealed:
+            await self._finish(None, "⏰ Timed out — bet refunded.", self.bet)
+        else:
+            payout = self._current_payout()
+            mult = mines_multiplier(MINES_TILES, self.mines_count, len(self.revealed))
+            await self._finish(None,
+                               f"⏰ Timed out — auto cash out at **{mult:.2f}×** for **{payout:,}** {CODE}.",
+                               payout)
 
 
 async def setup(bot: commands.Bot):
