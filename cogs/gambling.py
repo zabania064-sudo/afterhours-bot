@@ -382,7 +382,7 @@ RED_NUMBERS = {1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36
 
 MINES_TILES = 9           # 3x3 grid: 9 tile buttons + cash out below
 MINES_COUNT = 3           # fixed mine count — players do not choose it
-MINES_MAX_PAYOUT = 7_500_000  # just above a max-bet full clear (250,000 x 29.93), so the table always pays true
+MINES_MAX_PAYOUT = 9_000_000  # just above a max-bet full clear (300,000 x 29.93), so the table always pays true
 # Payout multiplier by safe picks, set by Grimm (2026-12-05). Index = picks;
 # 0 picks is a plain refund. Deliberately flatter than fair odds — his table.
 MINES_MULTIPLIERS = [1.0, 1.43, 2.00, 2.99, 4.99, 9.98, 29.93]
