@@ -12,6 +12,6 @@ if [ -n "$PID" ]; then
   kill "$PID"
   sleep 2
 fi
-nohup .venv/bin/python -u bot.py > bot.log 2>&1 &
+setsid nohup .venv/bin/python -u bot.py > bot.log 2>&1 < /dev/null &
 sleep 9
 cat bot.log
