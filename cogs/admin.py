@@ -8,6 +8,7 @@ from core import db
 from core.config import CONFIG
 from core.settings import EDITABLE, cfg_for
 from core.staff import key_check, staff_check
+from cogs.levels import rank_for_level, xp_for_next
 
 CFG = CONFIG
 CODE = CFG["currency_code"]
@@ -36,6 +37,49 @@ class Admin(commands.Cog):
         removed = min(amount, user["wallet"])
         db.add_wallet(interaction.guild_id, member.id, -removed)
         await interaction.response.send_message(f"Removed **{removed:,}** {CODE} from {member.mention}.")
+
+    @app_commands.command(name="setlevel", description="[Staff] Set a member's level (testing) — grants rank + badge roles")
+    @app_commands.check(staff_check)
+    async def setlevel(self, interaction: discord.Interaction, member: discord.Member, level: int):
+        if level < 0 or level > 100:
+            await interaction.response.send_message("Level must be between 0 and 100.", ephemeral=True)
+            return
+        await interaction.response.defer()
+        total_xp = sum(xp_for_next(l) for l in range(level))
+        db.update(interaction.guild_id, member.id, xp=total_xp, level=level)
+        notes = []
+        rank = rank_for_level(level)
+        if rank:
+            role = discord.utils.get(interaction.guild.roles, name=rank)
+            if role is not None:
+                ladder = {r["role"] for r in CFG["ranks"]}
+                to_remove = [r for r in member.roles if r.name in ladder and r.name != rank]
+                try:
+                    if to_remove:
+                        await member.remove_roles(*to_remove)
+                    if role not in member.roles:
+                        await member.add_roles(role)
+                    notes.append(f"rank **{rank}**")
+                except discord.Forbidden:
+                    pass
+        earned = []
+        for milestone in CFG.get("level_badges", []):
+            if milestone > level:
+                continue
+            if db.add_level_badge(interaction.guild_id, member.id, milestone):
+                earned.append(milestone)
+            badge_role = discord.utils.get(interaction.guild.roles, name=f"Lv {milestone}")
+            if badge_role is not None and badge_role not in member.roles:
+                try:
+                    await member.add_roles(badge_role)
+                except discord.Forbidden:
+                    pass
+        msg = f"Set {member.mention} to **Level {level}** ({total_xp:,} XP)."
+        if notes:
+            msg += " Granted " + ", ".join(notes) + "."
+        if earned:
+            msg += " New badge(s): " + ", ".join(f"🏅 Lv {m}" for m in earned) + "."
+        await interaction.followup.send(msg)
 
     @app_commands.command(name="setupranks", description="[Staff] Create any missing rank roles from the level ladder")
     @app_commands.check(staff_check)
