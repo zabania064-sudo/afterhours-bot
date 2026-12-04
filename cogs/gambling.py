@@ -230,13 +230,11 @@ class Gambling(commands.Cog):
         await interaction.response.send_message(msg + self._settle(interaction, bet, payout))
 
     @app_commands.command(name="mine", description="Mines: reveal tiles, dodge the mines, cash out before you hit one")
-    async def mine(self, interaction: discord.Interaction, bet: int, mines: int = 3):
-        if mines < 1 or mines > MINES_TILES - 1:
-            return await self._reject(interaction, f"Mines must be between 1 and {MINES_TILES - 1}.")
+    async def mine(self, interaction: discord.Interaction, bet: int):
         err, bet = self._place_bet(interaction, bet)
         if err:
             return await self._reject(interaction, err)
-        view = MinesView(self, interaction, bet, mines)
+        view = MinesView(self, interaction, bet, MINES_COUNT)
         await interaction.response.send_message(view.board_text(), view=view)
         view.message = await interaction.original_response()
 
@@ -384,6 +382,7 @@ RED_NUMBERS = {1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36
 # ---------------- mines ----------------
 
 MINES_TILES = 9           # 3x3 grid: 9 tile buttons + cash out below
+MINES_COUNT = 3           # fixed mine count — players do not choose it
 MINES_HOUSE_EDGE = 0.97   # fair odds x 0.97 — the house keeps 3% in expectation
 MINES_MAX_PAYOUT = 1_000_000
 
