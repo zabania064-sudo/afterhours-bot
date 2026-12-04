@@ -36,6 +36,11 @@ def rank_for_level(level: int) -> str | None:
     return rank
 
 
+def badges_crossed(old_level: int, new_level: int) -> list[int]:
+    """Level-badge milestones crossed going from old_level to new_level."""
+    return [m for m in CFG.get("level_badges", []) if old_level < m <= new_level]
+
+
 class Levels(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -92,10 +97,9 @@ class Levels(commands.Cog):
                 await message.channel.send(f"{message.author.mention}\n{text}")
 
         if leveled_up:
-            new_level = fields["level"]
-            await self._handle_level_up(message, new_level)
+            await self._handle_level_up(message, old_level, fields["level"])
 
-    async def _handle_level_up(self, message: discord.Message, new_level: int):
+    async def _handle_level_up(self, message: discord.Message, old_level: int, new_level: int):
         member = message.author
         rank = rank_for_level(new_level)
         note = ""
@@ -112,10 +116,20 @@ class Levels(commands.Cog):
                     note = f" New rank unlocked: **{rank}**"
                 except discord.Forbidden:
                     note = ""
+        badge_note = ""
+        for milestone in badges_crossed(old_level, new_level):
+            if db.add_level_badge(message.guild.id, member.id, milestone):
+                badge_role = discord.utils.get(message.guild.roles, name=f"Lv {milestone}")
+                if badge_role is not None and badge_role not in member.roles:
+                    try:
+                        await member.add_roles(badge_role)
+                    except discord.Forbidden:
+                        pass
+                badge_note += f"\n🏅 New level badge earned: **Lv {milestone}**"
         bonus = new_level * cfg_for(message.guild.id)["level_up_bonus_per_level"]
         await message.channel.send(
             f"🌙 {member.mention} reached **Level {new_level}**! "
-            f"Level-up bonus: **{bonus:,}** {CFG['currency_code']}.{note}"
+            f"Level-up bonus: **{bonus:,}** {CFG['currency_code']}.{note}{badge_note}"
         )
 
     @app_commands.command(name="rank", description="Check your level, XP progress and rank")

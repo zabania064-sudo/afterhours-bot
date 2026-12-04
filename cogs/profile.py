@@ -49,6 +49,9 @@ class Profile(commands.Cog):
         if recent:
             ach_text += ": " + ", ".join(f"{a['icon']} {a['name']}" for a in recent)
         embed.add_field(name="Achievements", value=ach_text, inline=False)
+        badges = db.get_level_badges(interaction.guild_id, member.id)
+        badge_text = " · ".join(f"🏅 Lv {b}" for b in badges) if badges else "—"
+        embed.add_field(name="Level badges", value=badge_text, inline=False)
         await interaction.response.send_message(embed=embed)
 
     @app_commands.command(name="rep", description="Give a reputation point to a member (once per day)")

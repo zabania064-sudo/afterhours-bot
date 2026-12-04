@@ -114,6 +114,17 @@ def _connect() -> sqlite3.Connection:
             )
             """
         )
+        _conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS level_badges (
+                guild_id  INTEGER NOT NULL,
+                user_id   INTEGER NOT NULL,
+                level     INTEGER NOT NULL,
+                earned_at REAL    NOT NULL DEFAULT 0,
+                PRIMARY KEY (guild_id, user_id, level)
+            )
+            """
+        )
         # Phase 3 stat columns (added after the original schema shipped)
         cols = {r["name"] for r in _conn.execute("PRAGMA table_info(users)").fetchall()}
         for col in ("games_played", "games_won", "biggest_win", "missions_done"):
@@ -311,6 +322,28 @@ def unlock(guild_id: int, user_id: int, achievement_id: str) -> bool:
             "INSERT OR IGNORE INTO user_achievements (guild_id, user_id, achievement_id, unlocked_at) "
             "VALUES (?, ?, ?, ?)",
             (guild_id, user_id, achievement_id, now()),
+        )
+        conn.commit()
+        return cur.rowcount > 0
+
+
+def get_level_badges(guild_id: int, user_id: int) -> list[int]:
+    conn = _connect()
+    with _lock:
+        rows = conn.execute(
+            "SELECT level FROM level_badges WHERE guild_id = ? AND user_id = ? ORDER BY level",
+            (guild_id, user_id),
+        ).fetchall()
+    return [r["level"] for r in rows]
+
+
+def add_level_badge(guild_id: int, user_id: int, level: int) -> bool:
+    """Record a level badge. Returns True if it was newly earned."""
+    conn = _connect()
+    with _lock:
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO level_badges (guild_id, user_id, level, earned_at) VALUES (?, ?, ?, ?)",
+            (guild_id, user_id, level, now()),
         )
         conn.commit()
         return cur.rowcount > 0

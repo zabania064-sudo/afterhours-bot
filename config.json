@@ -11,7 +11,7 @@
     "min_message_length": 3
   },
   "currency_code": "AHC",
-  "currency_emoji": "🌙",
+  "currency_emoji": "\ud83c\udf19",
   "staff_role_ids": [],
   "mod_role_ids": [],
   "key_role_id": null,
@@ -185,7 +185,7 @@
         "category": "Privileges",
         "price": 8000,
         "kind": "request",
-        "description": "Your own voice channel, created on staff approval — you get manage rights on it."
+        "description": "Your own voice channel, created on staff approval \u2014 you get manage rights on it."
       },
       {
         "id": "featured_member",
@@ -225,7 +225,7 @@
     {
       "id": "first_steps",
       "name": "First Steps",
-      "icon": "🌱",
+      "icon": "\ud83c\udf31",
       "description": "Reach level 5",
       "stat": "level",
       "target": 5,
@@ -234,7 +234,7 @@
     {
       "id": "regular",
       "name": "Regular",
-      "icon": "🌙",
+      "icon": "\ud83c\udf19",
       "description": "Reach level 10",
       "stat": "level",
       "target": 10,
@@ -243,7 +243,7 @@
     {
       "id": "night_dweller",
       "name": "Night Dweller",
-      "icon": "🦉",
+      "icon": "\ud83e\udd89",
       "description": "Reach level 25",
       "stat": "level",
       "target": 25,
@@ -252,7 +252,7 @@
     {
       "id": "eternal_night",
       "name": "Eternal Night",
-      "icon": "👑",
+      "icon": "\ud83d\udc51",
       "description": "Reach level 50",
       "stat": "level",
       "target": 50,
@@ -261,7 +261,7 @@
     {
       "id": "chatterbox",
       "name": "Chatterbox",
-      "icon": "💬",
+      "icon": "\ud83d\udcac",
       "description": "Send 500 messages",
       "stat": "msg_count",
       "target": 500,
@@ -270,7 +270,7 @@
     {
       "id": "voice_of_night",
       "name": "Voice of the Night",
-      "icon": "📣",
+      "icon": "\ud83d\udce3",
       "description": "Send 2,500 messages",
       "stat": "msg_count",
       "target": 2500,
@@ -279,7 +279,7 @@
     {
       "id": "self_made",
       "name": "Self-Made",
-      "icon": "💼",
+      "icon": "\ud83d\udcbc",
       "description": "Earn 25,000 AHC in total",
       "stat": "total_earned",
       "target": 25000,
@@ -288,7 +288,7 @@
     {
       "id": "tycoon",
       "name": "Tycoon",
-      "icon": "💰",
+      "icon": "\ud83d\udcb0",
       "description": "Hold 100,000 AHC (wallet + bank)",
       "stat": "balance",
       "target": 100000,
@@ -297,7 +297,7 @@
     {
       "id": "week_streak",
       "name": "Week Streak",
-      "icon": "🔥",
+      "icon": "\ud83d\udd25",
       "description": "Keep a 7-day daily streak",
       "stat": "daily_streak",
       "target": 7,
@@ -306,7 +306,7 @@
     {
       "id": "month_streak",
       "name": "Month Streak",
-      "icon": "☄️",
+      "icon": "\u2604\ufe0f",
       "description": "Keep a 30-day daily streak",
       "stat": "daily_streak",
       "target": 30,
@@ -315,7 +315,7 @@
     {
       "id": "gambler",
       "name": "Gambler",
-      "icon": "🎲",
+      "icon": "\ud83c\udfb2",
       "description": "Play 50 gambling games",
       "stat": "games_played",
       "target": 50,
@@ -324,7 +324,7 @@
     {
       "id": "winner",
       "name": "Winner",
-      "icon": "🏆",
+      "icon": "\ud83c\udfc6",
       "description": "Win 25 gambling games",
       "stat": "games_won",
       "target": 25,
@@ -333,7 +333,7 @@
     {
       "id": "high_roller",
       "name": "High Roller",
-      "icon": "🎰",
+      "icon": "\ud83c\udfb0",
       "description": "Win 5,000+ AHC in a single game",
       "stat": "biggest_win",
       "target": 5000,
@@ -342,7 +342,7 @@
     {
       "id": "quester",
       "name": "Quester",
-      "icon": "🗺️",
+      "icon": "\ud83d\uddfa\ufe0f",
       "description": "Complete 10 daily missions",
       "stat": "missions_done",
       "target": 10,
@@ -482,5 +482,17 @@
       "name": "Charcoal",
       "hex": "#2B2B30"
     }
+  ],
+  "level_badges": [
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80,
+    90,
+    100
   ]
 }

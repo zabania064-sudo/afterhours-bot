@@ -1,6 +1,8 @@
 """Gambling suite. Bets come out of the wallet only — bank money is safe."""
+import asyncio
 import random
 import time
+from pathlib import Path
 
 import discord
 from discord import app_commands
@@ -12,6 +14,7 @@ from core.progress import bump_missions, check_achievements, mission_suffix, unl
 from core.settings import cfg_for
 
 CODE = CONFIG["currency_code"]
+ASSETS = Path(__file__).resolve().parent.parent / "assets"
 
 SLOT_SYMBOLS = ["🍋", "🍒", "🔔", "⭐", "🌙", "💎"]
 SLOT_PAYOUTS = {"💎": 10, "🌙": 8, "⭐": 5, "🔔": 4, "🍒": 3, "🍋": 2}  # 3 of a kind, x bet
@@ -78,7 +81,20 @@ class Gambling(commands.Cog):
         else:
             msg = f"🪙 The coin landed on **{result}**. You lost **{bet:,}** {CODE}."
             payout = 0
-        await interaction.response.send_message(msg + self._settle(interaction, bet, payout))
+        msg += self._settle(interaction, bet, payout)
+        flip_embed = discord.Embed(
+            title="🪙 Flipping...",
+            description=f"{interaction.user.mention} called **{choice.value}** for **{bet:,}** {CODE}...",
+            color=discord.Color.gold(),
+        )
+        flip_file = discord.File(ASSETS / "coin_flip.png", filename="coin_flip.png")
+        flip_embed.set_image(url="attachment://coin_flip.png")
+        await interaction.response.send_message(embed=flip_embed, file=flip_file)
+        await asyncio.sleep(1.4)
+        result_embed = discord.Embed(title="🪙 Coinflip", description=msg, color=discord.Color.gold())
+        result_file = discord.File(ASSETS / f"coin_{result}.png", filename=f"coin_{result}.png")
+        result_embed.set_image(url=f"attachment://coin_{result}.png")
+        await interaction.edit_original_response(embed=result_embed, attachments=[result_file])
 
     @app_commands.command(name="slots", description="Spin the slot machine")
     async def slots(self, interaction: discord.Interaction, bet: int):

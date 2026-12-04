@@ -52,6 +52,17 @@ class Admin(commands.Cog):
             else:
                 await interaction.guild.create_role(name=entry["role"], mentionable=False)
                 created.append(entry["role"])
+        for milestone in CFG.get("level_badges", []):
+            name = f"Lv {milestone}"
+            matches = [r for r in interaction.guild.roles if r.name == name]
+            if matches:
+                existing.append(name)
+                for dup in matches[1:]:
+                    await dup.delete(reason="Duplicate badge role")
+                    cleaned += 1
+            else:
+                await interaction.guild.create_role(name=name, mentionable=False)
+                created.append(name)
         msg = []
         if created:
             msg.append("Created: " + ", ".join(created))
