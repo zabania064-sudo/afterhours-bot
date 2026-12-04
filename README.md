@@ -1,7 +1,7 @@
 # After Hours — Discord Economy Bot 🌙
 
 A full server economy + progression bot in Python (discord.py): virtual currency
-(**AH Credits / AHC**), wallet & bank, daily/weekly streaks, jobs, gambling,
+(**AHC / AHC**), wallet & bank, daily/weekly streaks, jobs, gambling,
 XP levels with rank roles, leaderboards, profiles and reputation.
 
 ## Phases (the owner's test plan)

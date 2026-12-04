@@ -15,7 +15,7 @@
   "staff_role_ids": [],
   "mod_role_ids": [],
   "key_role_id": null,
-  "currency_name": "AH Credits",
+  "currency_name": "AHC",
   "daily": {
     "base": 500,
     "streak_bonus_cap_days": 20,

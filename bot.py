@@ -38,7 +38,7 @@ class AfterHoursBot(commands.Bot):
         explain permission failures, and surface anything else plainly."""
         from discord import app_commands
         if isinstance(error, (app_commands.MissingPermissions, app_commands.CheckFailure)):
-            text = "⛔ That command is staff-only — it needs one of this server's AH staff roles."
+            text = "⛔ That command is staff-only — it needs one of this server's AHC staff roles."
         else:
             name = interaction.command.name if interaction.command else "?"
             print(f"Command error in /{name}: {error!r}")

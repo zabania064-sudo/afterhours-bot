@@ -1,4 +1,4 @@
-"""Who may use AH's staff commands.
+"""Who may use AHC's staff commands.
 
 Gate order:
 1. **Key Role** — if the server has set one (config "key_role_id" or

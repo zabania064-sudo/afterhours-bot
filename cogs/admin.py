@@ -45,7 +45,7 @@ class Admin(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @app_commands.command(name="give", description="[Staff] Give AH Credits to a member (event rewards etc.)")
+    @app_commands.command(name="give", description="[Staff] Give AHC to a member (event rewards etc.)")
     @app_commands.check(staff_check)
     async def give(self, interaction: discord.Interaction, member: discord.Member, amount: int):
         if amount <= 0:
@@ -54,7 +54,7 @@ class Admin(commands.Cog):
         db.add_wallet(interaction.guild_id, member.id, amount)
         await interaction.response.send_message(f"Gave **{amount:,}** {CODE} to {member.mention}.")
 
-    @app_commands.command(name="take", description="[Staff] Remove AH Credits from a member's wallet")
+    @app_commands.command(name="take", description="[Staff] Remove AHC from a member's wallet")
     @app_commands.check(staff_check)
     async def take(self, interaction: discord.Interaction, member: discord.Member, amount: int):
         if amount <= 0:
@@ -171,7 +171,7 @@ class Admin(commands.Cog):
             embed.add_field(name="🔑 Key Role (overrides everything)", value=f"<@&{key_role}>", inline=False)
         staff_ids = cfg.get("staff_role_ids") or []
         staff_text = ", ".join(f"<@&{rid}>" for rid in staff_ids) if staff_ids else "*(none set — Manage Server permission decides)*"
-        embed.add_field(name="Staff roles (can use AH staff commands)", value=staff_text, inline=False)
+        embed.add_field(name="Staff roles (can use AHC staff commands)", value=staff_text, inline=False)
         mod_ids = cfg.get("mod_role_ids") or []
         mod_text = ", ".join(f"<@&{rid}>" for rid in mod_ids) if mod_ids else "*(none set)*"
         embed.add_field(name="Mod roles (purchase duty only)", value=mod_text, inline=False)
@@ -220,9 +220,9 @@ class Admin(commands.Cog):
         name = next(i["name"] for i in CONFIG["shop"]["items"] if i["id"] == item.value)
         await interaction.response.send_message(f"⚙️ **{name}** now costs **{price:,}** {CODE} in this server.", ephemeral=True)
 
-    # ---------- staff roles: who may use AH's staff commands ----------
+    # ---------- staff roles: who may use AHC's staff commands ----------
 
-    @app_commands.command(name="addstaffrole", description="[Staff] Allow a role to use AH's staff commands")
+    @app_commands.command(name="addstaffrole", description="[Staff] Allow a role to use AHC's staff commands")
     @app_commands.check(staff_check)
     async def addstaffrole(self, interaction: discord.Interaction, role: discord.Role):
         ids = list(cfg_for(interaction.guild_id).get("staff_role_ids") or [])
@@ -232,9 +232,9 @@ class Admin(commands.Cog):
         ids.append(role.id)
         db.set_override(interaction.guild_id, "staff_role_ids", ",".join(str(i) for i in ids))
         await interaction.response.send_message(
-            f"🛡️ {role.mention} can now use AH's staff commands in this server.", ephemeral=True)
+            f"🛡️ {role.mention} can now use AHC's staff commands in this server.", ephemeral=True)
 
-    @app_commands.command(name="removestaffrole", description="[Staff] Remove a role from AH's staff roles")
+    @app_commands.command(name="removestaffrole", description="[Staff] Remove a role from AHC's staff roles")
     @app_commands.check(staff_check)
     async def removestaffrole(self, interaction: discord.Interaction, role: discord.Role):
         ids = list(cfg_for(interaction.guild_id).get("staff_role_ids") or [])
@@ -276,12 +276,12 @@ class Admin(commands.Cog):
             db.clear_override(interaction.guild_id, "mod_role_ids")
         await interaction.response.send_message(f"🛠️ {role.mention} no longer has purchase duty.", ephemeral=True)
 
-    @app_commands.command(name="setkeyrole", description="[Staff] Set the Key Role — the ONLY role that can use AH staff commands")
+    @app_commands.command(name="setkeyrole", description="[Staff] Set the Key Role — the ONLY role that can use AHC staff commands")
     @app_commands.check(key_check)
     async def setkeyrole(self, interaction: discord.Interaction, role: discord.Role):
         db.set_override(interaction.guild_id, "key_role_id", str(role.id))
         await interaction.response.send_message(
-            f"🔑 {role.mention} is now the **Key Role**. Only its holders can use or edit AH's staff commands — "
+            f"🔑 {role.mention} is now the **Key Role**. Only its holders can use or edit AHC's staff commands — "
             "admin permissions no longer substitute. The server owner can always change or remove the key.", ephemeral=True)
 
     @app_commands.command(name="removekeyrole", description="[Staff] Remove the Key Role (staff roles / permissions decide again)")

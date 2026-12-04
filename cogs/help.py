@@ -30,7 +30,7 @@ class Help(commands.Cog):
     async def help(self, interaction: discord.Interaction):
         enabled = set(CONFIG["enabled_phases"])
         embed = discord.Embed(title="🌙 After Hours — commands", color=discord.Color.blurple(),
-                              description="Earn AH Credits by chatting, working and playing. Spend them in /shop.")
+                              description="Earn AHC by chatting, working and playing. Spend them in /shop.")
         for phase, title, cmds in SECTIONS:
             if phase in enabled:
                 embed.add_field(name=title, value=" ".join(f"`{c}`" for c in cmds), inline=False)

@@ -1,7 +1,7 @@
 """Generate the coinflip coin assets (heads / tails / mid-flip) with PIL.
 
 Night-gold design: deep gold coin, dark rim with tick marks.
-Heads = crescent moon + star (After Hours emblem). Tails = "AH" monogram.
+Heads = crescent moon + star (After Hours emblem). Tails = "AHC" monogram.
 Run once; outputs live in ../assets/. Re-run to regenerate.
 """
 from pathlib import Path

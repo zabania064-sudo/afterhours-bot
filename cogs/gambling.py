@@ -27,24 +27,26 @@ class Gambling(commands.Cog):
         self.bot = bot
         self._last_bet: dict[int, float] = {}
 
-    def _place_bet(self, interaction: discord.Interaction, bet: int) -> str | None:
-        """Validates and deducts a bet. Returns an error message, or None on success."""
+    def _place_bet(self, interaction: discord.Interaction, bet: int) -> tuple[str | None, int]:
+        """Validates and deducts a bet. Returns (error, effective_bet); error
+        is None on success. A bet above the max is CLAMPED to the max, never
+        rejected (Grimm's rule): the game runs on the clamped amount, which
+        every game message displays, and the wallet check uses it too."""
         limits = cfg_for(interaction.guild_id)["gambling"]
         if bet < limits["min_bet"]:
-            return f"Minimum bet is **{limits['min_bet']:,}** {CODE}."
-        if bet > limits["max_bet"]:
-            return f"Maximum bet is **{limits['max_bet']:,}** {CODE}."
+            return f"Minimum bet is **{limits['min_bet']:,}** {CODE}.", bet
+        bet = min(bet, limits["max_bet"])
         now = time.time()
         if now - self._last_bet.get(interaction.user.id, 0) < limits["cooldown_seconds"]:
-            return "Slow down — wait a few seconds between bets."
+            return "Slow down — wait a few seconds between bets.", bet
         user = db.get_user(interaction.guild_id, interaction.user.id)
         if bet > user["wallet"]:
-            return "Not enough in your wallet (bank money can't be gambled — withdraw first)."
+            return "Not enough in your wallet (bank money can't be gambled — withdraw first).", bet
         self._last_bet[interaction.user.id] = now
         db.add_wallet(interaction.guild_id, interaction.user.id, -bet)
         db.update(interaction.guild_id, interaction.user.id,
                   total_gambled=user["total_gambled"] + bet)
-        return None
+        return None, bet
 
     def _payout(self, interaction: discord.Interaction, amount: int) -> None:
         if amount <= 0:
@@ -73,7 +75,8 @@ class Gambling(commands.Cog):
         app_commands.Choice(name="Tails", value="tails"),
     ])
     async def coinflip(self, interaction: discord.Interaction, choice: app_commands.Choice[str], bet: int):
-        if err := self._place_bet(interaction, bet):
+        err, bet = self._place_bet(interaction, bet)
+        if err:
             return await self._reject(interaction, err)
         result = random.choice(["heads", "tails"])
         if result == choice.value:
@@ -100,7 +103,8 @@ class Gambling(commands.Cog):
 
     @app_commands.command(name="slots", description="Spin the slot machine")
     async def slots(self, interaction: discord.Interaction, bet: int):
-        if err := self._place_bet(interaction, bet):
+        err, bet = self._place_bet(interaction, bet)
+        if err:
             return await self._reject(interaction, err)
         reels = [random.choice(SLOT_SYMBOLS) for _ in range(3)]
         display = " | ".join(reels)
@@ -119,7 +123,8 @@ class Gambling(commands.Cog):
 
     @app_commands.command(name="dice", description="Roll a die against the house — higher roll wins double")
     async def dice(self, interaction: discord.Interaction, bet: int):
-        if err := self._place_bet(interaction, bet):
+        err, bet = self._place_bet(interaction, bet)
+        if err:
             return await self._reject(interaction, err)
         mine, house = random.randint(1, 6), random.randint(1, 6)
         if mine > house:
@@ -141,7 +146,8 @@ class Gambling(commands.Cog):
         app_commands.Choice(name="Lower", value="lower"),
     ])
     async def highlow(self, interaction: discord.Interaction, guess: app_commands.Choice[str], bet: int):
-        if err := self._place_bet(interaction, bet):
+        err, bet = self._place_bet(interaction, bet)
+        if err:
             return await self._reject(interaction, err)
         first = random.randint(1, 100)
         second = random.randint(1, 100)
@@ -161,7 +167,8 @@ class Gambling(commands.Cog):
 
     @app_commands.command(name="blackjack", description="Play blackjack against the dealer — blackjack pays 3:2")
     async def blackjack(self, interaction: discord.Interaction, bet: int):
-        if err := self._place_bet(interaction, bet):
+        err, bet = self._place_bet(interaction, bet)
+        if err:
             return await self._reject(interaction, err)
         deck = [(r, s) for s in SUITS for r in RANKS]
         random.shuffle(deck)
@@ -198,7 +205,8 @@ class Gambling(commands.Cog):
                        pick: app_commands.Choice[str], number: int | None = None):
         if pick.value == "number" and (number is None or not 0 <= number <= 36):
             return await self._reject(interaction, "For a single-number bet, give a number from 0 to 36.")
-        if err := self._place_bet(interaction, bet):
+        err, bet = self._place_bet(interaction, bet)
+        if err:
             return await self._reject(interaction, err)
         spin = random.randint(0, 36)
         color = "🟢 green" if spin == 0 else ("🔴 red" if spin in RED_NUMBERS else "⚫ black")
@@ -225,7 +233,8 @@ class Gambling(commands.Cog):
     async def mine(self, interaction: discord.Interaction, bet: int, mines: int = 3):
         if mines < 1 or mines > MINES_TILES - 1:
             return await self._reject(interaction, f"Mines must be between 1 and {MINES_TILES - 1}.")
-        if err := self._place_bet(interaction, bet):
+        err, bet = self._place_bet(interaction, bet)
+        if err:
             return await self._reject(interaction, err)
         view = MinesView(self, interaction, bet, mines)
         await interaction.response.send_message(view.board_text(), view=view)

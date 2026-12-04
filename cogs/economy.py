@@ -76,7 +76,7 @@ class Economy(commands.Cog):
         db.add_wallet(interaction.guild_id, interaction.user.id, amount, earned=True)
         await interaction.response.send_message(f"Weekly reward claimed: {fmt(amount)}")
 
-    @app_commands.command(name="work", description="Work a random night job for AH Credits")
+    @app_commands.command(name="work", description="Work a random night job for AHC")
     async def work(self, interaction: discord.Interaction):
         user = db.get_user(interaction.guild_id, interaction.user.id)
         work_cfg = cfg_for(interaction.guild_id)["work"]
@@ -97,7 +97,7 @@ class Economy(commands.Cog):
         await interaction.response.send_message(
             f"**{job['name']}** — {line}" + mission_suffix(done) + unlock_suffix(newly))
 
-    @app_commands.command(name="deposit", description="Move AH Credits from your wallet to your bank")
+    @app_commands.command(name="deposit", description="Move AHC from your wallet to your bank")
     async def deposit(self, interaction: discord.Interaction, amount: int):
         user = db.get_user(interaction.guild_id, interaction.user.id)
         if amount <= 0 or amount > user["wallet"]:
@@ -109,7 +109,7 @@ class Economy(commands.Cog):
         )
         await interaction.response.send_message(f"Deposited {fmt(amount)} into your bank.")
 
-    @app_commands.command(name="withdraw", description="Move AH Credits from your bank to your wallet")
+    @app_commands.command(name="withdraw", description="Move AHC from your bank to your wallet")
     async def withdraw(self, interaction: discord.Interaction, amount: int):
         user = db.get_user(interaction.guild_id, interaction.user.id)
         if amount <= 0 or amount > user["bank"]:
@@ -121,7 +121,7 @@ class Economy(commands.Cog):
         )
         await interaction.response.send_message(f"Withdrew {fmt(amount)} into your wallet.")
 
-    @app_commands.command(name="pay", description="Send AH Credits from your wallet to another member")
+    @app_commands.command(name="pay", description="Send AHC from your wallet to another member")
     async def pay(self, interaction: discord.Interaction, member: discord.Member, amount: int):
         if member.bot or member.id == interaction.user.id:
             await interaction.response.send_message("You can't pay that member.", ephemeral=True)
