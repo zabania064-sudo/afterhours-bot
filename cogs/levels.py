@@ -106,7 +106,7 @@ class Levels(commands.Cog):
         if rank:
             role = discord.utils.get(message.guild.roles, name=rank)
             if role is not None:
-                ladder = {r["role"] for r in CFG["ranks"]}
+                ladder = {r["role"] for r in CFG["ranks"]} | set(CFG.get("legacy_ranks", []))
                 to_remove = [r for r in member.roles if r.name in ladder and r.name != rank]
                 try:
                     if to_remove:

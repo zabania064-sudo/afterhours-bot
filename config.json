@@ -30,31 +30,58 @@
   "ranks": [
     {
       "level": 5,
-      "role": "Regular"
+      "role": "Night Owl",
+      "color": "#717D7E"
     },
     {
       "level": 10,
-      "role": "Familiar Face"
+      "role": "Night Walker",
+      "color": "#5D6D7E"
     },
     {
       "level": 20,
-      "role": "Night Dweller"
+      "role": "Moonlit Wanderer",
+      "color": "#7FB3D5"
     },
     {
       "level": 30,
-      "role": "After Hours Regular"
+      "role": "Midnight Regular",
+      "color": "#5499C7"
+    },
+    {
+      "level": 40,
+      "role": "Nightbound",
+      "color": "#2E86C1"
     },
     {
       "level": 50,
-      "role": "Veteran"
+      "role": "Lunar Sentinel",
+      "color": "#9B59B6"
     },
     {
-      "level": 75,
-      "role": "Nightbound"
+      "level": 60,
+      "role": "Shadow Keeper",
+      "color": "#8E44AD"
+    },
+    {
+      "level": 70,
+      "role": "Nocturnal Elite",
+      "color": "#7D3C98"
+    },
+    {
+      "level": 80,
+      "role": "Midnight Sovereign",
+      "color": "#6C3483"
+    },
+    {
+      "level": 90,
+      "role": "Eternal Night",
+      "color": "#B7950B"
     },
     {
       "level": 100,
-      "role": "Eternal Night"
+      "role": "The After Hours Legend",
+      "color": "#F1C40F"
     }
   ],
   "weekly": {
@@ -494,5 +521,12 @@
     80,
     90,
     100
+  ],
+  "legacy_ranks": [
+    "Regular",
+    "Familiar Face",
+    "Night Dweller",
+    "After Hours Regular",
+    "Veteran"
   ]
 }

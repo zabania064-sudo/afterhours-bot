@@ -52,7 +52,7 @@ class Admin(commands.Cog):
         if rank:
             role = discord.utils.get(interaction.guild.roles, name=rank)
             if role is not None:
-                ladder = {r["role"] for r in CFG["ranks"]}
+                ladder = {r["role"] for r in CFG["ranks"]} | set(CFG.get("legacy_ranks", []))
                 to_remove = [r for r in member.roles if r.name in ladder and r.name != rank]
                 try:
                     if to_remove:
@@ -81,39 +81,72 @@ class Admin(commands.Cog):
             msg += " New badge(s): " + ", ".join(f"🏅 Lv {m}" for m in earned) + "."
         await interaction.followup.send(msg)
 
-    @app_commands.command(name="setupranks", description="[Staff] Create any missing rank roles from the level ladder")
+    @app_commands.command(name="setupranks", description="[Staff] Create/fix rank + badge roles (colors, order) from the ladder")
     @app_commands.check(staff_check)
     async def setupranks(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
-        created, existing, cleaned = [], [], 0
+        created, existing, cleaned, recolored = [], [], 0, 0
+        rank_roles = []
         for entry in CFG["ranks"]:
+            color = discord.Colour.from_str(entry["color"]) if entry.get("color") else discord.Colour.default()
             matches = [r for r in interaction.guild.roles if r.name == entry["role"]]
             if matches:
+                role = matches[0]
                 existing.append(entry["role"])
                 for dup in matches[1:]:  # self-heal duplicates from earlier double runs
                     await dup.delete(reason="Duplicate rank role")
                     cleaned += 1
+                if role.colour != color:
+                    await role.edit(colour=color, reason="Rank ladder color")
+                    recolored += 1
             else:
-                await interaction.guild.create_role(name=entry["role"], mentionable=False)
+                role = await interaction.guild.create_role(name=entry["role"], colour=color, mentionable=False)
                 created.append(entry["role"])
+            rank_roles.append(role)
+        badge_roles = []
         for milestone in CFG.get("level_badges", []):
             name = f"Lv {milestone}"
             matches = [r for r in interaction.guild.roles if r.name == name]
             if matches:
+                role = matches[0]
                 existing.append(name)
                 for dup in matches[1:]:
                     await dup.delete(reason="Duplicate badge role")
                     cleaned += 1
+                if role.colour != discord.Colour.default():  # badges stay colorless on purpose
+                    await role.edit(colour=discord.Colour.default(), reason="Badge roles carry no color")
             else:
-                await interaction.guild.create_role(name=name, mentionable=False)
+                role = await interaction.guild.create_role(name=name, mentionable=False)
                 created.append(name)
+            badge_roles.append(role)
+        # Park the whole block at the BOTTOM of the role list: rank roles
+        # ascending (Lv 5 lowest), badge roles just above them. Any personal
+        # or purchased role sits above this block, so its color always wins
+        # the member's display name color.
+        positions = {}
+        pos = 1
+        for role in rank_roles:
+            positions[role] = pos
+            pos += 1
+        for role in badge_roles:
+            positions[role] = pos
+            pos += 1
+        try:
+            await interaction.guild.edit_role_positions(positions)
+        except discord.Forbidden:
+            existing.append("(could not reorder roles: drag the rank + badge roles to the bottom of the role list manually)")
         msg = []
         if created:
             msg.append("Created: " + ", ".join(created))
         if existing:
             msg.append("Already existed: " + ", ".join(existing))
+        if recolored:
+            msg.append(f"Recolored {recolored} role(s) to the ladder colors.")
         if cleaned:
             msg.append(f"Cleaned up {cleaned} duplicate role(s).")
+        msg.append("Rank + badge roles sit at the bottom of the role list on purpose: a member's "
+                   "name color comes from their highest COLORED role, so personal roles above "
+                   "this block always win. Badge roles have no color at all.")
         msg.append("Note: drag the bot's role ABOVE these roles in Server Settings → Roles, "
                    "or it can't assign them on level-up.")
         await interaction.followup.send("\n".join(msg))
