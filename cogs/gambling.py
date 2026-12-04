@@ -374,7 +374,7 @@ RED_NUMBERS = {1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36
 
 # ---------------- mines ----------------
 
-MINES_TILES = 20          # 5x4 grid: 20 tile buttons + cash out fits Discord's 25-button cap
+MINES_TILES = 9           # 3x3 grid: 9 tile buttons + cash out below
 MINES_HOUSE_EDGE = 0.97   # fair odds x 0.97 — the house keeps 3% in expectation
 MINES_MAX_PAYOUT = 1_000_000
 
@@ -404,12 +404,12 @@ class MinesView(discord.ui.View):
         self.tile_buttons: list[discord.ui.Button] = []
         for i in range(MINES_TILES):
             btn = discord.ui.Button(style=discord.ButtonStyle.secondary, emoji="⬜",
-                                    row=i // 5, custom_id=f"mine_tile_{i}")
+                                    row=i // 3, custom_id=f"mine_tile_{i}")
             btn.callback = self._make_tile_callback(i)
             self.tile_buttons.append(btn)
             self.add_item(btn)
         self.cashout_button = discord.ui.Button(label="✖ Cancel — refund bet",
-                                                style=discord.ButtonStyle.danger, row=4)
+                                                style=discord.ButtonStyle.danger, row=3)
         self.cashout_button.callback = self._cashout
         self.add_item(self.cashout_button)
 
