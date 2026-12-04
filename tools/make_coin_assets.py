@@ -78,17 +78,50 @@ def draw_tails() -> Image.Image:
     img = coin_base()
     d = ImageDraw.Draw(img)
     cx, cy = S // 2, S // 2
-    d.text((cx, cy - 28), "AH", font=_font(150), fill=(110, 76, 18, 255), anchor="mm")
+    d.text((cx, cy - 28), "AHC", font=_font(118), fill=(110, 76, 18, 255), anchor="mm")
     d.text((cx, cy + 148), "TAILS", font=_font(44), fill=(110, 76, 18, 255), anchor="mm")
     return img
 
 
-def draw_flip() -> Image.Image:
-    return coin_base(squash=0.32)
+def make_flip_gif(frames: int = 16) -> None:
+    """A real spinning coin: two full turns, face swaps heads/tails as it
+    rotates around the vertical axis, darker when edge-on."""
+    import math
+    from PIL import ImageEnhance
+    heads, tails = draw_heads(), draw_tails()
+    out = []
+    for i in range(frames):
+        theta = 2 * math.pi * 2 * i / frames
+        c = math.cos(theta)
+        w = max(0.07, abs(c))
+        face = heads if c >= 0 else tails
+        fw = max(2, int(S * w))
+        squashed = face.resize((fw, S), Image.LANCZOS)
+        # edge-on frames read darker, like a real coin catching less light
+        bright = 0.45 + 0.55 * abs(c)
+        squashed = ImageEnhance.Brightness(squashed).enhance(bright)
+        canvas = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+        canvas.paste(squashed, ((S - fw) // 2, 0), squashed)
+        out.append(canvas)
+    out[0].save(OUT / "coin_flip_raw.gif", save_all=True, append_images=out[1:],
+                duration=70, loop=0, disposal=2, transparency=0)
+    # PIL's own GIF palette wrecks the face color; rebuild via ffmpeg's
+    # palettegen/paletteuse, which keeps transparency and colors honest.
+    import subprocess
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        for i, fr in enumerate(out):
+            fr.save(f"{td}/f{i:02d}.png")
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", f"{td}/f%02d.png",
+                        "-vf", "palettegen=reserve_transparent=1", f"{td}/pal.png"], check=True)
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-framerate", "14", "-i", f"{td}/f%02d.png",
+                        "-i", f"{td}/pal.png", "-lavfi", "paletteuse=alpha_threshold=128",
+                        str(OUT / "coin_flip.gif")], check=True)
+    (OUT / "coin_flip_raw.gif").unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
     draw_heads().save(OUT / "coin_heads.png")
     draw_tails().save(OUT / "coin_tails.png")
-    draw_flip().save(OUT / "coin_flip.png")
-    print("wrote", sorted(p.name for p in OUT.glob("coin_*.png")))
+    make_flip_gif()
+    print("wrote", sorted(p.name for p in OUT.glob("coin_*")))

@@ -87,8 +87,8 @@ class Gambling(commands.Cog):
             description=f"{interaction.user.mention} called **{choice.value}** for **{bet:,}** {CODE}...",
             color=discord.Color.gold(),
         )
-        flip_file = discord.File(ASSETS / "coin_flip.png", filename="coin_flip.png")
-        flip_embed.set_image(url="attachment://coin_flip.png")
+        flip_file = discord.File(ASSETS / "coin_flip.gif", filename="coin_flip.gif")
+        flip_embed.set_image(url="attachment://coin_flip.gif")
         await interaction.response.send_message(embed=flip_embed, file=flip_file)
         await asyncio.sleep(1.4)
         result_embed = discord.Embed(title="🪙 Coinflip", description=msg, color=discord.Color.gold())
