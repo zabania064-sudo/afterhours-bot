@@ -60,12 +60,12 @@ class DecisionView(discord.ui.View):
     @discord.ui.button(label="Agree", style=discord.ButtonStyle.success)
     async def agree(self, interaction: discord.Interaction, button: discord.ui.Button):
         self.owner.resolve(True)
-        await interaction.response.edit_message(content="✅ You agreed.", view=None)
+        await interaction.response.edit_message(embed=ui.result("✅ You agreed."), view=None)
 
     @discord.ui.button(label="Decline", style=discord.ButtonStyle.danger)
     async def decline(self, interaction: discord.Interaction, button: discord.ui.Button):
         self.owner.resolve(False)
-        await interaction.response.edit_message(content="❌ You declined.", view=None)
+        await interaction.response.edit_message(embed=ui.result("❌ You declined.", refused=True), view=None)
 
 
 class ConsentView(discord.ui.View):
@@ -85,9 +85,11 @@ class ConsentView(discord.ui.View):
     @discord.ui.button(label="View", style=discord.ButtonStyle.primary, emoji="💌")
     async def view_button(self, interaction: discord.Interaction, button: discord.ui.Button):
         if interaction.user.id != self.target.id:
-            await interaction.response.send_message("This request isn't for you.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result("This request isn't for you.", refused=True), ephemeral=True)
             return
-        await interaction.response.send_message(self.detail, view=DecisionView(self), ephemeral=True)
+        embed = ui.embed(title="💌 A private family request", description=self.detail)
+        await interaction.response.send_message(embed=embed, view=DecisionView(self), ephemeral=True)
 
     def resolve(self, value: bool) -> None:
         if self.result is not None:
@@ -118,7 +120,8 @@ class ConfirmView(discord.ui.View):
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.allowed_id:
-            await interaction.response.send_message("Only the other spouse can answer this.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result("Only the other spouse can answer this.", refused=True), ephemeral=True)
             return False
         return True
 
@@ -132,12 +135,12 @@ class ConfirmView(discord.ui.View):
     @discord.ui.button(label="Confirm", style=discord.ButtonStyle.success)
     async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button):
         self._finish(True)
-        await interaction.response.edit_message(content="✅ Confirmed.", view=None)
+        await interaction.response.edit_message(embed=ui.result("✅ Confirmed."), view=None)
 
     @discord.ui.button(label="Decline", style=discord.ButtonStyle.danger)
     async def decline(self, interaction: discord.Interaction, button: discord.ui.Button):
         self._finish(False)
-        await interaction.response.edit_message(content="❌ Declined.", view=None)
+        await interaction.response.edit_message(embed=ui.result("❌ Declined.", refused=True), view=None)
 
     async def wait_result(self) -> bool | None:
         await self.event.wait()
@@ -162,26 +165,35 @@ class CeremonyView(discord.ui.View):
         self.done = False
         self.message: discord.Message | None = None
 
-    def text(self, result: str = "") -> str:
+    def embed(self, result: str = "", color: discord.Color = ui.ACCENT) -> discord.Embed:
+        """The vow board as a house embed: one labeled field per
+        partner with their vow status, and the outcome as a Result
+        field once the ceremony resolves."""
         h = "✅" if self.husband.id in self.said else "💍"
         w = "✅" if self.wife.id in self.said else "💍"
-        base = (f"# 💒 Wedding Ceremony\n"
-                f"{h} **{self.husband.display_name}** (husband) — press **I do**\n"
-                f"{w} **{self.wife.display_name}** (wife) — press **I do**")
-        return base + (f"\n\n{result}" if result else "")
+        embed = ui.embed(title="💒 Wedding Ceremony", color=color)
+        ui.stats(embed, [
+            ("Husband", f"{h} **{self.husband.display_name}** — press **I do**"),
+            ("Wife", f"{w} **{self.wife.display_name}** — press **I do**"),
+        ])
+        if result:
+            embed.add_field(name="Result", value=result, inline=False)
+        return embed
 
     async def _vow(self, interaction: discord.Interaction, who):
         if interaction.user.id != who.id:
-            await interaction.response.send_message("This vow isn't yours to say.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result("This vow isn't yours to say.", refused=True), ephemeral=True)
             return
         if who.id in self.said:
-            await interaction.response.send_message("You already said it. 💍", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result("You already said it. 💍"), ephemeral=True)
             return
         self.said.add(who.id)
         if len(self.said) == 2:
             await self._complete(interaction)
         else:
-            await interaction.response.edit_message(content=self.text(), view=self)
+            await interaction.response.edit_message(embed=self.embed(), view=self)
 
     @discord.ui.button(label="I do (husband)", style=discord.ButtonStyle.success, emoji="💍")
     async def vow_husband(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -194,14 +206,16 @@ class CeremonyView(discord.ui.View):
     @discord.ui.button(label="Decline", style=discord.ButtonStyle.danger)
     async def decline(self, interaction: discord.Interaction, button: discord.ui.Button):
         if interaction.user.id not in (self.husband.id, self.wife.id):
-            await interaction.response.send_message("Only the couple can call this off.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result("Only the couple can call this off.", refused=True), ephemeral=True)
             return
         self.done = True
         for child in self.children:
             child.disabled = True
         self.stop()
         await interaction.response.edit_message(
-            content=self.text(f"💔 **{interaction.user.display_name}** declined. The ceremony is off."),
+            embed=self.embed(f"💔 **{interaction.user.display_name}** declined. The ceremony is off.",
+                             color=ui.ERROR),
             view=self)
 
     async def _complete(self, interaction: discord.Interaction):
@@ -216,15 +230,17 @@ class CeremonyView(discord.ui.View):
             db.set_family_request_status(req["id"], "done")
             await self.cog._refresh_board(self.guild)
         await interaction.response.edit_message(
-            content=self.text("🎉 **Both said “I do”!**"), view=self)
-        embed = discord.Embed(
+            embed=self.embed("🎉 **Both said “I do”!**", color=ui.SUCCESS), view=self)
+        embed = ui.embed(
             title=f"💍 {self.husband.display_name} & {self.wife.display_name} are now married!",
             description=(f"🎉 Everyone congratulate {self.husband.mention} and {self.wife.mention} — "
-                         f"they just tied the knot!\n\n"
-                         f"💒 Married on **{_date(time.time())}**\n"
-                         f"💞 Use /mergebank to join your banks, /havechild when you're ready, "
-                         f"and /familytree to watch the family grow."),
+                         f"they just tied the knot!"),
             color=ui.SUCCESS)
+        ui.stats(embed, [
+            ("Married on", f"**{_date(time.time())}**"),
+            ("Next steps", "/mergebank to join your banks • /havechild when you're ready • "
+                           "/familytree to watch the family grow"),
+        ], inline=False)
         if interaction.channel is not None:
             await interaction.channel.send(embed=embed)
 
@@ -235,8 +251,10 @@ class CeremonyView(discord.ui.View):
         for child in self.children:
             child.disabled = True
         try:
-            await self.message.edit(content=self.text("⌛ The ceremony timed out — not everyone said “I do”."),
-                                    view=self)
+            await self.message.edit(
+                embed=self.embed("⌛ The ceremony timed out — not everyone said “I do”.",
+                                 color=ui.WARNING),
+                view=self)
         except discord.HTTPException:
             pass
 
@@ -252,9 +270,20 @@ class DivorceView(discord.ui.View):
         self.done = False
         self.message: discord.Message | None = None
 
+    def embed(self, status: str) -> discord.Embed:
+        """The mediation box in its closed state (cancelled / timed
+        out): the couple and the outcome, buttons gone."""
+        embed = ui.embed(title="⚖️ Divorce mediation")
+        embed.add_field(name="Couple",
+                        value=f"<@{self.marriage['husband_id']}> & <@{self.marriage['wife_id']}>",
+                        inline=False)
+        embed.add_field(name="Status", value=status, inline=False)
+        return embed
+
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if not is_staff(interaction):
-            await interaction.response.send_message("Only staff can mediate a divorce.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result("Only staff can mediate a divorce.", refused=True), ephemeral=True)
             return False
         return True
 
@@ -287,7 +316,8 @@ class DivorceView(discord.ui.View):
         for child in self.children:
             child.disabled = True
         self.stop()
-        await interaction.response.edit_message(content="⚖️ Mediation cancelled — the request stays on the board.", view=self)
+        await interaction.response.edit_message(
+            embed=self.embed("Mediation cancelled — the request stays on the board."), view=self)
 
     async def on_timeout(self):
         if self.done or self.message is None:
@@ -296,7 +326,8 @@ class DivorceView(discord.ui.View):
         for child in self.children:
             child.disabled = True
         try:
-            await self.message.edit(content="⚖️ Mediation timed out — the request stays on the board.", view=self)
+            await self.message.edit(
+                embed=self.embed("Mediation timed out — the request stays on the board."), view=self)
         except discord.HTTPException:
             pass
 
@@ -311,11 +342,10 @@ class Marriage(commands.Cog):
 
     def _board_embed(self, guild_id: int) -> discord.Embed:
         cfg = family.marriage_cfg(guild_id)
-        embed = discord.Embed(
+        embed = ui.embed(
             title="💒 Family Requests — Staff Board",
             description=("Marriage and divorce requests land here. Run the ceremony with "
-                         "**/marryusers**, mediate a divorce with **/divorceusers**."),
-            color=ui.ACCENT)
+                         "**/marryusers**, mediate a divorce with **/divorceusers**."))
         pending = db.pending_family_requests(guild_id)
         if not pending:
             embed.add_field(name="Queue", value="No family requests waiting.", inline=False)
@@ -395,6 +425,80 @@ class Marriage(commands.Cog):
             return None
         return ("Can't marry them yet — remarriage cooldown:\n" + "\n".join(lines))
 
+    # ---------- request embeds (the designed filings) ----------
+    # file_marry_request / file_divorce_request keep returning
+    # (text, refused) — the text is the record the harnesses assert —
+    # and these builders turn a filed request into its structured box:
+    # title with the request id, couple, requirements or cost as clean
+    # lines, and the next step. The no-staff-channel fallback note
+    # rides as its own field, never buried in a text wall.
+
+    @staticmethod
+    def _cheating_text_embed(text: str) -> discord.Embed:
+        lines = text.split("\n")
+        embed = ui.embed(title="🚫 Marriage blocked — cheating attempt", color=ui.ERROR,
+                         description="Someone in this pairing is already married to someone else.")
+        if len(lines) > 1:
+            embed.add_field(name="Penalties applied", value="\n".join(lines[1:]), inline=False)
+        return embed
+
+    def _cheating_embed(self, guild_id: int, cheaters) -> discord.Embed:
+        """Apply the cheat penalties (via _cheating_note) and present
+        them as a designed notice."""
+        return self._cheating_text_embed(self._cheating_note(guild_id, cheaters))
+
+    def marry_request_embed(self, guild_id: int, requester, partner,
+                            text: str, refused: bool) -> discord.Embed:
+        if refused:
+            return ui.result(text, refused=True, title="💍 Marriage request")
+        if text.startswith("🚫"):
+            return self._cheating_text_embed(text)
+        req = db.find_pending_family_request(guild_id, "marriage", requester.id, partner.id)
+        title = f"💍 Marriage request #{req['id']} filed" if req else "💍 Marriage request filed"
+        embed = ui.embed(title=title)
+        embed.add_field(name="Couple", value=f"{requester.mention} + {partner.mention}", inline=False)
+        embed.add_field(name="Requirements",
+                        value="\n".join(f"• {line}" for line in family.requirements_lines(guild_id)),
+                        inline=False)
+        embed.add_field(name="Next step",
+                        value="A mod picks this up and runs the ceremony with /marryusers.",
+                        inline=False)
+        if not cfg_for(guild_id)["shop"]["staff_channel_id"]:
+            embed.add_field(name="📌 Note",
+                            value="No staff channel is set, so this request is posted here — "
+                                  "a mod can set one with /setstaffchannel.",
+                            inline=False)
+        return embed
+
+    def divorce_request_embed(self, guild: discord.Guild, requester,
+                              text: str, refused: bool) -> discord.Embed:
+        if refused:
+            return ui.result(text, refused=True, title="💔 Divorce request")
+        guild_id = guild.id
+        cfg = family.marriage_cfg(guild_id)
+        marriage = db.get_marriage(guild_id, requester.id)
+        spouse_id = family.spouse_of(marriage, requester.id) if marriage else None
+        req = (db.find_pending_family_request(guild_id, "divorce", requester.id, spouse_id)
+               if spouse_id else None)
+        title = f"💔 Divorce request #{req['id']} filed" if req else "💔 Divorce request filed"
+        embed = ui.embed(title=title)
+        embed.add_field(name="Couple", value=f"{requester.mention} & <@{spouse_id}>", inline=False)
+        embed.add_field(name="Cost",
+                        value=f"{ui.money(cfg['divorce_penalty'])} — paid by the requester when a mod "
+                              f"completes it (wallet first, then bank)",
+                        inline=False)
+        embed.add_field(name="Bank",
+                        value="A merged bank splits evenly — the odd remainder goes to the wife.",
+                        inline=False)
+        embed.add_field(name="Next step",
+                        value="A mod picks this up and mediates what happens to the children.",
+                        inline=False)
+        if not cfg_for(guild_id)["shop"]["staff_channel_id"]:
+            embed.add_field(name="📌 Note",
+                            value="No staff channel is set, so this request is posted here.",
+                            inline=False)
+        return embed
+
     # ---------- shared flows (slash + prefix) ----------
 
     async def file_marry_request(self, guild: discord.Guild, requester, partner):
@@ -470,8 +574,9 @@ class Marriage(commands.Cog):
             channel, spouse, f"💌 {spouse.mention} — a private family request is waiting. Tap **View**.",
             detail, cfg)
         if result is not True:
-            await channel.send("👶 The child request was cancelled." if result is False
-                               else "👶 The child request expired.")
+            await channel.send(embed=ui.result(
+                "👶 The child request was cancelled." if result is False
+                else "👶 The child request expired.", title="👶 Child request"))
             return
         detail2 = (f"👶 **{invoker.display_name}** & **{spouse.display_name}** want you to join "
                    f"their family as their child. Agree?")
@@ -479,19 +584,22 @@ class Marriage(commands.Cog):
             channel, child, f"👶 {child.mention} — a private family request is waiting. Tap **View**.",
             detail2, cfg)
         if result is not True:
-            await channel.send("👶 The child request was cancelled." if result is False
-                               else "👶 The child request expired.")
+            await channel.send(embed=ui.result(
+                "👶 The child request was cancelled." if result is False
+                else "👶 The child request expired.", title="👶 Child request"))
             return
         problem = family.check_child_candidate(guild_id, child.id, (marriage["husband_id"], marriage["wife_id"]))
         if problem:
-            await channel.send(f"👶 That fell through: {problem}")
+            await channel.send(embed=ui.result(f"👶 That fell through: {problem}",
+                                               refused=True, title="👶 Child request"))
             return
         db.add_child(guild_id, child.id, marriage["husband_id"], marriage["wife_id"])
-        embed = discord.Embed(
+        embed = ui.embed(
             title=f"👶 Welcome to the family, {child.display_name}!",
             description=(f"🎉 {invoker.mention} and {spouse.mention} are now the proud parents "
-                         f"of {child.mention}!\n\nSee the whole tree with /familytree."),
+                         f"of {child.mention}!"),
             color=ui.SUCCESS)
+        embed.add_field(name="Next step", value="See the whole tree with /familytree.", inline=False)
         await channel.send(embed=embed)
 
     async def begin_adopt(self, channel, adopter, child) -> str | None:
@@ -520,19 +628,22 @@ class Marriage(commands.Cog):
             channel, child, f"👶 {child.mention} — a private family request is waiting. Tap **View**.",
             detail, cfg)
         if result is not True:
-            await channel.send("👶 The adoption was cancelled." if result is False
-                               else "👶 The adoption request expired.")
+            await channel.send(embed=ui.result(
+                "👶 The adoption was cancelled." if result is False
+                else "👶 The adoption request expired.", title="👶 Adoption"))
             return
         problem = family.check_child_candidate(guild_id, child.id, tuple(p for p in parents if p))
         if problem:
-            await channel.send(f"👶 That fell through: {problem}")
+            await channel.send(embed=ui.result(f"👶 That fell through: {problem}",
+                                               refused=True, title="👶 Adoption"))
             return
         db.add_child(guild_id, child.id, parents[0], parents[1])
         who = adopter.mention if parents[1] is None else f"<@{parents[0]}> and <@{parents[1]}>"
-        embed = discord.Embed(
+        embed = ui.embed(
             title=f"👶 Welcome to the family, {child.display_name}!",
-            description=f"🎉 {who} adopted {child.mention}!\n\nSee the whole tree with /familytree.",
+            description=f"🎉 {who} adopted {child.mention}!",
             color=ui.SUCCESS)
+        embed.add_field(name="Next step", value="See the whole tree with /familytree.", inline=False)
         await channel.send(embed=embed)
 
     async def file_divorce_request(self, guild: discord.Guild, requester):
@@ -567,18 +678,26 @@ class Marriage(commands.Cog):
         summary = family.execute_divorce(guild_id, marriage, request_row["user_id"], choice, keeper_id)
         db.set_family_request_status(request_row["id"], "done")
         await self._refresh_board(guild)
-        split = ""
+        embed = ui.embed(
+            title="💔 Divorce finalized",
+            description=(f"<@{marriage['husband_id']}> and <@{marriage['wife_id']}> "
+                         f"are no longer married."))
+        ui.stats(embed, [
+            ("Penalty paid", f"{ui.money(summary['penalty_paid'])} by <@{request_row['user_id']}>"),
+            ("Children", label[0].upper() + label[1:] + "."),
+        ], inline=False)
         if summary["split"]:
-            split = (f" The joint bank split evenly: {summary['split']['husband']:,} {CODE} to the husband, "
-                     f"{summary['split']['wife']:,} {CODE} to the wife.")
-        text = (f"💔 **Divorce finalized.** <@{marriage['husband_id']}> and <@{marriage['wife_id']}> "
-                f"are no longer married.\n"
-                f"⚖️ Divorce penalty paid by <@{request_row['user_id']}>: "
-                f"**{summary['penalty_paid']:,} {CODE}**. Children: {label}.{split}")
-        if interaction.response.is_done():
-            await interaction.edit_original_response(content=text, view=None)
+            embed.add_field(
+                name="Joint bank split",
+                value=(f"Husband: {ui.money(summary['split']['husband'])}\n"
+                       f"Wife: {ui.money(summary['split']['wife'])}"),
+                inline=False)
+        if view is not None:
+            await interaction.response.edit_message(embed=embed, view=None)
+        elif interaction.response.is_done():
+            await interaction.edit_original_response(embed=embed, view=None)
         else:
-            await interaction.response.send_message(text)
+            await interaction.response.send_message(embed=embed)
 
     async def begin_mergebank(self, channel, invoker) -> str | None:
         guild = channel.guild
@@ -598,21 +717,25 @@ class Marriage(commands.Cog):
         guild_id = channel.guild.id
         cfg = family.marriage_cfg(guild_id)
         view = ConfirmView(spouse.id, timeout=cfg["consent_timeout_seconds"])
-        message = await channel.send(
-            f"💍 {spouse.mention} — **{invoker.display_name}** wants to merge your banks into one "
-            f"joint bank. Both of you will share it for deposits, withdrawals and family checks. "
-            f"Confirm or decline:", view=view)
+        embed = ui.embed(
+            title="💍 Merge your banks?",
+            description=(f"**{invoker.display_name}** wants to merge your banks into one joint bank. "
+                         f"Both of you will share it for deposits, withdrawals and family checks."))
+        embed.add_field(name="Next step", value="The spouse confirms or declines below.", inline=False)
+        message = await channel.send(f"💍 {spouse.mention}", embed=embed, view=view)
         view.message = message
         result = await view.wait_result()
         if result is not True:
             return  # ConfirmView already edited its message
         marriage = db.get_marriage(guild_id, invoker.id)
         if marriage is None or family.is_merged(marriage):
-            await channel.send("💍 That merge no longer applies.")
+            await channel.send(embed=ui.result("💍 That merge no longer applies.", refused=True))
             return
         total = family.merge_banks(guild_id, marriage)
-        await channel.send(f"💍 Banks merged! {invoker.mention} and {spouse.mention} now share a "
-                           f"joint bank of **{total:,} {CODE}**.")
+        embed = ui.embed(title="💍 Banks merged!", color=ui.SUCCESS,
+                         description=f"{invoker.mention} and {spouse.mention} now share one bank.")
+        embed.add_field(name="Joint bank", value=ui.money(total), inline=False)
+        await channel.send(embed=embed)
 
     # ---------- slash commands ----------
 
@@ -620,7 +743,8 @@ class Marriage(commands.Cog):
     @app_commands.describe(partner="Your partner")
     async def marryrequest(self, interaction: discord.Interaction, partner: discord.Member):
         text, refused = await self.file_marry_request(interaction.guild, interaction.user, partner)
-        await interaction.response.send_message(text, ephemeral=refused)
+        embed = self.marry_request_embed(interaction.guild_id, interaction.user, partner, text, refused)
+        await interaction.response.send_message(embed=embed, ephemeral=refused)
 
     @app_commands.command(name="marryusers", description="Staff: run a wedding ceremony for two members")
     @app_commands.describe(husband="The husband", wife="The wife", msg="Your ceremony message")
@@ -630,26 +754,33 @@ class Marriage(commands.Cog):
         guild = interaction.guild
         guild_id = guild.id
         if husband.id == wife.id:
-            await interaction.response.send_message("The husband and wife have to be two different people.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result("The husband and wife have to be two different people.", refused=True),
+                ephemeral=True)
             return
         if husband.bot or wife.bot:
-            await interaction.response.send_message("Bots can't marry.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result("Bots can't marry.", refused=True), ephemeral=True)
             return
         cheaters, couple = self._married_blockers(guild_id, husband, wife)
         if couple:
-            await interaction.response.send_message("They're already married — to each other. 💍", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result("They're already married — to each other. 💍", refused=True), ephemeral=True)
             return
         if cheaters:
-            await interaction.response.send_message(self._cheating_note(guild_id, cheaters))
+            await interaction.response.send_message(embed=self._cheating_embed(guild_id, cheaters))
             return
         cooldown = self._cooldown_refusal(guild_id, husband, wife)
         if cooldown:
-            await interaction.response.send_message(cooldown, ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result(cooldown, refused=True, title="💒 Wedding"), ephemeral=True)
             return
         problems = family.check_marry(guild_id, husband.id, wife.id)
         if problems:
             await interaction.response.send_message(
-                "Can't marry them yet:\n" + "\n".join(f"• {p}" for p in problems), ephemeral=True)
+                embed=ui.result("Can't marry them yet:\n" + "\n".join(f"• {p}" for p in problems),
+                                refused=True, title="💒 Wedding"),
+                ephemeral=True)
             return
         cfg = family.marriage_cfg(guild_id)
         view = CeremonyView(self, guild, husband, wife, timeout=cfg["ceremony_timeout_seconds"])
@@ -660,39 +791,48 @@ class Marriage(commands.Cog):
         if msg:
             intro += f"📜 *{msg}*\n"
         intro += "Spectators welcome — the couple says their vows below."
-        await interaction.response.send_message(intro + "\n\n" + view.text(), view=view)
+        await interaction.response.send_message(intro, embed=view.embed(), view=view)
         view.message = await interaction.original_response()
 
     @app_commands.command(name="mergebank", description="Merge your bank with your spouse's into one joint bank")
     async def mergebank(self, interaction: discord.Interaction):
         refusal = await self.begin_mergebank(interaction.channel, interaction.user)
         if refusal:
-            await interaction.response.send_message(refusal, ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result(refusal, refused=True, title="💍 Merge bank"), ephemeral=True)
         else:
-            await interaction.response.send_message("💍 Merge request sent — your spouse confirms in the channel.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result("💍 Merge request sent — your spouse confirms in the channel.",
+                                title="💍 Merge bank"), ephemeral=True)
 
     @app_commands.command(name="havechild", description="Married couples: have a child (everyone involved agrees first)")
     @app_commands.describe(child="The member who would become your child")
     async def havechild(self, interaction: discord.Interaction, child: discord.Member):
         refusal = await self.begin_havechild(interaction.channel, interaction.user, child)
         if refusal:
-            await interaction.response.send_message(refusal, ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result(refusal, refused=True, title="👶 Have a child"), ephemeral=True)
         else:
-            await interaction.response.send_message("💌 Request sent — your partner gets the first say.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result("💌 Request sent — your partner gets the first say.",
+                                title="👶 Have a child"), ephemeral=True)
 
     @app_commands.command(name="adopt", description="Adopt a member into your family (they agree first)")
     @app_commands.describe(child="The member to adopt")
     async def adopt(self, interaction: discord.Interaction, child: discord.Member):
         refusal = await self.begin_adopt(interaction.channel, interaction.user, child)
         if refusal:
-            await interaction.response.send_message(refusal, ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result(refusal, refused=True, title="👶 Adoption"), ephemeral=True)
         else:
-            await interaction.response.send_message("💌 Adoption request sent.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result("💌 Adoption request sent.", title="👶 Adoption"), ephemeral=True)
 
     @app_commands.command(name="divorcerequest", description="File for divorce (a mod mediates; costs the requester)")
     async def divorcerequest(self, interaction: discord.Interaction):
         text, refused = await self.file_divorce_request(interaction.guild, interaction.user)
-        await interaction.response.send_message(text, ephemeral=refused)
+        embed = self.divorce_request_embed(interaction.guild, interaction.user, text, refused)
+        await interaction.response.send_message(embed=embed, ephemeral=refused)
 
     @app_commands.command(name="divorceusers", description="Staff: mediate and complete a filed divorce request")
     @app_commands.describe(request_id="The divorce request number from the staff board")
@@ -702,13 +842,17 @@ class Marriage(commands.Cog):
         guild_id = guild.id
         req = db.get_family_request(request_id)
         if req is None or req["guild_id"] != guild_id or req["kind"] != "divorce" or req["status"] != "pending":
-            await interaction.response.send_message("No open divorce request with that number.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result("No open divorce request with that number.", refused=True,
+                                title="⚖️ Divorce mediation"), ephemeral=True)
             return
         marriage = db.get_marriage(guild_id, req["user_id"])
         if marriage is None or family.spouse_of(marriage, req["user_id"]) != req["partner_id"]:
             db.set_family_request_status(req["id"], "done")
             await self._refresh_board(guild)
-            await interaction.response.send_message("That marriage is already over — request closed.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result("That marriage is already over — request closed.",
+                                title="⚖️ Divorce mediation"), ephemeral=True)
             return
         children = db.get_children_of_couple(guild_id, marriage["husband_id"], marriage["wife_id"])
         if not children:
@@ -717,12 +861,17 @@ class Marriage(commands.Cog):
             return
         view = DivorceView(self, req, marriage)
         names = ", ".join(f"<@{c['child_id']}>" for c in children)
-        await interaction.response.send_message(
-            f"⚖️ **Divorce mediation** for <@{marriage['husband_id']}> & <@{marriage['wife_id']}> "
-            f"(requested by <@{req['user_id']}>).\n"
-            f"👶 Children of the couple: {names}\n"
-            f"Staff: choose what happens to the children. The divorce completes with your choice — "
-            f"the requester pays the penalty and a merged bank splits evenly.", view=view)
+        embed = ui.embed(title="⚖️ Divorce mediation")
+        embed.add_field(name="Couple",
+                        value=f"<@{marriage['husband_id']}> & <@{marriage['wife_id']}>", inline=False)
+        embed.add_field(name="Requested by", value=f"<@{req['user_id']}>", inline=False)
+        embed.add_field(name="👶 Children of the couple", value=names, inline=False)
+        embed.add_field(name="Next step",
+                        value="Staff: choose what happens to the children. The divorce completes "
+                              "with your choice — the requester pays the penalty and a merged "
+                              "bank splits evenly.",
+                        inline=False)
+        await interaction.response.send_message(embed=embed, view=view)
         view.message = await interaction.original_response()
 
     @app_commands.command(name="setweddingrole", description="Staff: set the role pinged to spectate weddings")
@@ -731,7 +880,9 @@ class Marriage(commands.Cog):
     async def setweddingrole(self, interaction: discord.Interaction, role: discord.Role | None = None):
         if role is None:
             db.clear_override(interaction.guild_id, SPECTATOR_KEY)
-            await interaction.response.send_message("💒 Wedding spectator role cleared.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result("💒 Wedding spectator role cleared.", title="💒 Wedding role"),
+                ephemeral=True)
             return
         try:
             if not role.mentionable:
@@ -739,7 +890,9 @@ class Marriage(commands.Cog):
         except discord.HTTPException:
             pass
         db.set_override(interaction.guild_id, SPECTATOR_KEY, str(role.id))
-        await interaction.response.send_message(f"💒 Wedding spectator role set to {role.mention}.", ephemeral=True)
+        await interaction.response.send_message(
+            embed=ui.result(f"💒 Wedding spectator role set to {role.mention}.", title="💒 Wedding role"),
+            ephemeral=True)
 
     @app_commands.command(name="familytree", description="Draw your family tree as an image")
     @app_commands.describe(member="Whose family to draw (default: you)")
@@ -776,10 +929,9 @@ class Marriage(commands.Cog):
         loop = asyncio.get_running_loop()
         png = await loop.run_in_executor(None, tree.render_png, data, names, avatars)
         file = discord.File(io.BytesIO(png), filename="family-tree.png")
-        embed = discord.Embed(
+        embed = ui.embed(
             title=f"🌳 The family of {member.display_name}",
-            description="Pink cards are wives, blue cards are husbands. /profile shows the same family in text.",
-            color=ui.ACCENT)
+            description="Pink cards are wives, blue cards are husbands. /profile shows the same family in text.")
         embed.set_image(url="attachment://family-tree.png")
         return embed, file
 
