@@ -361,6 +361,25 @@ def main():
     check("shop embed builds", Shop(None).shop_embed(G).title == "🌙 After Hours Shop")
     check("shop embed filters to one category", len(Shop(None).shop_embed(G, CATEGORIES[0]).fields) == 1)
 
+    print("== drawn cards + podium boards ==")
+    from core import cards as card_mod
+    pdata = Profile(None).profile_data(FAKE_GUILD, M)
+    check("profile data carries card fields",
+          pdata["name"] == "Embed Tester" and pdata["bank_label"] == "Bank"
+          and pdata["net_worth"] == pdata["wallet"] + pdata["bank"] and pdata["rank_pos"] >= 1)
+    png = card_mod.render_profile_card(pdata, None)
+    check("profile card renders a PNG", png[:8] == b"\x89PNG\r\n\x1a\n" and len(png) > 5000)
+    rdata = Levels(None).rank_data(G, M)
+    png = card_mod.render_rank_card(rdata, None)
+    check("rank card renders a PNG", png[:8] == b"\x89PNG\r\n\x1a\n" and len(png) > 3000)
+    check("rank position is 1-based and ordered",
+          db.rank_position(G, M.id) >= 1)
+    rich = Leaderboard(None).leaderboard_embed(G, "richest")
+    check("podium board medals the top spot", rich.description.startswith("🥇"))
+    check("richest board sorts by net worth",
+          db.leaderboard_net_worth(G, 1)[0]["wallet"] + db.leaderboard_net_worth(G, 1)[0]["bank"]
+          >= db.leaderboard_net_worth(G, 10)[-1]["wallet"] + db.leaderboard_net_worth(G, 10)[-1]["bank"])
+
     print("== shop purchase flow ==")
     import asyncio
     check("removed items are out of the catalog",

@@ -1,4 +1,6 @@
 """Activity rewards (chat -> XP + AHC), leveling, rank roles, leaderboards."""
+import asyncio
+import io
 import random
 import time
 
@@ -6,7 +8,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import db, ui
+from core import cards, db, http, ui
 from core.config import CONFIG
 from core.prefix import is_command
 from core.progress import bump_missions, check_achievements, mission_suffix, unlock_suffix
@@ -128,23 +130,43 @@ class Levels(commands.Cog):
             f"Level-up bonus: **{bonus:,}** {CFG['currency_code']}.{note}"
         )
 
-    def rank_embed(self, guild_id: int, member) -> discord.Embed:
-        """The rank card, shared by /rank and the prefix command."""
+    def rank_data(self, guild_id: int, member) -> dict:
+        """Everything the drawn rank card shows, as a plain dict."""
         user = db.get_user(guild_id, member.id)
         level, into, needed = level_progress(user["xp"])
-        bar_filled = int(10 * into / needed) if needed else 10
-        bar = "█" * bar_filled + "░" * (10 - bar_filled)
-        rank = rank_for_level(level) or "Unranked"
-        embed = ui.embed(title=f"⭐ {member.display_name}'s rank")
-        embed.add_field(name="Level", value=str(level), inline=True)
-        embed.add_field(name="Rank", value=rank, inline=True)
-        embed.add_field(name="XP", value=f"{into:,} / {needed:,}\n{bar}", inline=True)
-        return embed
+        return {
+            "name": member.display_name,
+            "level": level,
+            "rank_title": rank_for_level(level) or "Unranked",
+            "rank_pos": db.rank_position(guild_id, member.id),
+            "xp_into": into,
+            "xp_needed": needed,
+            "xp_total": user["xp"],
+        }
+
+    def rank_embed(self, guild_id: int, member) -> discord.Embed:
+        """The house embed the drawn rank card rides in, shared by
+        /rank and the prefix command (the card image carries the
+        numbers now; the old text bar retired with it)."""
+        return ui.embed(title=f"⭐ {member.display_name}'s rank")
+
+    async def rank_payload(self, guild_id: int, member):
+        """(embed, file): the drawn rank card inside its house embed."""
+        data = self.rank_data(guild_id, member)
+        raw = await http.fetch_bytes(str(member.display_avatar.replace(size=256).url), timeout=6)
+        loop = asyncio.get_running_loop()
+        png = await loop.run_in_executor(None, cards.render_rank_card, data, raw)
+        file = discord.File(io.BytesIO(png), filename="rank-card.png")
+        embed = self.rank_embed(guild_id, member)
+        embed.set_image(url="attachment://rank-card.png")
+        return embed, file
 
     @app_commands.command(name="rank", description="Check your level, XP progress and rank")
     async def rank(self, interaction: discord.Interaction, member: discord.Member | None = None):
         member = member or interaction.user
-        await interaction.response.send_message(embed=self.rank_embed(interaction.guild_id, member))
+        await interaction.response.defer()
+        embed, file = await self.rank_payload(interaction.guild_id, member)
+        await interaction.followup.send(embed=embed, file=file)
 
 
 async def setup(bot: commands.Bot):

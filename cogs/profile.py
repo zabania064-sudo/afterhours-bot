@@ -1,11 +1,13 @@
 """Member profiles and reputation."""
+import asyncio
+import io
 import time
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import db, family, ui
+from core import cards, db, family, http, ui
 from core.config import CONFIG
 from cogs.levels import level_progress, rank_for_level
 
@@ -18,25 +20,73 @@ class Profile(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    def profile_embed(self, guild: discord.Guild, member) -> discord.Embed:
-        """The profile card, shared by /profile and the prefix command.
-        `member` needs .id, .display_name and .display_avatar."""
+    def profile_data(self, guild, member) -> dict:
+        """Everything the drawn profile card shows, as a plain dict.
+        The marriage row is fetched once and the bank read off it, so
+        a profile costs one marriage query, not three."""
         user = db.get_user(guild.id, member.id)
         level, into, needed = level_progress(user["xp"])
-        rank = rank_for_level(level) or "Unranked"
+        marriage = db.get_marriage(guild.id, member.id)
+        merged = family.is_merged(marriage)
+        bank = marriage["joint_bank"] if merged else user["bank"]
+        unlocked = db.get_unlocked(guild.id, member.id)
+
+        def name_of(uid: int) -> str:
+            get_member = getattr(guild, "get_member", None)
+            m = get_member(uid) if get_member is not None else None
+            return m.display_name if m is not None else f"User {uid}"
+
+        fam_parts = []
+        if marriage is not None:
+            fam_parts.append(f"Spouse: {name_of(family.spouse_of(marriage, member.id))}")
+        children = db.get_children(guild.id, member.id)
+        if children:
+            fam_parts.append("Children: " + ", ".join(name_of(r["child_id"]) for r in children))
+        parents = db.get_parents(guild.id, member.id)
+        if parents is not None:
+            ps = [name_of(parents["parent_a"])]
+            if parents["parent_b"] is not None:
+                ps.append(name_of(parents["parent_b"]))
+            fam_parts.append("Parents: " + " & ".join(ps))
+        return {
+            "name": member.display_name,
+            "level": level,
+            "rank_title": rank_for_level(level) or "Unranked",
+            "rank_pos": db.rank_position(guild.id, member.id),
+            "xp_into": into,
+            "xp_needed": needed,
+            "xp_total": user["xp"],
+            "wallet": user["wallet"],
+            "bank": bank,
+            "bank_label": "Joint bank" if merged else "Bank",
+            "net_worth": user["wallet"] + bank,
+            "rep": user["rep"],
+            "achievements": f"{len(unlocked)}/{len(CONFIG['achievements'])}",
+            "family_line": " · ".join(fam_parts) or None,
+        }
+
+    async def profile_payload(self, guild, member):
+        """(embed, file): the drawn card riding inside the house embed,
+        with the deep stats the card doesn't carry as embed fields."""
+        data = self.profile_data(guild, member)
+        raw = await http.fetch_bytes(str(member.display_avatar.replace(size=256).url), timeout=6)
+        loop = asyncio.get_running_loop()
+        png = await loop.run_in_executor(None, cards.render_profile_card, data, raw)
+        file = discord.File(io.BytesIO(png), filename="profile-card.png")
+        embed = self.profile_embed(guild, member)
+        embed.set_image(url="attachment://profile-card.png")
+        return embed, file
+
+    def profile_embed(self, guild: discord.Guild, member) -> discord.Embed:
+        """The deep-stats embed under the profile card, shared by
+        /profile and the prefix command: everything the card does not
+        already show (streak, messages, lifetime, role, collectibles,
+        achievement detail, full family fields)."""
+        user = db.get_user(guild.id, member.id)
         embed = ui.embed(title=f"🌙 {member.display_name}")
-        embed.set_thumbnail(url=member.display_avatar.url)
-        bank = family.effective_bank(guild.id, member.id)
-        merged = family.is_merged(db.get_marriage(guild.id, member.id))
-        embed.add_field(name="Wallet", value=f"{user['wallet']:,} {CODE}", inline=True)
-        embed.add_field(name="Joint bank" if merged else "Bank", value=f"{bank:,} {CODE}", inline=True)
-        embed.add_field(name="Net worth", value=f"{user['wallet'] + bank:,} {CODE}", inline=True)
-        embed.add_field(name="Level", value=f"{level} ({rank})", inline=True)
-        embed.add_field(name="XP", value=f"{into:,} / {needed:,} to next level", inline=True)
         embed.add_field(name="Daily streak", value=f"{user['daily_streak']} day(s)", inline=True)
         embed.add_field(name="Messages", value=f"{user['msg_count']:,}", inline=True)
         embed.add_field(name="Lifetime earned", value=f"{user['total_earned']:,} {CODE}", inline=True)
-        embed.add_field(name="Reputation", value=f"⭐ {user['rep']}", inline=True)
         role_id = db.get_personal_role(guild.id, member.id)
         role = guild.get_role(role_id) if role_id else None
         embed.add_field(name="Personal role", value=role.name if role else "—", inline=True)
@@ -72,7 +122,9 @@ class Profile(commands.Cog):
     @app_commands.command(name="profile", description="View a member's After Hours profile")
     async def profile(self, interaction: discord.Interaction, member: discord.Member | None = None):
         member = member or interaction.user
-        await interaction.response.send_message(embed=self.profile_embed(interaction.guild, member))
+        await interaction.response.defer()
+        embed, file = await self.profile_payload(interaction.guild, member)
+        await interaction.followup.send(embed=embed, file=file)
 
     @app_commands.command(name="rep", description="Give a reputation point to a member (once per day)")
     async def rep(self, interaction: discord.Interaction, member: discord.Member):

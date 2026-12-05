@@ -289,7 +289,8 @@ class Prefix(commands.Cog):
         if levels is None:
             return
         target = message.mentions[0] if message.mentions else message.author
-        await message.reply(embed=levels.rank_embed(message.guild.id, target), mention_author=False)
+        embed, file = await levels.rank_payload(message.guild.id, target)
+        await message.reply(embed=embed, file=file, mention_author=False)
 
     # ---- gathering + inventory (phase 4) ----
 
@@ -421,7 +422,8 @@ class Prefix(commands.Cog):
         if profile is None:
             return
         target = message.mentions[0] if message.mentions else message.author
-        await message.reply(embed=profile.profile_embed(message.guild, target), mention_author=False)
+        embed, file = await profile.profile_payload(message.guild, target)
+        await message.reply(embed=embed, file=file, mention_author=False)
 
     async def cmd_rep(self, message: discord.Message, args: list[str]):
         profile = self.bot.get_cog("Profile")
@@ -441,7 +443,8 @@ class Prefix(commands.Cog):
         value = LB_WORDS.get(args[0].lower()) if args else "richest"
         if value is None:
             return await self._error(message, "Boards: `richest`, `level`, `earned`, `active`, `won`, `rep` — e.g. `ahc lb level`.")
-        await message.reply(embed=board.leaderboard_embed(message.guild.id, value), mention_author=False)
+        await message.reply(embed=board.leaderboard_embed(message.guild.id, value, guild=message.guild),
+                            mention_author=False)
 
     async def cmd_missions(self, message: discord.Message, args: list[str]):
         missions = self.bot.get_cog("Missions")

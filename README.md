@@ -86,6 +86,14 @@ phases are live; a phase's commands don't exist in the server until it's approve
   and only answers for phases that are switched on.
 - **Parked ideas** *(not scheduled, not built)*: — (marriage & family
   tree moved up into Phase 5; the output UI polish shipped with it)
+- **Cards & optimization (2026-12-05):** /profile and /rank now render
+  drawn Pillow cards (`core/cards.py`) — circular avatar with accent
+  ring, gradient XP bar, stat grid, family line — in the MEE6/Tatsu
+  rank-card style; leaderboards give the top 3 medals and the #1
+  member's avatar as thumbnail. Under the hood: one shared aiohttp
+  session (`core/http.py`), settings/config caching with write
+  invalidation, hot-path DB indexes, and SQL-sorted boards
+  (`tools/bench_opt.py` measures the message-path hot spots).
 
 ## Setup
 

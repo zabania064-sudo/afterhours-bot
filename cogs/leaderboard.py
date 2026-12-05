@@ -24,30 +24,40 @@ class Leaderboard(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    def leaderboard_embed(self, guild_id: int, value: str, name: str | None = None) -> discord.Embed:
+    def leaderboard_embed(self, guild_id: int, value: str, name: str | None = None,
+                          guild=None) -> discord.Embed:
         """One leaderboard board, shared by /leaderboard and the prefix
         command. `value` is a category value; `name` its display label
-        (defaults to the slash choice name)."""
+        (defaults to the slash choice name). Podium treatment: the top
+        three get medals and bold, and when `guild` is passed the #1
+        member's avatar becomes the embed thumbnail."""
         name = name or CATEGORY_NAMES.get(value, value)
         if value == "richest":
-            rows = db.leaderboard(guild_id, "wallet", 25)
-            rows = sorted(rows, key=lambda r: r["wallet"] + r["bank"], reverse=True)[:10]
-            lines = [f"{i}. <@{r['user_id']}> — **{r['wallet'] + r['bank']:,}** {CFG['currency_code']}"
-                     for i, r in enumerate(rows, 1)]
+            rows = db.leaderboard_net_worth(guild_id, 10)
+            values = [f"**{r['wallet'] + r['bank']:,}** {CFG['currency_code']}" for r in rows]
             title = "🏆 Richest members"
         elif value == "msg_count":
-            conn_rows = db.leaderboard(guild_id, "xp", 25)
-            rows = sorted(conn_rows, key=lambda r: r["msg_count"], reverse=True)[:10]
-            lines = [f"{i}. <@{r['user_id']}> — **{r['msg_count']:,}** messages"
-                     for i, r in enumerate(rows, 1)]
+            rows = db.leaderboard(guild_id, "msg_count", 10)
+            values = [f"**{r['msg_count']:,}** messages" for r in rows]
             title = "🏆 Most active members"
         else:
             rows = db.leaderboard(guild_id, value, 10)
             unit = CFG["currency_code"] if value in {"total_earned", "total_won"} else ""
-            lines = [f"{i}. <@{r['user_id']}> — **{r[value]:,}** {unit}".rstrip()
-                     for i, r in enumerate(rows, 1)]
+            values = [f"**{r[value]:,}** {unit}".rstrip() for r in rows]
             title = f"🏆 Leaderboard: {name}"
-        return ui.embed(title=title, description="\n".join(lines) or "No data yet.")
+        medals = {1: "🥇", 2: "🥈", 3: "🥉"}
+        lines = []
+        for i, (r, v) in enumerate(zip(rows, values), 1):
+            if i in medals:
+                lines.append(f"{medals[i]} <@{r['user_id']}> — {v}")
+            else:
+                lines.append(f"{i}. <@{r['user_id']}> — {v}")
+        embed = ui.embed(title=title, description="\n".join(lines) or "No data yet.")
+        if guild is not None and rows:
+            top = guild.get_member(rows[0]["user_id"])
+            if top is not None:
+                embed.set_thumbnail(url=top.display_avatar.url)
+        return embed
 
     @app_commands.command(name="leaderboard", description="Server leaderboards")
     @app_commands.choices(category=[
@@ -59,7 +69,8 @@ class Leaderboard(commands.Cog):
         app_commands.Choice(name="Most reputation", value="rep"),
     ])
     async def leaderboard(self, interaction: discord.Interaction, category: app_commands.Choice[str]):
-        embed = self.leaderboard_embed(interaction.guild_id, category.value, category.name)
+        embed = self.leaderboard_embed(interaction.guild_id, category.value, category.name,
+                                        guild=interaction.guild)
         await interaction.response.send_message(embed=embed)
 
 
