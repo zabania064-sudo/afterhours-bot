@@ -140,6 +140,40 @@ def check_adopt(guild_id: int, adopter_id: int) -> list[str]:
     return problems
 
 
+def check_child_candidate(guild_id: int, child_id: int, new_parent_ids) -> str | None:
+    """Why this member can't become a child of these parents, or None.
+    One recorded family per member keeps the tree a tree."""
+    if child_id in new_parent_ids:
+        return "A parent can't be their own child."
+    if db.get_parents(guild_id, child_id) is not None:
+        return "That member already has a recorded family in this server."
+    return None
+
+
+def family_fields(guild_id: int, user_id: int) -> list[tuple[str, str]]:
+    """/profile fields for a member's recorded family (empty list when
+    they have none, so profiles without family data stay unchanged)."""
+    fields: list[tuple[str, str]] = []
+    marriage = db.get_marriage(guild_id, user_id)
+    if marriage is not None:
+        from datetime import datetime, timezone
+        since = datetime.fromtimestamp(marriage["married_at"], timezone.utc).strftime("%Y-%m-%d")
+        value = f"💍 <@{spouse_of(marriage, user_id)}> (since {since})"
+        if is_merged(marriage):
+            value += " • banks merged"
+        fields.append(("Spouse", value))
+    children = db.get_children(guild_id, user_id)
+    if children:
+        fields.append(("Children", ", ".join(f"<@{r['child_id']}>" for r in children)))
+    parents = db.get_parents(guild_id, user_id)
+    if parents is not None:
+        ps = [f"<@{parents['parent_a']}>"]
+        if parents["parent_b"] is not None:
+            ps.append(f"<@{parents['parent_b']}>")
+        fields.append(("Parents", " & ".join(ps)))
+    return fields
+
+
 def requirements_text(guild_id: int) -> str:
     cfg = marriage_cfg(guild_id)
     return (f"**Marriage requirements** — both partners level **{cfg['marry_level']}**; "
@@ -165,7 +199,11 @@ def merge_banks(guild_id: int, marriage) -> int:
 
 def divorce_ready(marriage, cfg: dict) -> tuple[bool, int]:
     """(ready, whole days still to wait) against divorce_min_days."""
-    age = time.time() - marriage["married_at"]
+    try:
+        married_at = marriage["married_at"]
+    except TypeError:
+        married_at = marriage.married_at
+    age = time.time() - married_at
     need = cfg["divorce_min_days"] * 86400
     if age >= need:
         return True, 0
