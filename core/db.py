@@ -13,6 +13,17 @@ DB_PATH = Path(__file__).resolve().parent.parent / "data" / "economy.db"
 _lock = threading.Lock()
 _conn: sqlite3.Connection | None = None
 
+# (guild_id, user_id) pairs this process has already inserted — get_user
+# can skip its INSERT OR IGNORE + commit for rows it knows exist (rows
+# are never deleted, so once known, always known in this process).
+_known_users: set[tuple[int, int]] = set()
+
+# Per-guild settings overrides, cached until any override is written.
+# _settings_version is the invalidation counter settings.cfg_for keys
+# its own cache on; every set/clear bumps it.
+_overrides_cache: dict[int, dict[str, str]] = {}
+_settings_version = 0
+
 
 def _connect() -> sqlite3.Connection:
     global _conn
@@ -205,6 +216,20 @@ def _connect() -> sqlite3.Connection:
             )
             """
         )
+        # Indexes for the hot lookups: leaderboard sorts + rank position
+        # (users), pending-request boards, and the family-tree queries.
+        for stmt in (
+            "CREATE INDEX IF NOT EXISTS idx_users_guild_xp ON users (guild_id, xp DESC)",
+            "CREATE INDEX IF NOT EXISTS idx_users_guild_level ON users (guild_id, level DESC)",
+            "CREATE INDEX IF NOT EXISTS idx_requests_guild_status ON requests (guild_id, status, id)",
+            "CREATE INDEX IF NOT EXISTS idx_family_requests_guild_status "
+            "ON family_requests (guild_id, status, id)",
+            "CREATE INDEX IF NOT EXISTS idx_children_child ON children (guild_id, child_id)",
+            "CREATE INDEX IF NOT EXISTS idx_children_parents ON children (guild_id, parent_a, parent_b)",
+            "CREATE INDEX IF NOT EXISTS idx_marriages_husband ON marriages (guild_id, husband_id, status)",
+            "CREATE INDEX IF NOT EXISTS idx_marriages_wife ON marriages (guild_id, wife_id, status)",
+        ):
+            _conn.execute(stmt)
         _conn.commit()
     return _conn
 
@@ -212,11 +237,13 @@ def _connect() -> sqlite3.Connection:
 def get_user(guild_id: int, user_id: int) -> sqlite3.Row:
     conn = _connect()
     with _lock:
-        conn.execute(
-            "INSERT OR IGNORE INTO users (guild_id, user_id) VALUES (?, ?)",
-            (guild_id, user_id),
-        )
-        conn.commit()
+        if (guild_id, user_id) not in _known_users:
+            conn.execute(
+                "INSERT OR IGNORE INTO users (guild_id, user_id) VALUES (?, ?)",
+                (guild_id, user_id),
+            )
+            conn.commit()
+            _known_users.add((guild_id, user_id))
         cur = conn.execute(
             "SELECT * FROM users WHERE guild_id = ? AND user_id = ?",
             (guild_id, user_id),
@@ -250,7 +277,7 @@ def add_wallet(guild_id: int, user_id: int, amount: int, *, earned: bool = False
 
 
 def leaderboard(guild_id: int, column: str, limit: int = 10) -> list[sqlite3.Row]:
-    allowed = {"wallet", "bank", "xp", "level", "total_earned", "rep", "total_won"}
+    allowed = {"wallet", "bank", "xp", "level", "total_earned", "rep", "total_won", "msg_count"}
     if column not in allowed:
         raise ValueError(f"bad leaderboard column: {column}")
     conn = _connect()
@@ -260,6 +287,33 @@ def leaderboard(guild_id: int, column: str, limit: int = 10) -> list[sqlite3.Row
             (guild_id, limit),
         )
         return cur.fetchall()
+
+
+def leaderboard_net_worth(guild_id: int, limit: int = 10) -> list[sqlite3.Row]:
+    """Top members by wallet + bank, sorted in SQL. (The old richest
+    board fetched the top 25 by wallet and re-sorted in Python, which
+    could miss a member whose money sits mostly in the bank.)"""
+    conn = _connect()
+    with _lock:
+        cur = conn.execute(
+            "SELECT * FROM users WHERE guild_id = ? ORDER BY wallet + bank DESC, user_id LIMIT ?",
+            (guild_id, limit),
+        )
+        return cur.fetchall()
+
+
+def rank_position(guild_id: int, user_id: int) -> int:
+    """The user's 1-based place on the guild's XP board. Ties break by
+    user_id so the position is deterministic."""
+    user = get_user(guild_id, user_id)
+    conn = _connect()
+    with _lock:
+        row = conn.execute(
+            "SELECT COUNT(*) AS ahead FROM users WHERE guild_id = ? "
+            "AND (xp > ? OR (xp = ? AND user_id < ?))",
+            (guild_id, user["xp"], user["xp"], user_id),
+        ).fetchone()
+        return int(row["ahead"]) + 1
 
 
 def now() -> float:
@@ -332,11 +386,29 @@ def add_user_item(guild_id: int, user_id: int, item_id: str) -> None:
         conn.commit()
 
 
+def overrides_version() -> int:
+    """Bumps on every override write; settings.cfg_for caches on it."""
+    return _settings_version
+
+
+def _bump_settings_version() -> None:
+    global _settings_version
+    _settings_version += 1
+    _overrides_cache.clear()
+
+
 def get_overrides(guild_id: int) -> dict[str, str]:
+    """The guild's settings overrides. Cached in memory (the revive
+    listener reads these on every message); any write invalidates."""
+    cached = _overrides_cache.get(guild_id)
+    if cached is not None:
+        return dict(cached)
     conn = _connect()
     with _lock:
         rows = conn.execute("SELECT key, value FROM settings WHERE guild_id = ?", (guild_id,)).fetchall()
-        return {r["key"]: r["value"] for r in rows}
+        result = {r["key"]: r["value"] for r in rows}
+    _overrides_cache[guild_id] = result
+    return dict(result)
 
 
 def set_override(guild_id: int, key: str, value: str) -> None:
@@ -347,6 +419,7 @@ def set_override(guild_id: int, key: str, value: str) -> None:
             (guild_id, key, value),
         )
         conn.commit()
+    _bump_settings_version()
 
 
 def clear_override(guild_id: int, key: str) -> None:
@@ -354,6 +427,7 @@ def clear_override(guild_id: int, key: str) -> None:
     with _lock:
         conn.execute("DELETE FROM settings WHERE guild_id = ? AND key = ?", (guild_id, key))
         conn.commit()
+    _bump_settings_version()
 
 
 def get_user_items(guild_id: int, user_id: int) -> list[str]:

@@ -40,8 +40,26 @@ EDITABLE = {
 }
 
 
+_cfg_cache: dict[int, tuple[int, dict]] = {}
+
+
 def cfg_for(guild_id: int) -> dict:
-    """The effective config for a guild: defaults + that guild's overrides."""
+    """The effective config for a guild: defaults + that guild's overrides.
+
+    Cached per guild and rebuilt only when an override is written (the
+    db settings version bumps). The returned dict is SHARED — callers
+    must treat it as read-only (nothing in the bot mutates it today;
+    all writes go through set_override / clear_override)."""
+    version = db.overrides_version()
+    hit = _cfg_cache.get(guild_id)
+    if hit is not None and hit[0] == version:
+        return hit[1]
+    cfg = _build_cfg(guild_id)
+    _cfg_cache[guild_id] = (version, cfg)
+    return cfg
+
+
+def _build_cfg(guild_id: int) -> dict:
     cfg = copy.deepcopy(CONFIG)
     for key, raw in db.get_overrides(guild_id).items():
         if key in ("staff_role_ids", "mod_role_ids"):

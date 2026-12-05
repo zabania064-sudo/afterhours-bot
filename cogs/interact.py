@@ -7,12 +7,11 @@ actions, waifu.pics for bonk and bully; iloveu borrows the kiss pool.
 A dead GIF service is a clean refusal, never a crash, and the same GIF
 never repeats twice in a row for one action in one guild.
 """
-import aiohttp
 import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import db, ui
+from core import db, http, ui
 from core.config import CONFIG
 
 ACTIONS = CONFIG["interact"]["actions"]
@@ -73,14 +72,8 @@ class Interact(commands.Cog):
 
     async def _fetch_gif(self, action: str, spec: dict) -> str | None:
         base = WAIFU_URL if spec["source"] == "waifu" else NEKOS_URL
-        timeout = aiohttp.ClientTimeout(total=6)
-        try:
-            async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as session:
-                async with session.get(base + spec["endpoint"]) as resp:
-                    if resp.status != 200:
-                        return None
-                    payload = await resp.json(content_type=None)
-        except (aiohttp.ClientError, TimeoutError, ValueError):
+        payload = await http.fetch_json(base + spec["endpoint"], timeout=6)
+        if payload is None:
             return None
         return self.extract_url(spec["source"], payload)
 

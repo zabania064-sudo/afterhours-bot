@@ -21,12 +21,11 @@ import io
 import time
 from datetime import datetime, timezone
 
-import aiohttp
 import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import db, family, tree, ui
+from core import db, family, http, tree, ui
 from core.config import CONFIG
 from core.settings import cfg_for
 from core.staff import is_staff, staff_check
@@ -756,29 +755,24 @@ class Marriage(commands.Cog):
         ids = tree.persons(data)
         if len(ids) > tree.MAX_PERSONS:
             ids = set(list(ids)[:tree.MAX_PERSONS])
-        names, avatars = {}, {}
-        timeout = aiohttp.ClientTimeout(total=8)
-        async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as session:
-            for uid in ids:
-                m = guild.get_member(uid)
-                if m is not None:
-                    names[uid] = m.display_name
-                    url = str(m.display_avatar.replace(size=128).url)
-                else:
-                    try:
-                        user = await self.bot.fetch_user(uid)
-                        names[uid] = user.display_name
-                        url = str(user.display_avatar.replace(size=128).url)
-                    except discord.HTTPException:
-                        names[uid] = f"User {uid}"
-                        url = None
-                if url:
-                    try:
-                        async with session.get(url) as resp:
-                            if resp.status == 200:
-                                avatars[uid] = await resp.read()
-                    except (aiohttp.ClientError, asyncio.TimeoutError):
-                        pass
+        names, urls = {}, {}
+        for uid in ids:
+            m = guild.get_member(uid)
+            if m is not None:
+                names[uid] = m.display_name
+                urls[uid] = str(m.display_avatar.replace(size=128).url)
+            else:
+                try:
+                    user = await self.bot.fetch_user(uid)
+                    names[uid] = user.display_name
+                    urls[uid] = str(user.display_avatar.replace(size=128).url)
+                except discord.HTTPException:
+                    names[uid] = f"User {uid}"
+        # Avatar downloads run concurrently on the shared session — a
+        # big tree used to fetch them one by one on a fresh session.
+        fetched = await asyncio.gather(
+            *(http.fetch_bytes(url, timeout=8) for url in urls.values()))
+        avatars = {uid: raw for uid, raw in zip(urls, fetched) if raw}
         loop = asyncio.get_running_loop()
         png = await loop.run_in_executor(None, tree.render_png, data, names, avatars)
         file = discord.File(io.BytesIO(png), filename="family-tree.png")

@@ -55,6 +55,11 @@ class AfterHoursBot(commands.Bot):
         except Exception:
             pass
 
+    async def close(self):
+        from core import http
+        await http.close()
+        await super().close()
+
     async def setup_hook(self):
         for cog in COGS:
             await self.load_extension(cog)
