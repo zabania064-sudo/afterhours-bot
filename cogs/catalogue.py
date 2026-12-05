@@ -3,8 +3,9 @@
 The entries come straight from core/items.py — the single registry that
 aggregates the shop catalog, the ring tiers, the fishing catches and
 the mining ores — so the catalogue can never drift from what /buy, /sell
-and the future RPG read. Every entry shows its item_id in backticks:
-copy it into /buy or `ahc buy` and the purchase lands on the same item.
+and the future RPG read. Every entry carries a catalogue number and
+shows its item_id in backticks: feed either (or the plain name) into
+/buy or `ahc buy` and the purchase lands on the same item.
 """
 import discord
 from discord import app_commands
@@ -31,14 +32,15 @@ def parse_query(args: list[str]) -> tuple[str | None, str | None]:
 
 
 def _entry_lines(entry: dict) -> str:
-    """One catalogue entry as two lines: name + money on the first, the
-    copyable id + how to get it on the second."""
+    """One catalogue entry as two lines: catalogue number + name +
+    money on the first, the copyable id + how to get it on the second."""
     emoji = f"{entry['emoji']} " if entry["emoji"] else ""
     if entry["buy_price"] is not None:
         money = f"**{entry['buy_price']:,}** {CODE}"
     else:
         money = f"not sold · sells for **{entry['sell_price']:,}** {CODE}"
-    return f"{emoji}**{entry['name']}** — {money}\n`{entry['id']}` · {items.obtain_text(entry)}"
+    return (f"**#{entry['number']}** {emoji}**{entry['name']}** — {money}\n"
+            f"`{entry['id']}` · {items.obtain_text(entry)}")
 
 
 class CatalogueView(discord.ui.View):
@@ -67,7 +69,8 @@ class CatalogueView(discord.ui.View):
         embed.add_field(name="Showing", value=self.heading, inline=True)
         embed.add_field(name="Items", value=f"**{len(self.entries)}**", inline=True)
         embed.set_footer(text=f"Page {self.page + 1} of {self.max_page + 1} • "
-                              f"Copy an id into /buy <id> — fish and ores aren't sold, their line says how to get them")
+                              f"Buy with /buy — a name, an id or the #number all work. "
+                              f"Fish and ores aren't sold, their line says how to get them")
         self.prev_button.disabled = self.page <= 0
         self.next_button.disabled = self.page >= self.max_page
         return embed

@@ -23,7 +23,7 @@ from core.config import CONFIG  # noqa: E402
 from core.prefix import canonical, is_command, parse  # noqa: E402
 from core.progress import mission_suffix, unlock_suffix  # noqa: E402
 from core.settings import items_for  # noqa: E402
-from cogs.prefix import parse_amount, parse_bet  # noqa: E402
+from cogs.prefix import Prefix, parse_amount, parse_bet  # noqa: E402
 from cogs.gambling import Gambling  # noqa: E402
 from cogs.economy import Economy  # noqa: E402
 from cogs.fishing import Fishing  # noqa: E402
@@ -36,7 +36,7 @@ from cogs.missions import Missions  # noqa: E402
 from cogs.achievements import Achievements  # noqa: E402
 from cogs.levels import Levels  # noqa: E402
 from cogs.help import Help  # noqa: E402
-from cogs.shop import CATEGORIES, Shop, _item_choices  # noqa: E402
+from cogs.shop import CATEGORIES, Shop, _item_suggestions  # noqa: E402
 from cogs.catalogue import CatalogueView, parse_query  # noqa: E402
 
 G = 111
@@ -496,10 +496,12 @@ def main():
           and is_command("ahc catalogue rings"))
 
     print("== buy by catalogue id ==")
-    choices = {c.value: c.name for c in _item_choices()}
-    check("buy choices show Name (id) and carry the id as the value",
-          choices["night_vip"] == "Night VIP (night_vip)"
-          and choices["ring_red_ruby"] == "Red Bloom Ruby Ring (ring_red_ruby)")
+    suggestions = {c.value: c.name for c in _item_suggestions("")}
+    check("buy autocomplete shows Name (#n) and carries the id as the value",
+          suggestions["night_vip"] == f"Night VIP (#{registry.get('night_vip')['number']})"
+          and suggestions["ring_red_ruby"] == f"Red Bloom Ruby Ring (#{registry.get('ring_red_ruby')['number']})")
+    check("autocomplete filters by what is typed",
+          [c.value for c in _item_suggestions("obsidian")] == ["ring_obsidian_diamond"])
     U4 = member(4804, "Catalogue Buyer")
     db.add_wallet(G, U4.id, 5000)
     text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, U4, "moonfish", None))
@@ -512,6 +514,115 @@ def main():
     check("buying a ring by its catalogue id lands that ring",
           not refused and view is None and db.count_rings(G, U4.id, "ring_red_ruby") == 1
           and wallet(U4.id) == 4000)
+
+    print("== catalogue numbers ==")
+    entries = registry.all_items()
+    check("every entry carries its catalogue number, in registry order",
+          [e["number"] for e in entries] == list(range(1, len(entries) + 1))
+          and entries[0]["id"] == CONFIG["shop"]["items"][0]["id"])
+    check("numbers follow the buckets: shop, then rings, then fishing, then mining",
+          [e["category"] for e in entries]
+          == sorted((e["category"] for e in entries), key=registry.CATEGORIES.index))
+    check("numbering is stable across registry rebuilds",
+          [e["id"] for e in registry.all_items()] == [e["id"] for e in entries]
+          and registry.by_number(3)["id"] == entries[2]["id"]
+          and registry.by_number(len(entries))["id"] == entries[-1]["id"]
+          and registry.by_number(len(entries) + 1) is None and registry.by_number(0) is None)
+    check("resolve reads numbers with or without the hash",
+          registry.resolve("#3")[0]["id"] == entries[2]["id"]
+          and registry.resolve("3")[0]["id"] == entries[2]["id"]
+          and registry.resolve("#999") == (None, []) and registry.resolve("zzzz") == (None, []))
+    check("resolve prefers an exact id over a name fragment",
+          registry.resolve("ruby")[0]["id"] == "ruby")
+    check("catalogue lines print the number beside the entry",
+          f"**#{registry.get('sardine')['number']}**" in fish_embed.description)
+
+    print("== buy by number, by name, by part of a name ==")
+    U5 = member(4805, "Number Buyer")
+    ruby_no = registry.get("ring_red_ruby")["number"]
+    db.add_wallet(G, U5.id, 2000)
+    text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, U5, f"#{ruby_no}", None))
+    check("buying by #number lands that catalogue entry",
+          not refused and view is None and db.count_rings(G, U5.id, "ring_red_ruby") == 1
+          and wallet(U5.id) == 1000)
+    text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, U5, str(ruby_no), None))
+    check("buying by bare number works too",
+          not refused and db.count_rings(G, U5.id, "ring_red_ruby") == 2 and wallet(U5.id) == 0)
+    db.add_wallet(G, U5.id, 100)
+    text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, U5, "azure cascade sapphire ring", None))
+    check("buying by exact name, any case, lands it",
+          not refused and db.count_rings(G, U5.id, "ring_azure_sapphire") == 1 and wallet(U5.id) == 0)
+    db.add_wallet(G, U5.id, 100)
+    text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, U5, "cascade", None))
+    check("buying by a unique part of a name lands it",
+          not refused and db.count_rings(G, U5.id, "ring_azure_sapphire") == 2 and wallet(U5.id) == 0)
+    text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, U5, "pearl", None))
+    check("a part-name shared by two items (a ring, a catch) is ambiguous, uncharged",
+          refused and "Ivory Moon Pearl Ring" in text and "Pearl Conch" in text and wallet(U5.id) == 0, text)
+    text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, U5, "ring", None))
+    check("an ambiguous part-name refuses, lists the matches with numbers, uncharged",
+          refused and view is None and wallet(U5.id) == 0
+          and f"#{ruby_no}" in text and "Red Bloom Ruby Ring" in text, text)
+    moon_no = registry.get("moonfish")["number"]
+    text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, U5, f"#{moon_no}", None))
+    check("a non-sold item named by number refuses with how it's obtained",
+          refused and "/fish" in text and wallet(U5.id) == 0, text)
+    text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, U5, "Moonfish", None))
+    check("a non-sold item named by name refuses the same way",
+          refused and "/fish" in text and wallet(U5.id) == 0, text)
+    text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, U5, "#999", None))
+    check("an out-of-range number refuses as a number, uncharged",
+          refused and "#999" in text and wallet(U5.id) == 0, text)
+
+    print("== prefix buy and marry: chat-typed numbers and names ==")
+
+    class FakeMessage:
+        def __init__(self, author, mentions=None):
+            self.author = author
+            self.guild = FAKE_GUILD
+            self.mentions = mentions or []
+            self.replies = []
+
+        async def reply(self, **kwargs):
+            self.replies.append(kwargs)
+
+    prefix_cog = Prefix(SimpleNamespace(get_cog=lambda name: Shop(None) if name == "Shop" else None))
+    U6 = member(4806, "Chat Buyer")
+    db.add_wallet(G, U6.id, 2000)
+    msg = FakeMessage(U6)
+    asyncio.run(prefix_cog.cmd_buy(msg, ["red", "bloom", "ruby", "ring"]))
+    check("ahc buy with the full name buys that item",
+          db.count_rings(G, U6.id, "ring_red_ruby") == 1 and wallet(U6.id) == 1000
+          and msg.replies and "Purchase" in (msg.replies[-1]["embed"].title or ""))
+    msg = FakeMessage(U6)
+    asyncio.run(prefix_cog.cmd_buy(msg, [f"#{registry.get('ring_ivory_pearl')['number']}"]))
+    check("ahc buy with a #number buys that entry",
+          db.count_rings(G, U6.id, "ring_ivory_pearl") == 1 and wallet(U6.id) == 990)
+    msg = FakeMessage(U6)
+    asyncio.run(prefix_cog.cmd_buy(msg, ["ring"]))
+    check("ahc buy with an ambiguous word lists matches and charges nothing",
+          wallet(U6.id) == 990 and msg.replies
+          and "could be more than one item" in (msg.replies[-1]["embed"].description or ""))
+    msg = FakeMessage(U6)
+    asyncio.run(prefix_cog.cmd_buy(msg, ["role_color", "#DCB45F"]))
+    check("ahc buy still splits a details tail off an id",
+          wallet(U6.id) == 990 and msg.replies
+          and "personal role" in (msg.replies[-1]["embed"].description or ""), str(msg.replies))
+    marry_calls = []
+
+    class StubMarriage:
+        async def file_marry_request(self, guild, requester, partner, *extra):
+            marry_calls.append(extra)
+            return "filed", False
+
+        def marry_request_embed(self, guild_id, requester, partner, text, refused):
+            return ui.embed(title="stub")
+
+    marry_cog = Prefix(SimpleNamespace(get_cog=lambda name: StubMarriage() if name == "Marriage" else None))
+    msg = FakeMessage(U6, mentions=[member(4807, "Partner")])
+    asyncio.run(marry_cog.cmd_marryrequest(msg, ["<@4807>", "ruby"]))
+    check("ahc marry @partner ruby files with the default pick — no tier rides along",
+          marry_calls == [()] and len(msg.replies) == 1)
 
     print("== design pass: aliases, money, reward boxes ==")
     check("ahc marry resolves to marryrequest", canonical("marry") == "marryrequest")

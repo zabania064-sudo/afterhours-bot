@@ -115,15 +115,19 @@ phases are live; a phase's commands don't exist in the server until it's approve
   registry — it aggregates the shop catalog, the seven ring tiers, the
   fishing catches and the mining ores from `config.json` into one
   normalized list (id, name, category, buy/sell price, source), so no
-  surface keeps its own copy of an item. **/catalogue** (prefix
-  `ahc catalogue [category|search]`) browses it in a paged embed with
-  category and search filters; every entry shows its item id in
-  backticks for copying, its price or sell value, and how it's obtained
-  ("Not sold — catch with /fish" for loot). /buy's choices read
-  "Name (id)" and both /buy and `ahc buy` resolve ids through the
-  registry, so buying by the exact catalogue id works, and a non-sold
-  id refuses with how the item is actually obtained. The registry is
-  the foundation the planned RPG will read — a new item kind lands in
+  surface keeps its own copy of an item. Every entry also carries a
+  **catalogue number** — its position in the listing (Shop, Rings,
+  Fishing, Mining; config order inside each), stable across restarts.
+  **/catalogue** (prefix `ahc catalogue [category|search]`) browses it
+  in a paged embed with category and search filters; every entry shows
+  its #number and its item id in backticks for copying, its price or
+  sell value, and how it's obtained ("Not sold — catch with /fish" for
+  loot). /buy's autocomplete reads "Name (#n)", and both /buy and
+  `ahc buy` resolve a #number, an exact id, an exact name or a unique
+  partial name through the registry — an ambiguous partial lists the
+  matches with their numbers and charges nothing, and a non-sold item
+  refuses with how it is actually obtained. The registry is the
+  foundation the planned RPG will read — a new item kind lands in
   config + the registry and every surface sees it.
 
 ## Setup

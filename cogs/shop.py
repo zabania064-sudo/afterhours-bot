@@ -23,12 +23,14 @@ HEX_RE = re.compile(r"^#?[0-9a-fA-F]{6}$")
 HEX_FIND = re.compile(r"#?[0-9a-fA-F]{6}\b")
 
 
-def _item_choices():
-    # "Name (id)": the label teaches the catalogue id, the value IS the
-    # id, so picking a choice and typing the id from /catalogue land in
-    # exactly the same place.
-    return [app_commands.Choice(name=f"{i['name']} ({i['id']})", value=i["id"])
-            for i in CONFIG["shop"]["items"]]
+def _item_suggestions(current: str):
+    # "Name (#n)": the label teaches the catalogue number, the value IS
+    # the id, so picking a suggestion and typing a name, an id or a
+    # #number from /catalogue all land in exactly the same place —
+    # purchase() resolves every form through the registry.
+    entries = registry.search(current) if current else registry.all_items()
+    return [app_commands.Choice(name=f"{e['name']} (#{e['number']})", value=e["id"])
+            for e in entries[:25]]
 
 
 class RequestsView(discord.ui.View):
@@ -289,17 +291,32 @@ class Shop(commands.Cog):
     async def purchase(self, guild: discord.Guild, member, item_id: str,
                        details: str | None) -> tuple[str, bool, discord.ui.View | None]:
         """The whole buy flow minus the sending, shared by /buy and the
-        prefix command. Returns (text, refused, claim_view): claim_view
-        is set only for the role-color self-claim step — the slash
-        wrapper shows it ephemerally with `text` as the prompt, and
-        nothing has been charged yet at that point."""
+        prefix command. `item_id` is the raw buy query — an id, a name,
+        or a catalogue number — resolved through the registry above.
+        Returns (text, refused, claim_view): claim_view is set only for
+        the role-color self-claim step — the slash wrapper shows it
+        ephemerally with `text` as the prompt, and nothing has been
+        charged yet at that point."""
         items = items_for(guild.id)
-        entry = registry.get(item_id)
-        if entry is not None and entry["buy_price"] is None:
+        # The query resolves through the item registry — a catalogue
+        # number ("#3" or "3"), an exact id, an exact name, or a unique
+        # partial name — so /buy, its autocomplete and ahc buy all land
+        # on the same item the catalogue shows.
+        entry, matches = registry.resolve(item_id)
+        if matches:
+            return registry.ambiguous_text(item_id, matches), True, None
+        if entry is None:
+            number = registry.catalogue_number(item_id)
+            if number is not None:
+                return (f"There's no item **#{number}** — the catalogue runs to "
+                        f"**#{len(registry.all_items())}**."), True, None
+            return "That item isn't in the shop anymore.", True, None
+        if entry["buy_price"] is None:
             # A real item the catalogue lists but the shop doesn't sell
             # (a fish, an ore): refuse with how it's actually obtained
             # instead of pretending it doesn't exist.
             return registry.buy_refusal(entry), True, None
+        item_id = entry["id"]
         if item_id not in items:
             return "That item isn't in the shop anymore.", True, None
         spec = items[item_id]
@@ -365,17 +382,22 @@ class Shop(commands.Cog):
             return f"That purchase failed ({exc}) — you were refunded.", True, None
         return result, False, None
 
-    @app_commands.command(name="buy", description="Buy an item from the shop")
-    @app_commands.choices(item=_item_choices())
-    async def buy(self, interaction: discord.Interaction, item: app_commands.Choice[str],
+    @app_commands.command(name="buy", description="Buy an item from the shop — by name, id or catalogue #number")
+    @app_commands.describe(item="The item's name, its id, or its catalogue #number (see /catalogue)",
+                           details="What the item asks for, when it asks (a role name, a hex color, …)")
+    async def buy(self, interaction: discord.Interaction, item: str,
                   details: str | None = None):
-        text, refused, view = await self.purchase(interaction.guild, interaction.user, item.value, details)
+        text, refused, view = await self.purchase(interaction.guild, interaction.user, item, details)
         if view is not None:
             await interaction.response.send_message(
                 embed=ui.result(text, title="🎨 Claim your personal role"), view=view, ephemeral=True)
         else:
             await interaction.response.send_message(
                 embed=ui.result(text, refused, title="🛒 Purchase"), ephemeral=refused)
+
+    @buy.autocomplete("item")
+    async def buy_item_autocomplete(self, interaction: discord.Interaction, current: str):
+        return _item_suggestions(current)
 
     async def _apply_instant(self, guild: discord.Guild, member, spec: dict, details: str | None) -> str:
         kind = spec["kind"]

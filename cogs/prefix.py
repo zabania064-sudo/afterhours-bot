@@ -496,14 +496,26 @@ class Prefix(commands.Cog):
         if shop is None:
             return
         if not args:
-            return await self._error(message, "Buy what? `ahc buy <item>` — see `ahc shop`.")
-        item_id = args[0].lower()
-        if items.get(item_id) is None:
-            # Resolution goes through the item registry (the same list
-            # /catalogue shows): a known id reaches purchase(), which
-            # buys it or refuses with how it's actually obtained.
-            return await self._error(message, f"No item called `{item_id}` — see `ahc shop`.")
-        details = " ".join(args[1:]) or None
+            return await self._error(message, "Buy what? `ahc buy <item>` — see `ahc catalogue`.")
+        # Resolution goes through the item registry (the same list
+        # /catalogue shows): the item may be a catalogue number, an id
+        # or a name — names take several words, so the LONGEST leading
+        # run of words that resolves to one item is the item, and the
+        # rest of the line is its details.
+        entry, details, matches = None, None, []
+        for k in range(len(args), 0, -1):
+            found, found_matches = items.resolve(" ".join(args[:k]))
+            if found is not None:
+                entry, details = found, (" ".join(args[k:]) or None)
+                break
+            if k == len(args):
+                matches = found_matches
+        if entry is None:
+            if matches:
+                return await self._error(message, items.ambiguous_text(" ".join(args), matches))
+            return await self._error(message, f"No item matches `{' '.join(args)}` — "
+                                              f"browse `ahc catalogue` for names, ids and #numbers.")
+        item_id = entry["id"]
         text, refused, view = await shop.purchase(message.guild, message.author, item_id, details)
         if view is not None:
             # The role self-claim picker is an ephemeral select menu —
