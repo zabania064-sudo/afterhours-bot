@@ -19,7 +19,7 @@ PHASE_COGS = {
     # dispatch it checks each target cog is loaded, so its gambling and
     # gathering commands stay silent until phases 3 / 4 are enabled.
     1: ["cogs.economy", "cogs.levels", "cogs.admin", "cogs.prefix"],
-    2: ["cogs.profile", "cogs.shop"],
+    2: ["cogs.profile", "cogs.shop", "cogs.catalogue"],
     3: ["cogs.gambling", "cogs.leaderboard", "cogs.achievements", "cogs.missions", "cogs.help", "cogs.revive", "cogs.minigames"],
     4: ["cogs.fishing", "cogs.mining", "cogs.inventory", "cogs.trading"],
     5: ["cogs.marriage", "cogs.interact"],
