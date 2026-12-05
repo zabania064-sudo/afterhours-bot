@@ -58,7 +58,7 @@ class Fishing(commands.Cog):
     @app_commands.command(name="fish", description="Cast a line and catch something sellable")
     async def fish(self, interaction: discord.Interaction):
         text, cooling = self.do_fish(interaction.guild_id, interaction.user.id)
-        await interaction.response.send_message(embed=ui.result(text, cooling), ephemeral=cooling)
+        await interaction.response.send_message(embed=ui.result(text, cooling, title="🎣 Fishing"), ephemeral=cooling)
 
 
 async def setup(bot: commands.Bot):

@@ -13,12 +13,13 @@ from core.progress import bump_missions, check_achievements, mission_suffix, unl
 from core.settings import cfg_for
 
 CFG = CONFIG
-EMOJI = CFG["currency_emoji"]
 CODE = CFG["currency_code"]
 
 
 def fmt(amount: int) -> str:
-    return f"{EMOJI} **{amount:,}** {CODE}"
+    """Money formatting lives in core.ui (grouped number + AHC suffix,
+    no glyph bullet) — this stays as the economy cog's local name."""
+    return ui.money(amount)
 
 
 class Economy(commands.Cog):
@@ -125,6 +126,19 @@ class Economy(commands.Cog):
         db.add_wallet(guild_id, target.id, amount)
         return f"You sent {fmt(amount)} to {target.mention}.", False
 
+    def payment_embed(self, giver, target, amount: int) -> discord.Embed:
+        """The /pay confirmation box, shared by the slash command and
+        the prefix command. Callers send the target's mention as the
+        message content alongside it — the ping lives outside the
+        embed, the details inside."""
+        embed = ui.embed(title="💸 Payment sent", color=ui.SUCCESS)
+        ui.stats(embed, [
+            ("Amount", ui.money(amount)),
+            ("From", giver.mention),
+            ("To", target.mention),
+        ])
+        return embed
+
     @app_commands.command(name="balance", description="Check your wallet and bank balance")
     async def balance(self, interaction: discord.Interaction, member: discord.Member | None = None):
         member = member or interaction.user
@@ -133,32 +147,37 @@ class Economy(commands.Cog):
     @app_commands.command(name="daily", description="Claim your daily reward (streaks earn bonuses)")
     async def daily(self, interaction: discord.Interaction):
         text, already = self.claim_daily(interaction.guild_id, interaction.user.id)
-        await interaction.response.send_message(embed=ui.result(text, already), ephemeral=already)
+        await interaction.response.send_message(embed=ui.result(text, already, title="📅 Daily reward"), ephemeral=already)
 
     @app_commands.command(name="weekly", description="Claim your weekly reward")
     async def weekly(self, interaction: discord.Interaction):
         text, already = self.claim_weekly(interaction.guild_id, interaction.user.id)
-        await interaction.response.send_message(embed=ui.result(text, already), ephemeral=already)
+        await interaction.response.send_message(embed=ui.result(text, already, title="📅 Weekly reward"), ephemeral=already)
 
     @app_commands.command(name="work", description="Work a random night job for AHC")
     async def work(self, interaction: discord.Interaction):
         text, tired = self.do_work(interaction.guild_id, interaction.user.id)
-        await interaction.response.send_message(embed=ui.result(text, tired), ephemeral=tired)
+        await interaction.response.send_message(embed=ui.result(text, tired, title="💼 Work"), ephemeral=tired)
 
     @app_commands.command(name="deposit", description="Move AHC from your wallet to your bank")
     async def deposit(self, interaction: discord.Interaction, amount: int):
         text, refused = self.do_deposit(interaction.guild_id, interaction.user.id, amount)
-        await interaction.response.send_message(embed=ui.result(text, refused), ephemeral=refused)
+        await interaction.response.send_message(embed=ui.result(text, refused, title="🏦 Deposit"), ephemeral=refused)
 
     @app_commands.command(name="withdraw", description="Move AHC from your bank to your wallet")
     async def withdraw(self, interaction: discord.Interaction, amount: int):
         text, refused = self.do_withdraw(interaction.guild_id, interaction.user.id, amount)
-        await interaction.response.send_message(embed=ui.result(text, refused), ephemeral=refused)
+        await interaction.response.send_message(embed=ui.result(text, refused, title="🏦 Withdraw"), ephemeral=refused)
 
     @app_commands.command(name="pay", description="Send AHC from your wallet to another member")
     async def pay(self, interaction: discord.Interaction, member: discord.Member, amount: int):
         text, refused = self.do_pay(interaction.guild_id, interaction.user, member, amount)
-        await interaction.response.send_message(text, ephemeral=refused)
+        if refused:
+            await interaction.response.send_message(
+                embed=ui.result(text, refused=True, title="💸 Payment"), ephemeral=True)
+            return
+        await interaction.response.send_message(
+            content=member.mention, embed=self.payment_embed(interaction.user, member, amount))
 
 
 async def setup(bot: commands.Bot):

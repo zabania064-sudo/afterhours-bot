@@ -11,7 +11,7 @@ from discord.ext import commands
 from core import cards, db, http, ui
 from core.config import CONFIG
 from core.prefix import is_command
-from core.progress import bump_missions, check_achievements, mission_suffix, unlock_suffix
+from core.progress import bump_missions, check_achievements
 from core.settings import cfg_for
 
 CFG = CONFIG
@@ -100,9 +100,9 @@ class Levels(commands.Cog):
         if "last_chat" in fields or leveled_up:
             done = bump_missions(guild_id, user_id, "chat") if "last_chat" in fields else []
             newly = check_achievements(guild_id, user_id)
-            text = (mission_suffix(done) + unlock_suffix(newly)).strip()
-            if text:
-                await message.channel.send(f"{message.author.mention}\n{text}")
+            rewards = ui.rewards_embed(newly, done)
+            if rewards is not None:
+                await message.channel.send(content=message.author.mention, embed=rewards)
 
         if leveled_up:
             await self._handle_level_up(message, old_level, fields["level"])
@@ -125,10 +125,13 @@ class Levels(commands.Cog):
                 except discord.Forbidden:
                     note = ""
         bonus = new_level * cfg_for(message.guild.id)["level_up_bonus_per_level"]
-        await message.channel.send(
-            f"🌙 {member.mention} reached **Level {new_level}**! "
-            f"Level-up bonus: **{bonus:,}** {CFG['currency_code']}.{note}"
-        )
+        embed = ui.embed(title="⬆️ Level up!", color=ui.SUCCESS,
+                         description=f"**{member.display_name}** reached **Level {new_level}**!")
+        pairs = [("Level-up bonus", ui.money(bonus))]
+        if note:
+            pairs.append(("New rank", f"**{rank}**"))
+        ui.stats(embed, pairs)
+        await message.channel.send(content=member.mention, embed=embed)
 
     def rank_data(self, guild_id: int, member) -> dict:
         """Everything the drawn rank card shows, as a plain dict."""

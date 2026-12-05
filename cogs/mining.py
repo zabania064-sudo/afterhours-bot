@@ -58,7 +58,7 @@ class Mining(commands.Cog):
     @app_commands.command(name="mining", description="Work the night mine for ores you can sell")
     async def mining(self, interaction: discord.Interaction):
         text, cooling = self.do_mining(interaction.guild_id, interaction.user.id)
-        await interaction.response.send_message(embed=ui.result(text, cooling), ephemeral=cooling)
+        await interaction.response.send_message(embed=ui.result(text, cooling, title="⛏️ Mining"), ephemeral=cooling)
 
 
 async def setup(bot: commands.Bot):

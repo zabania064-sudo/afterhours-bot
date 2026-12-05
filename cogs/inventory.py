@@ -22,11 +22,6 @@ def _item_choices():
             for item_id, e in CATALOG.items()]
 
 
-def _line(entry: dict, qty: int) -> str:
-    return (f"{entry['emoji']} **{entry['name']}** ×{qty} — "
-            f"{entry['sell_price'] * qty:,} {CODE} ({entry['sell_price']:,} each)")
-
-
 class Inventory(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -39,14 +34,16 @@ class Inventory(commands.Cog):
         if not rows:
             embed.description = "The pack is empty. /fish or /mining to fill it."
         else:
-            lines, total = [], 0
+            total = 0
             for row in rows:
                 entry = CATALOG.get(row["item_id"])
                 if entry is None:
                     continue
-                lines.append(_line(entry, row["qty"]))
                 total += entry["sell_price"] * row["qty"]
-            embed.description = "\n".join(lines)
+                embed.add_field(
+                    name=f"{entry['emoji']} {entry['name']} ×{row['qty']}",
+                    value=f"**{entry['sell_price'] * row['qty']:,}** {CODE} ({entry['sell_price']:,} each)",
+                    inline=True)
             embed.set_footer(text=f"Sell value: {total:,} {CODE} • Shop collectibles live on /profile")
         return embed
 
@@ -93,12 +90,12 @@ class Inventory(commands.Cog):
     @app_commands.choices(item=_item_choices())
     async def sell(self, interaction: discord.Interaction, item: app_commands.Choice[str], quantity: int = 1):
         text, refused = self.sell_item(interaction.guild_id, interaction.user.id, item.value, quantity)
-        await interaction.response.send_message(embed=ui.result(text, refused), ephemeral=refused)
+        await interaction.response.send_message(embed=ui.result(text, refused, title="💰 Sold"), ephemeral=refused)
 
     @app_commands.command(name="sellall", description="Sell everything in your inventory at once")
     async def sellall(self, interaction: discord.Interaction):
         text, refused = self.sell_everything(interaction.guild_id, interaction.user.id)
-        await interaction.response.send_message(embed=ui.result(text, refused), ephemeral=refused)
+        await interaction.response.send_message(embed=ui.result(text, refused, title="💰 Sold everything"), ephemeral=refused)
 
 
 async def setup(bot: commands.Bot):

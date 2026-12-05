@@ -86,7 +86,7 @@ class Profile(commands.Cog):
         embed = ui.embed(title=f"🌙 {member.display_name}")
         embed.add_field(name="Daily streak", value=f"{user['daily_streak']} day(s)", inline=True)
         embed.add_field(name="Messages", value=f"{user['msg_count']:,}", inline=True)
-        embed.add_field(name="Lifetime earned", value=f"{user['total_earned']:,} {CODE}", inline=True)
+        embed.add_field(name="Lifetime earned", value=ui.money(user["total_earned"]), inline=True)
         role_id = db.get_personal_role(guild.id, member.id)
         role = guild.get_role(role_id) if role_id else None
         embed.add_field(name="Personal role", value=role.name if role else "—", inline=True)
@@ -129,7 +129,7 @@ class Profile(commands.Cog):
     @app_commands.command(name="rep", description="Give a reputation point to a member (once per day)")
     async def rep(self, interaction: discord.Interaction, member: discord.Member):
         text, refused = self.give_rep(interaction.guild_id, interaction.user, member)
-        await interaction.response.send_message(embed=ui.result(text, refused), ephemeral=refused)
+        await interaction.response.send_message(embed=ui.result(text, refused, title="⭐ Reputation"), ephemeral=refused)
 
 
 async def setup(bot: commands.Bot):
