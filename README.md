@@ -37,6 +37,26 @@ phases are live; a phase's commands don't exist in the server until it's approve
   prices), /sell and /sellall convert them to AHC, and /trade swaps items
   and AHC between members — the other side accepts or declines, and the
   swap itself is one atomic database transaction *(built)*
+- **Phase 5 — marriage, family & interact (BUILT 2026-12-05):** the
+  marriage system (a customer's spec): /marryrequest files a request —
+  with the requirements printed on it — to the staff board; a mod runs
+  the ceremony with /marryusers (both partners press their own "I do",
+  the /setweddingrole spectator role is pinged to watch, big public
+  announcement). Trying to marry while already married is cheating:
+  blocked, fined (wallet first, then bank), and restricted from games.
+  /mergebank joins a couple's banks (deposits, withdrawals, /balance
+  and family checks all read the joint bank; a divorce splits it evenly,
+  odd remainder to the wife). /havechild (married couples) and /adopt
+  run on consent only — private in-server pings with ephemeral
+  Agree/Decline, never DMs. /divorcerequest + staff-mediated
+  /divorceusers settle the penalty (paid by the requester) and the
+  children. /familytree draws the family as a PNG (avatars, pink wife
+  cards, blue husband cards). Every number is owner-editable in
+  /settings. Plus **28 interact commands** (/kiss, /hug, /slap, /dance…)
+  with random anime GIFs (nekos.best; waifu.pics for bonk/bully) and
+  per-pair counters — and the **UI overhaul**: one house style
+  (`core/ui.py`, moonlight-violet accent, 🌙 footer, boxed results)
+  across every cog.
 - **Prefix commands** *(built, alongside slash)*: typing `ahc <command>` in
   chat runs the same code as the slash version. Every member-facing
   command has a prefix form:
@@ -54,18 +74,18 @@ phases are live; a phase's commands don't exist in the server until it's approve
     `ahc lb [richest|level|earned|active|won|rep]`, `ahc missions`,
     `ahc ach`, `ahc colors`, `ahc help`, `ahc shop [category]`,
     `ahc buy <item> [details…]` (e.g. `ahc buy role_color #DCB45F`)
+  - Marriage & interact: `ahc marryrequest @partner`, `ahc mergebank`,
+    `ahc havechild @member`, `ahc adopt @member`, `ahc divorcerequest`,
+    `ahc familytree [@user]`, and every interact action
+    (`ahc kiss @user`, `ahc dance`, …)
   Unknown commands get no reply, and prefix messages earn no chat XP.
   Staff-only commands stay slash-only. One difference: a first-time
   role-color buy needs the private role-picker menu, so `ahc buy
   role_color` points those buyers at `/buy` for that one step (nothing
   is charged). The layer lives in `cogs/prefix.py` + `core/prefix.py`
   and only answers for phases that are switched on.
-- **Parked ideas** *(not scheduled, not built)*: marriage & family tree
-  (Mudae-style — marry, family-tree view) — parked 2026-12-03 on Grimm's word
-- **Final pass — output UI polish** *(after all phases)*: one consistent
-  visual language across every command output — embed colors per category,
-  uniform currency/number formatting, footers, tidy error messages — so the
-  whole bot reads as one designed product, not four phases bolted together
+- **Parked ideas** *(not scheduled, not built)*: — (marriage & family
+  tree moved up into Phase 5; the output UI polish shipped with it)
 
 ## Setup
 
