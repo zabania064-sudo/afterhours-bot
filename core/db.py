@@ -247,6 +247,23 @@ def _connect() -> sqlite3.Connection:
         frcols = {r["name"] for r in _conn.execute("PRAGMA table_info(family_requests)").fetchall()}
         if "ring_id" not in frcols:
             _conn.execute("ALTER TABLE family_requests ADD COLUMN ring_id INTEGER")
+        # Pickaxes: one row per member per tier — qty counts every
+        # pickaxe of that tier they hold (the one in hand included) and
+        # active_uses is the in-hand one's remaining durability. A stack
+        # model, not user_items: pickaxes are consumables with quantity,
+        # so they need their own table like rings did.
+        _conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pickaxes (
+                guild_id    INTEGER NOT NULL,
+                user_id     INTEGER NOT NULL,
+                tier_id     TEXT    NOT NULL,
+                qty         INTEGER NOT NULL DEFAULT 0,
+                active_uses INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (guild_id, user_id, tier_id)
+            )
+            """
+        )
         _conn.execute(
             """
             CREATE TABLE IF NOT EXISTS interact_counts (
@@ -1107,6 +1124,86 @@ def settle_ring(ring_id: int) -> None:
     with _lock:
         conn.execute("UPDATE rings SET prev_source_id = NULL WHERE id = ?", (ring_id,))
         conn.commit()
+
+
+# ---------- pickaxes (per-tier stacks with an active one's durability) ----------
+
+def get_pickaxes(guild_id: int, user_id: int) -> list[sqlite3.Row]:
+    """Every pickaxe stack the member holds, emptiest tiers included
+    only while qty > 0 (rows are deleted when a stack runs out)."""
+    conn = _connect()
+    with _lock:
+        return conn.execute(
+            "SELECT * FROM pickaxes WHERE guild_id = ? AND user_id = ? AND qty > 0",
+            (guild_id, user_id),
+        ).fetchall()
+
+
+def add_pickaxe(guild_id: int, user_id: int, tier_id: str, durability: int) -> sqlite3.Row:
+    """Add one pickaxe of a tier to the member's stack. A fresh stack
+    starts with the new pickaxe in hand at full durability; adding to
+    an existing stack leaves the in-hand one's remaining uses alone
+    (the new one is a spare). Returns the post-state row."""
+    conn = _connect()
+    with _lock:
+        row = conn.execute(
+            "SELECT * FROM pickaxes WHERE guild_id = ? AND user_id = ? AND tier_id = ?",
+            (guild_id, user_id, tier_id),
+        ).fetchone()
+        if row is None:
+            conn.execute(
+                "INSERT INTO pickaxes (guild_id, user_id, tier_id, qty, active_uses) "
+                "VALUES (?, ?, ?, 1, ?)",
+                (guild_id, user_id, tier_id, durability),
+            )
+        else:
+            conn.execute(
+                "UPDATE pickaxes SET qty = qty + 1 WHERE guild_id = ? AND user_id = ? AND tier_id = ?",
+                (guild_id, user_id, tier_id),
+            )
+        conn.commit()
+        return conn.execute(
+            "SELECT * FROM pickaxes WHERE guild_id = ? AND user_id = ? AND tier_id = ?",
+            (guild_id, user_id, tier_id),
+        ).fetchone()
+
+
+def consume_pickaxe(guild_id: int, user_id: int, tier_id: str, durability: int) -> dict:
+    """Spend one swing on the in-hand pickaxe of a tier. Returns the
+    post-state: {"broke": whether that swing broke it, "qty": stack
+    size left, "active_uses": the in-hand pickaxe's remaining uses —
+    a fresh one from the same stack is taken up at full durability
+    when the old one breaks and spares remain}."""
+    conn = _connect()
+    with _lock:
+        row = conn.execute(
+            "SELECT * FROM pickaxes WHERE guild_id = ? AND user_id = ? AND tier_id = ?",
+            (guild_id, user_id, tier_id),
+        ).fetchone()
+        if row is None or row["qty"] <= 0:
+            return {"broke": False, "qty": 0, "active_uses": 0}
+        uses = row["active_uses"] - 1
+        if uses > 0:
+            conn.execute(
+                "UPDATE pickaxes SET active_uses = ? WHERE guild_id = ? AND user_id = ? AND tier_id = ?",
+                (uses, guild_id, user_id, tier_id),
+            )
+            conn.commit()
+            return {"broke": False, "qty": row["qty"], "active_uses": uses}
+        qty = row["qty"] - 1
+        if qty > 0:
+            conn.execute(
+                "UPDATE pickaxes SET qty = ?, active_uses = ? "
+                "WHERE guild_id = ? AND user_id = ? AND tier_id = ?",
+                (qty, durability, guild_id, user_id, tier_id),
+            )
+        else:
+            conn.execute(
+                "DELETE FROM pickaxes WHERE guild_id = ? AND user_id = ? AND tier_id = ?",
+                (guild_id, user_id, tier_id),
+            )
+        conn.commit()
+        return {"broke": True, "qty": qty, "active_uses": durability if qty > 0 else 0}
 
 
 def bump_interact(guild_id: int, actor_id: int, target_id: int, action: str) -> int:

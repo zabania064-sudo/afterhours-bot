@@ -147,6 +147,62 @@
       "min": 10,
       "max": 20
     },
+    "pickaxes": [
+      {
+        "id": "pickaxe_wooden",
+        "name": "Wooden Pickaxe",
+        "tier": 1,
+        "cooldown_seconds": 270,
+        "xp_mult": 1.15,
+        "luck": 1.1,
+        "durability": 25
+      },
+      {
+        "id": "pickaxe_stone",
+        "name": "Stone Pickaxe",
+        "tier": 2,
+        "cooldown_seconds": 240,
+        "xp_mult": 1.3,
+        "luck": 1.25,
+        "durability": 50
+      },
+      {
+        "id": "pickaxe_iron",
+        "name": "Iron Pickaxe",
+        "tier": 3,
+        "cooldown_seconds": 210,
+        "xp_mult": 1.5,
+        "luck": 1.45,
+        "durability": 100
+      },
+      {
+        "id": "pickaxe_golden",
+        "name": "Golden Pickaxe",
+        "tier": 4,
+        "cooldown_seconds": 180,
+        "xp_mult": 1.75,
+        "luck": 1.7,
+        "durability": 200
+      },
+      {
+        "id": "pickaxe_diamond",
+        "name": "Diamond Pickaxe",
+        "tier": 5,
+        "cooldown_seconds": 150,
+        "xp_mult": 2.0,
+        "luck": 2.0,
+        "durability": 400
+      },
+      {
+        "id": "pickaxe_obsidian",
+        "name": "Obsidian Pickaxe",
+        "tier": 6,
+        "cooldown_seconds": 120,
+        "xp_mult": 2.5,
+        "luck": 2.5,
+        "durability": 800
+      }
+    ],
     "ores": [
       {
         "id": "stone",
@@ -456,6 +512,54 @@
         "price": 10000000,
         "kind": "wedding_ring",
         "description": "A diamond crowned in black obsidian — the rarest ring in the shop, and everyone will know it. Any ring works for a proposal: /marryrequest sends it to your partner, labeled with your name on their profile. If the wedding doesn't happen, it comes back to you."
+      },
+      {
+        "id": "pickaxe_wooden",
+        "name": "Wooden Pickaxe",
+        "category": "Tools",
+        "price": 500,
+        "kind": "pickaxe",
+        "description": "The starter pick: rope-bound haft, honest edge. Lasts 25 swings. Faster cooldown, a little more XP and a touch more luck than bare hands, and your best pickaxe swings on its own."
+      },
+      {
+        "id": "pickaxe_stone",
+        "name": "Stone Pickaxe",
+        "category": "Tools",
+        "price": 2500,
+        "kind": "pickaxe",
+        "description": "Chipped stone on a hardwood haft. Lasts 50 swings and out-digs the wooden pick on every stat: cooldown, XP and luck with rare ores."
+      },
+      {
+        "id": "pickaxe_iron",
+        "name": "Iron Pickaxe",
+        "category": "Tools",
+        "price": 12500,
+        "kind": "pickaxe",
+        "description": "Proper forged iron. Lasts 100 swings, with a faster cooldown, richer XP and better luck on the rare half of the ore table."
+      },
+      {
+        "id": "pickaxe_golden",
+        "name": "Golden Pickaxe",
+        "category": "Tools",
+        "price": 62500,
+        "kind": "pickaxe",
+        "description": "Soft metal, strange luck. Lasts 200 swings; gold has a habit of finding gold more often than it should."
+      },
+      {
+        "id": "pickaxe_diamond",
+        "name": "Diamond Pickaxe",
+        "category": "Tools",
+        "price": 250000,
+        "kind": "pickaxe",
+        "description": "A diamond edge that rings like a bell in the dark. Lasts 400 swings and pulls rare ores out of stubborn rock."
+      },
+      {
+        "id": "pickaxe_obsidian",
+        "name": "Obsidian Pickaxe",
+        "category": "Tools",
+        "price": 1000000,
+        "kind": "pickaxe",
+        "description": "Volcanic glass, black as the mine at midnight. Lasts 800 swings: the fastest cooldown, the richest XP and the best luck in the shop."
       }
     ]
   },

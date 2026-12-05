@@ -20,8 +20,12 @@ def catalog() -> dict[str, dict]:
     return items
 
 
-def roll(table: list[dict], rng=None) -> dict:
+def roll(table: list[dict], rng=None, weights: list[float] | None = None) -> dict:
     """Pick one entry from a config loot table by its weight.
-    Pass a random.Random for a seeded (testable) roll."""
+    Pass a random.Random for a seeded (testable) roll, and `weights`
+    to override the table's own weights (mining's pickaxe luck passes
+    its scaled weights here)."""
     rng = rng or random
-    return rng.choices(table, weights=[entry["weight"] for entry in table], k=1)[0]
+    if weights is None:
+        weights = [entry["weight"] for entry in table]
+    return rng.choices(table, weights=weights, k=1)[0]
