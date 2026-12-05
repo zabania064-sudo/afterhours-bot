@@ -12,16 +12,25 @@ else — the customer's reference chart.
 Labels are computed at build time, relative to the member the tree was
 built for (the focal): "Self", "Husband"/"Wife", "Father"/"Mother",
 "Son"/"Daughter", "Sibling", … — one per card, drawn under the name.
-The root node also carries "row_labels" for its row siblings.
+The root node also carries "row_units" when the focal has recorded
+siblings but no recorded parents: the siblings' own nodes, drawn on
+the focal's row.
 
 Sibling placement follows real genealogy drawing: when the focal has
 recorded parents, recorded siblings hang in the parents' children row
-exactly like birth siblings. With no recorded parents, the focal and
-their siblings share the top row under one horizontal sibling bar —
-but only while nobody in the group has a spouse: once any of them is
-married, a spouse in that top row breaks the sibling row, so the
-siblings drop a generation and hang under the focal's union like
-children instead (Grimm's ruling, 2026-12-05).
+exactly like birth siblings. With no recorded parents, a sibling is
+NEVER drawn in the focal couple's children row (Grimm's correction,
+2026-12-05, from a live render where the sibling hung under the
+couple like their child): siblings share the focal's own generation,
+parked beside the focal on the side away from the focal's spouse,
+joined to the focal by a sibling bar above the cards — ticks land on
+the focal's card and each sibling's own card, never on a spouse.
+A sibling with a spouse or children of their own renders as their
+own unit on that row, their children below their own union.
+
+Every couple's cards are joined by a union line at mid-card height;
+the children's drop starts at that line's midpoint and reaches only
+actual children.
 
 Layout is a simple recursive tidy-tree: partner cards sit side by side,
 children blocks hang below, parents centered over their children.
@@ -162,7 +171,7 @@ def relation_label(guild_id: int, focal_id: int, uid: int,
 
 
 def _assign_labels(guild_id: int, root: dict, focal_id: int) -> None:
-    """Stamp a label onto every node (and the row siblings) of a
+    """Stamp a label onto every node (and every row unit) of a
     built tree, relative to the focal member."""
     facts = _relation_facts(guild_id, focal_id)
 
@@ -178,10 +187,8 @@ def _assign_labels(guild_id: int, root: dict, focal_id: int) -> None:
             walk(child)
 
     walk(root)
-    root["row_labels"] = {
-        uid: _label_for(guild_id, focal_id, facts, uid, None)
-        for uid in root.get("row_siblings") or []
-    }
+    for unit in root.get("row_units") or []:
+        walk(unit)
 
 
 def build_tree(guild_id: int, root_id: int) -> dict:
@@ -191,11 +198,10 @@ def build_tree(guild_id: int, root_id: int) -> dict:
     Recorded siblings of the member who aren't already in the tree
     join the drawing the way a real family tree puts them: as extra
     children of the parents' union when the parents are recorded
-    (built exactly like birth siblings); as children of the member's
-    own union when anyone in the parentless sibling group has a
-    spouse (a married top row can't carry a sibling bar); otherwise
-    as "row_siblings" sharing the member's own row under a sibling
-    bar."""
+    (built exactly like birth siblings); otherwise as "row_units" —
+    their own nodes sharing the member's row at the member's
+    generation, on the side away from the member's spouse, under a
+    sibling bar. A sibling is never a child of the member's union."""
     seen: set = set()
     parents = db.get_parents(guild_id, root_id)
     if parents is not None:
@@ -215,36 +221,29 @@ def build_tree(guild_id: int, root_id: int) -> dict:
         if other not in inside and other not in extra:
             extra.append(other)
     root["focus"] = root_id
+    root["row_units"] = []
+    root["row_sibling_ids"] = []
+    # Siblings park on the side away from the focal's spouse: the
+    # focal holds the "a" (left) slot of their own union when they
+    # are the husband, so their siblings go left; a focal in the "b"
+    # slot, or with no spouse at all, parks them right.
+    root["row_side"] = ("left" if root["b"] is not None and root["a"] == root_id
+                        else "right")
     if parents is not None:
         for uid in extra:
             if uid in seen:
                 continue
             seen.add(uid)
             root["children"].append(_child_node(guild_id, uid, 1, seen))
-        root["row_siblings"] = []
-    elif extra and _group_has_spouse(guild_id, root_id, extra):
-        # A spouse anywhere in a parentless sibling group breaks the
-        # top row: the focal's union stays the root and the siblings
-        # drop a generation, hanging under it exactly like children —
-        # each as their own unit, spouse and children included.
+    else:
         for uid in extra:
             if uid in seen:
                 continue
             seen.add(uid)
-            root["children"].append(_child_node(guild_id, uid, 1, seen))
-        root["row_siblings"] = []
-    else:
-        root["row_siblings"] = extra
+            root["row_units"].append(_child_node(guild_id, uid, 0, seen))
+            root["row_sibling_ids"].append(uid)
     _assign_labels(guild_id, root, root_id)
     return root
-
-
-def _group_has_spouse(guild_id: int, focal_id: int, sibling_ids: list) -> bool:
-    """True when the focal or any of their recorded siblings has a
-    marriage — the trigger for dropping a parentless sibling group a
-    generation instead of drawing the sibling bar."""
-    return any(db.get_marriage(guild_id, uid) is not None
-               for uid in [focal_id, *sibling_ids])
 
 
 def persons(tree: dict) -> set:
@@ -261,7 +260,8 @@ def persons(tree: dict) -> set:
             walk(child)
 
     walk(tree)
-    out.update(tree.get("row_siblings") or [])
+    for unit in tree.get("row_units") or []:
+        walk(unit)
     return out
 
 
@@ -306,46 +306,62 @@ def layout(tree: dict) -> tuple[list, list, int, int]:
             placements.append((uid, cx, y, gen, node["roles"][uid],
                                (node.get("labels") or {}).get(uid, "")))
             centers.append(cx)
+        if len(centers) == 2:
+            # The union line: joins the two spouse cards at mid-card
+            # height. The parts inside the cards are drawn over by
+            # the cards themselves; the segment across the couple
+            # gap is the visible link. Without it a couple reads as
+            # two strangers, and the children's drop below looks
+            # like it comes from nowhere (Grimm's live report).
+            union_y = y + CARD_H / 2
+            connectors.append(((centers[0], union_y), (centers[1], union_y)))
         if node["children"]:
             couple_cx = sum(centers) / len(centers)
             bus_y = y + CARD_H + V_GAP / 2
-            connectors.append(((couple_cx, y + CARD_H), (couple_cx, bus_y)))
+            drop_top = y + CARD_H / 2 if len(centers) == 2 else y + CARD_H
+            connectors.append(((couple_cx, drop_top), (couple_cx, bus_y)))
             tops = [_top_center(child, placements) for child in node["children"]]
             connectors.append(((min(tops), bus_y), (max(tops), bus_y)))
             for tx in tops:
                 connectors.append(((tx, bus_y), (tx, y + CARD_H + V_GAP)))
         return width
 
-    width = place(tree, MARGIN, 0)
-    # Row siblings (only when the focal has no recorded parents): the
-    # focal and their siblings share the top row under one horizontal
-    # sibling bar, standard genealogy style. The placed tree shifts
-    # down by SIB_BAR_LIFT so the bar and its drop ticks get clear
-    # space above the cards instead of crossing them.
-    row = tree.get("row_siblings") or []
-    row_labels = tree.get("row_labels") or {}
-    focal = next((p for p in placements if p[0] == tree.get("focus")), None)
+    # Row units (only when the focal has no recorded parents): the
+    # focal's own unit and each sibling's unit share the top row at
+    # generation 0 — siblings on the side away from the focal's
+    # spouse, the closest sibling nearest the focal. One horizontal
+    # sibling bar rides above the row, standard genealogy style,
+    # with drop ticks onto the focal's card and each sibling's OWN
+    # card (never a spouse's). The placed row shifts down by
+    # SIB_BAR_LIFT so the bar and its ticks get clear space above
+    # the cards instead of crossing them.
+    units = tree.get("row_units") or []
     lift = 0
-    if row and focal is not None:
+    if not units:
+        width = place(tree, MARGIN, 0)
+    else:
+        if tree.get("row_side") == "left":
+            ordered = list(reversed(units)) + [tree]
+        else:
+            ordered = [tree] + list(units)
+        x = MARGIN
+        for unit in ordered:
+            w = place(unit, x, 0)
+            x += w + H_GAP
+        width = x - H_GAP - MARGIN
         lift = SIB_BAR_LIFT
         placements = [(uid, cx, ty + lift, g, r, lbl)
                       for uid, cx, ty, g, r, lbl in placements]
         connectors = [((x1, y1 + lift), (x2, y2 + lift))
                       for (x1, y1), (x2, y2) in connectors]
-        _, fx, fy, fgen, _, _ = next(
-            p for p in placements if p[0] == tree.get("focus"))
-        bar_y = fy - SIB_BAR_DROP
-        sx = MARGIN + width + H_GAP
-        centers = [fx]
-        for uid in row:
-            cx = sx + CARD_W / 2
-            placements.append((uid, cx, fy, fgen, "single", row_labels.get(uid, "")))
-            centers.append(cx)
-            sx += CARD_W + H_GAP
-        connectors.append(((min(centers), bar_y), (max(centers), bar_y)))
-        for cx in centers:
-            connectors.append(((cx, bar_y), (cx, fy)))
-        width = sx - H_GAP - MARGIN
+        by_id = {p[0]: p for p in placements}
+        focal_p = by_id[tree["focus"]]
+        anchors = [focal_p[1]] + [by_id[uid][1]
+                                   for uid in tree.get("row_sibling_ids") or []]
+        bar_y = focal_p[2] - SIB_BAR_DROP
+        connectors.append(((min(anchors), bar_y), (max(anchors), bar_y)))
+        for cx in anchors:
+            connectors.append(((cx, bar_y), (cx, focal_p[2])))
     deepest = max((p[3] for p in placements), default=0)
     height = MARGIN * 2 + lift + (deepest + 1) * CARD_H + deepest * V_GAP
     return placements, connectors, int(width + MARGIN * 2), int(height)
