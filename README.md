@@ -33,7 +33,11 @@ phases are live; a phase's commands don't exist in the server until it's approve
   **/colors — a preset color list (names + hex codes, tap-to-copy) so members
   can pick a personal-role color without hunting hex codes themselves**
   *(not yet)*
-- **Phase 4 — activities:** fishing, mining, inventory, trading *(not yet built)*
+- **Phase 4 — activities:** /fish and /mining on cooldowns feed a stackable
+  /inventory of catches and ores (config loot tables with rarities and sell
+  prices), /sell and /sellall convert them to AHC, and /trade swaps items
+  and AHC between members — the other side accepts or declines, and the
+  swap itself is one atomic database transaction *(built)*
 - **Parked ideas** *(not scheduled, not built)*: marriage & family tree
   (Mudae-style — marry, family-tree view) — parked 2026-12-03 on Grimm's word
 - **Final pass — output UI polish** *(after all phases)*: one consistent

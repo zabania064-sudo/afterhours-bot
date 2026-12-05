@@ -2,7 +2,8 @@
   "enabled_phases": [
     1,
     2,
-    3
+    3,
+    4
   ],
   "chat_reward": {
     "cooldown_seconds": 60,
