@@ -29,8 +29,8 @@ class Help(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @app_commands.command(name="help", description="Every After Hours command, grouped")
-    async def help(self, interaction: discord.Interaction):
+    def help_embed(self) -> discord.Embed:
+        """The full command index, shared by /help and the prefix command."""
         enabled = set(CONFIG["enabled_phases"])
         embed = discord.Embed(title="🌙 After Hours — commands", color=discord.Color.blurple(),
                               description="Earn AHC by chatting, working and playing. Spend them in /shop.")
@@ -41,20 +41,27 @@ class Help(commands.Cog):
         # only the groups whose phase is on, like the sections above.
         prefix_examples = []
         if 1 in enabled:
-            prefix_examples += ["ahc bal", "ahc daily", "ahc weekly", "ahc work"]
+            prefix_examples += ["ahc bal", "ahc daily", "ahc weekly", "ahc work", "ahc rank",
+                                "ahc pay @user 200", "ahc deposit 200", "ahc withdraw 200"]
+        if 2 in enabled:
+            prefix_examples += ["ahc shop", "ahc buy moon_charm", "ahc profile", "ahc rep @user"]
         if 3 in enabled:
-            prefix_examples += ["ahc cf 200 heads", "ahc bj 200", "ahc roulette 200 red"]
+            prefix_examples += ["ahc cf 200 heads", "ahc bj 200", "ahc roulette 200 red", "ahc slots 200",
+                                "ahc dice 200", "ahc hl 200 higher", "ahc mine 200",
+                                "ahc lb", "ahc missions", "ahc ach", "ahc colors", "ahc help",
+                                "ahc ttt @user", "ahc quiz", "ahc reaction", "ahc riddle"]
         if 4 in enabled:
-            prefix_examples += ["ahc fish", "ahc mining", "ahc inv"]
+            prefix_examples += ["ahc fish", "ahc mining", "ahc inv", "ahc sell moonfish 2", "ahc sellall",
+                                "ahc trade @user moonfish x2 for 500"]
         if prefix_examples:
             embed.add_field(name="⌨️ Prefix commands (no slash needed)",
                             value="Type them straight in chat: " + " · ".join(f"`{c}`" for c in prefix_examples),
                             inline=False)
         embed.set_footer(text="Staff commands only work for staff roles (or the Key Role, when one is set).")
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        return embed
 
-    @app_commands.command(name="colors", description="Preset role colors — tap a hex to copy it, then /buy role_color")
-    async def colors(self, interaction: discord.Interaction):
+    def colors_embed(self) -> discord.Embed:
+        """The preset color palette, shared by /colors and the prefix command."""
         embed = discord.Embed(title="🎨 Role color presets", color=discord.Color.teal(),
                               description="Tap a hex to copy it, then use it with **/buy role_color** "
                                             "(or two of them with **/buy gradient_color**).")
@@ -63,7 +70,15 @@ class Help(commands.Cog):
             chunk = presets[i:i + 8]
             embed.add_field(name="Presets" if i == 0 else "More presets",
                             value="\n".join(f"**{p['name']}** — `{p['hex']}`" for p in chunk), inline=True)
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        return embed
+
+    @app_commands.command(name="help", description="Every After Hours command, grouped")
+    async def help(self, interaction: discord.Interaction):
+        await interaction.response.send_message(embed=self.help_embed(), ephemeral=True)
+
+    @app_commands.command(name="colors", description="Preset role colors — tap a hex to copy it, then /buy role_color")
+    async def colors(self, interaction: discord.Interaction):
+        await interaction.response.send_message(embed=self.colors_embed(), ephemeral=True)
 
 
 async def setup(bot: commands.Bot):

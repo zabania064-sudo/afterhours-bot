@@ -14,13 +14,13 @@ class Achievements(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @app_commands.command(name="achievements", description="View your achievements and progress toward the rest")
-    async def achievements(self, interaction: discord.Interaction, member: discord.Member | None = None):
-        member = member or interaction.user
-        if member.id == interaction.user.id:
-            check_achievements(interaction.guild_id, member.id)  # viewing can unlock
-        user = db.get_user(interaction.guild_id, member.id)
-        unlocked = db.get_unlocked(interaction.guild_id, member.id)
+    def achievements_embed(self, guild_id: int, member, viewer_id: int) -> discord.Embed:
+        """The achievements board, shared by /achievements and the
+        prefix command. Viewing your own board can unlock new ones."""
+        if member.id == viewer_id:
+            check_achievements(guild_id, member.id)  # viewing can unlock
+        user = db.get_user(guild_id, member.id)
+        unlocked = db.get_unlocked(guild_id, member.id)
         embed = discord.Embed(
             title=f"🏆 {member.display_name}'s achievements — {len(unlocked)}/{len(CONFIG['achievements'])}",
             color=discord.Color.gold())
@@ -32,6 +32,12 @@ class Achievements(commands.Cog):
                 now = min(stat_value(user, ach["stat"]), ach["target"])
                 embed.add_field(name=f"{ach['icon']} {ach['name']}",
                                 value=f"{ach['description']} • {now:,}/{ach['target']:,}", inline=True)
+        return embed
+
+    @app_commands.command(name="achievements", description="View your achievements and progress toward the rest")
+    async def achievements(self, interaction: discord.Interaction, member: discord.Member | None = None):
+        member = member or interaction.user
+        embed = self.achievements_embed(interaction.guild_id, member, interaction.user.id)
         await interaction.response.send_message(embed=embed)
 
 

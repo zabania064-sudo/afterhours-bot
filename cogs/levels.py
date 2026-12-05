@@ -128,10 +128,9 @@ class Levels(commands.Cog):
             f"Level-up bonus: **{bonus:,}** {CFG['currency_code']}.{note}"
         )
 
-    @app_commands.command(name="rank", description="Check your level, XP progress and rank")
-    async def rank(self, interaction: discord.Interaction, member: discord.Member | None = None):
-        member = member or interaction.user
-        user = db.get_user(interaction.guild_id, member.id)
+    def rank_embed(self, guild_id: int, member) -> discord.Embed:
+        """The rank card, shared by /rank and the prefix command."""
+        user = db.get_user(guild_id, member.id)
         level, into, needed = level_progress(user["xp"])
         bar_filled = int(10 * into / needed) if needed else 10
         bar = "█" * bar_filled + "░" * (10 - bar_filled)
@@ -140,7 +139,12 @@ class Levels(commands.Cog):
         embed.add_field(name="Level", value=str(level), inline=True)
         embed.add_field(name="Rank", value=rank, inline=True)
         embed.add_field(name="XP", value=f"{into:,} / {needed:,}\n{bar}", inline=True)
-        await interaction.response.send_message(embed=embed)
+        return embed
+
+    @app_commands.command(name="rank", description="Check your level, XP progress and rank")
+    async def rank(self, interaction: discord.Interaction, member: discord.Member | None = None):
+        member = member or interaction.user
+        await interaction.response.send_message(embed=self.rank_embed(interaction.guild_id, member))
 
 
 async def setup(bot: commands.Bot):

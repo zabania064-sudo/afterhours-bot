@@ -21,10 +21,10 @@ class Missions(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @app_commands.command(name="missions", description="See today's three missions and your progress")
-    async def missions(self, interaction: discord.Interaction):
+    def missions_embed(self, guild_id: int, user_id: int) -> discord.Embed:
+        """Today's mission board, shared by /missions and the prefix command."""
         day = today()
-        rows = db.get_mission_rows(interaction.guild_id, interaction.user.id, day)
+        rows = db.get_mission_rows(guild_id, user_id, day)
         embed = discord.Embed(title=f"🗺️ Today's missions ({day})", color=discord.Color.blurple(),
                               description="Rewards land automatically the moment you finish one.")
         for mission in daily_missions(day):
@@ -34,7 +34,11 @@ class Missions(commands.Cog):
             state = "✅ Done" if done else f"{bar(progress, mission['target'])} {min(progress, mission['target'])}/{mission['target']}"
             embed.add_field(name=f"{mission['name']} — +{mission['reward']:,} {CODE}",
                             value=f"{mission['description']}\n{state}", inline=False)
-        await interaction.response.send_message(embed=embed)
+        return embed
+
+    @app_commands.command(name="missions", description="See today's three missions and your progress")
+    async def missions(self, interaction: discord.Interaction):
+        await interaction.response.send_message(embed=self.missions_embed(interaction.guild_id, interaction.user.id))
 
 
 async def setup(bot: commands.Bot):
