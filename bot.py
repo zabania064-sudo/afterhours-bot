@@ -8,6 +8,7 @@ import os
 import discord
 from discord.ext import commands
 
+from core import ui
 from core.config import CONFIG, TOKEN
 
 # Features unlock phase by phase (the owner's test plan). Only cogs whose
@@ -49,9 +50,9 @@ class AfterHoursBot(commands.Bot):
             text = "⚠️ That command hit an error — it's been logged. Try again in a moment."
         try:
             if interaction.response.is_done():
-                await interaction.followup.send(text, ephemeral=True)
+                await interaction.followup.send(embed=ui.result(text, refused=True), ephemeral=True)
             else:
-                await interaction.response.send_message(text, ephemeral=True)
+                await interaction.response.send_message(embed=ui.result(text, refused=True), ephemeral=True)
         except Exception:
             pass
 
