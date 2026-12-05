@@ -166,6 +166,33 @@ def check_adopt(guild_id: int, adopter_id: int) -> list[str]:
     return problems
 
 
+def check_sibling(guild_id: int, asker_id: int, target_id: int) -> str | None:
+    """Why these two can't become siblings, or None. The only price of
+    a sibling bond is the level gate — BOTH members at sibling_level —
+    and the pair must not already be directly related: spouses, a
+    parent/child pair, or already siblings."""
+    cfg = marriage_cfg(guild_id)
+    need = cfg["sibling_level"]
+    asker = db.get_user(guild_id, asker_id)
+    if asker["level"] < need:
+        return f"you're level **{asker['level']}** — sibling bonds need level **{need}** for both members"
+    target = db.get_user(guild_id, target_id)
+    if target["level"] < need:
+        return f"they're level **{target['level']}** — sibling bonds need level **{need}** for both members"
+    if db.get_sibling_link(guild_id, asker_id, target_id) is not None:
+        return "You're already siblings."
+    marriage = db.get_marriage(guild_id, asker_id)
+    if marriage is not None and spouse_of(marriage, asker_id) == target_id:
+        return "You're married to each other — spouses can't also be siblings."
+    parents = db.get_parents(guild_id, target_id)
+    if parents is not None and asker_id in (parents["parent_a"], parents["parent_b"]):
+        return "They're your child — a parent and child can't also be siblings."
+    parents = db.get_parents(guild_id, asker_id)
+    if parents is not None and target_id in (parents["parent_a"], parents["parent_b"]):
+        return "They're your parent — a parent and child can't also be siblings."
+    return None
+
+
 def check_child_candidate(guild_id: int, child_id: int, new_parent_ids) -> str | None:
     """Why this member can't become a child of these parents, or None.
     One recorded family per member keeps the tree a tree."""
@@ -197,6 +224,10 @@ def family_fields(guild_id: int, user_id: int) -> list[tuple[str, str]]:
         if parents["parent_b"] is not None:
             ps.append(f"<@{parents['parent_b']}>")
         fields.append(("Parents", " & ".join(ps)))
+    siblings = db.get_siblings(guild_id, user_id)
+    if siblings:
+        fields.append(("Siblings", ", ".join(
+            f"<@{db.sibling_other(r, user_id)}>" for r in siblings)))
     return fields
 
 
