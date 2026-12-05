@@ -26,7 +26,7 @@ from core.config import CONFIG  # noqa: E402
 from core.prefix import canonical, is_command  # noqa: E402
 from cogs.economy import Economy  # noqa: E402
 from cogs.gambling import Gambling  # noqa: E402
-from cogs.marriage import ConsentView, Marriage, _date  # noqa: E402
+from cogs.marriage import CeremonyView, ConsentView, Marriage, _date  # noqa: E402
 from cogs.minigames import Minigames  # noqa: E402
 
 G = 222
@@ -212,6 +212,8 @@ def main():
     print("== remarriage cooldown: entry points ==")
     cog = Marriage(None)
     fake_guild = SimpleNamespace(id=G)
+    db.add_ring(G, H3)    # proposals take a ring now — the gate precedes the cooldown
+    db.add_ring(G, 5091)
     text, refused = asyncio.run(cog.file_marry_request(
         fake_guild, member(H3, "ExHusband"), member(5090, "NewPartner")))
     check("marryrequest refuses the just-divorced filer",
@@ -322,6 +324,7 @@ def main():
     cog = Marriage(None)
     fake_guild = SimpleNamespace(id=G)
     H9, W9 = 7201, 7202
+    db.add_ring(G, H9)
     text, refused = asyncio.run(cog.file_marry_request(
         fake_guild, member(H9, "Filer"), member(W9, "Partner")))
     box = cog.marry_request_embed(G, member(H9, "Filer"), member(W9, "Partner"), text, refused)
@@ -347,6 +350,7 @@ def main():
           f"{box.color} {box.description}")
     H10, W10, X10 = 7211, 7212, 7213
     set_user(H10, wallet=60000)
+    db.add_ring(G, H10)  # ringed, so the filing reaches the cheating path
     db.create_marriage(G, H10, W10, time.time())
     text, refused = asyncio.run(cog.file_marry_request(
         fake_guild, member(H10, "Married"), member(X10, "Third")))
@@ -673,6 +677,161 @@ def main():
     check("family board caps at 25 rows and reports the overflow",
           len(lines3) == 27 and "+5 more pending" in board3.description,
           f"lines={len(lines3)}")
+
+    print("== wedding ring: catalog, purchase, the gate ==")
+    from core.settings import items_for
+    from cogs.profile import Profile
+    from cogs.shop import Shop
+    ring_spec = items_for(G).get("wedding_ring")
+    check("the ring is in the catalog as an instant item at the first-pass price",
+          ring_spec is not None and ring_spec["price"] == 2500
+          and ring_spec["kind"] == "wedding_ring" and ring_spec["name"] == "Wedding Ring",
+          str(ring_spec))
+    db.set_override(G, "price:wedding_ring", "3000")
+    check("the ring's price is staff-editable like every item's",
+          items_for(G)["wedding_ring"]["price"] == 3000)
+    db.clear_override(G, "price:wedding_ring")
+    check("the requirements carry the ring line, prose and list forms",
+          "Wedding Ring" in family.requirements_text(G)
+          and any("Wedding Ring" in line for line in family.requirements_lines(G)))
+    RB = 7501
+    set_user(RB, wallet=2600)
+    text, refused, view = asyncio.run(Shop(None).purchase(
+        fake_guild, member(RB, "RingBuyer"), "wedding_ring", None))
+    check("the ring purchase is instant — no staff, no picker",
+          not refused and view is None, text)
+    check("the purchase charges the config price", wallet(RB) == 100, f"wallet={wallet(RB)}")
+    check("the bought ring lands on the buyer, unlabeled",
+          family.ring_count(G, RB) == 1 and db.get_rings(G, RB)[0]["source_id"] is None)
+    set_user(RB, wallet=2500)
+    asyncio.run(Shop(None).purchase(fake_guild, member(RB, "RingBuyer"), "wedding_ring", None))
+    check("a member can hold several rings", family.ring_count(G, RB) == 2)
+    check("shop-bought rings group into one counted profile entry",
+          family.ring_labels(G, RB) == ["Wedding Ring ×2"], str(family.ring_labels(G, RB)))
+
+    print("== wedding ring: a ringless proposal is refused, never a penalty ==")
+    NP, NQ = 7511, 7512
+    text, refused = asyncio.run(cog.file_marry_request(
+        fake_guild, member(NP, "NoRing"), member(NQ, "Partner")))
+    check("proposing without a ring is refused, naming the shop fix",
+          refused and "Wedding Ring" in text and "/shop" in text, text)
+    check("a ringless refusal files nothing",
+          db.find_pending_family_request(G, "marriage", NP, NQ) is None)
+    CM, CS, CT = 7521, 7522, 7523
+    set_user(CM, wallet=60000, bank=0)
+    db.create_marriage(G, CM, CS, time.time())
+    text, refused = asyncio.run(cog.file_marry_request(
+        fake_guild, member(CM, "Married"), member(CT, "Third")))
+    check("a married proposer WITHOUT a ring gets the ring refusal, not the cheating path",
+          refused and "Wedding Ring" in text, text)
+    check("no fine was taken and no restriction was recorded",
+          wallet(CM) == 60000 and not family.is_restricted(G, CM),
+          f"wallet={wallet(CM)} restricted={family.is_restricted(G, CM)}")
+    check("the blocked proposal filed nothing",
+          db.find_pending_family_request(G, "marriage", CM, CT) is None)
+
+    print("== wedding ring: filing gifts it, labeled; a failed ceremony returns it ==")
+    PP, PQ = 7531, 7532
+    db.add_ring(G, PP)
+    text, refused = asyncio.run(cog.file_marry_request(
+        fake_guild, member(PP, "Proposer"), member(PQ, "Proposed")))
+    check("a ringed proposal files", not refused and "filed" in text, text)
+    check("the ring left the proposer at filing", family.ring_count(G, PP) == 0)
+    rings_q = db.get_rings(G, PQ)
+    check("the partner holds the ring, labeled with the proposer",
+          len(rings_q) == 1 and rings_q[0]["source_id"] == PP, str([dict(r) for r in rings_q]))
+    req = db.find_pending_family_request(G, "marriage", PP, PQ)
+    check("the request remembers which ring it moved",
+          req is not None and req["ring_id"] == rings_q[0]["id"])
+    box = cog.marry_request_embed(G, member(PP, "Proposer"), member(PQ, "Proposed"), text, refused)
+    req_fields = {f.name: f.value for f in box.fields}
+    check("the filed request's requirements include the ring line",
+          "Wedding Ring" in req_fields.get("Requirements", ""), str(req_fields))
+    check("the partner's ring labels read Wedding Ring - @proposer",
+          family.ring_labels(G, PQ) == [f"Wedding Ring - <@{PP}>"],
+          str(family.ring_labels(G, PQ)))
+    prof = Profile(None).profile_embed(fake_guild, member(PQ, "Proposed"))
+    prof_fields = {f.name: f.value for f in prof.fields}
+    check("the labeled ring shows in the profile collection",
+          f"Wedding Ring - <@{PP}>" in prof_fields.get("Collectibles", ""),
+          prof_fields.get("Collectibles", ""))
+    view = CeremonyView(cog, fake_guild, member(PP, "Proposer"), member(PQ, "Proposed"), timeout=300)
+    asyncio.run(view.on_timeout())
+    check("a timed-out ceremony returns the ring to the proposer",
+          family.ring_count(G, PP) == 1 and family.ring_count(G, PQ) == 0)
+    back = db.get_rings(G, PP)[0]
+    check("the returned ring is the same ring, unlabeled again (it was shop-bought)",
+          back["id"] == rings_q[0]["id"] and back["source_id"] is None)
+    cog._ceremony_ring(G, PP, PQ, completed=True)
+    check("a completed ceremony settles the ring with the recipient",
+          family.ring_count(G, PQ) == 1 and db.get_rings(G, PQ)[0]["source_id"] == PP
+          and db.get_rings(G, PQ)[0]["prev_source_id"] is None)
+    db.set_family_request_status(req["id"], "done")  # _complete's other half; queue stays clean
+
+    print("== wedding ring: the Decline button hands it back too ==")
+    DP, DQ = 7551, 7552
+    db.add_ring(G, DP)
+    text, refused = asyncio.run(cog.file_marry_request(
+        fake_guild, member(DP, "Proposer"), member(DQ, "Proposed")))
+    check("the second couple's proposal files", not refused, text)
+
+    class FakeResponse:
+        def __init__(self):
+            self.edits = []
+
+        async def edit_message(self, **kwargs):
+            self.edits.append(kwargs)
+
+        async def send_message(self, *args, **kwargs):
+            pass
+
+    async def drive_decline():
+        v = CeremonyView(cog, fake_guild, member(DP, "Proposer"), member(DQ, "Proposed"), timeout=300)
+        interaction = SimpleNamespace(user=member(DQ, "Proposed"), response=FakeResponse())
+        await v.decline.callback(interaction)
+        return v
+
+    asyncio.run(drive_decline())
+    check("a declined ceremony returns the ring to the proposer",
+          family.ring_count(G, DP) == 1 and family.ring_count(G, DQ) == 0)
+    req2 = db.find_pending_family_request(G, "marriage", DP, DQ)
+    db.set_family_request_status(req2["id"], "done")  # keep the queue clean
+
+    print("== wedding ring: provenance follows the current giver ==")
+    PR = 7544
+    text, refused = asyncio.run(cog.file_marry_request(
+        fake_guild, member(PQ, "Proposed"), member(PR, "Third")))
+    check("a gifted ring can be proposed with", not refused, text)
+    check("the new recipient's label names the new giver",
+          family.ring_labels(G, PR) == [f"Wedding Ring - <@{PQ}>"],
+          str(family.ring_labels(G, PR)))
+    cog._ceremony_ring(G, PQ, PR, completed=False)
+    restored = db.get_rings(G, PQ)
+    check("when that wedding falls through, the ring returns with its original label",
+          len(restored) == 1 and restored[0]["source_id"] == PP,
+          str([dict(r) for r in restored]))
+    req3 = db.find_pending_family_request(G, "marriage", PQ, PR)
+    db.set_family_request_status(req3["id"], "done")  # keep the queue clean
+
+    print("== wedding ring: divorce never moves it; remarrying takes a fresh one ==")
+    DH, DW = 7541, 7542
+    set_user(DH, level=10, bank=20000, wallet=0)
+    set_user(DW, level=10, bank=10000, wallet=0)
+    db.add_ring(G, DH)
+    text, refused = asyncio.run(cog.file_marry_request(
+        fake_guild, member(DH, "Groom"), member(DW, "Bride")))
+    reqd = db.find_pending_family_request(G, "marriage", DH, DW)
+    cog._ceremony_ring(G, DH, DW, completed=True)
+    db.set_family_request_status(reqd["id"], "done")
+    db.create_marriage(G, DH, DW, time.time() - 30 * 86400)
+    family.execute_divorce(G, db.get_marriage(G, DH), DH, "none")
+    check("the marriage is over", db.get_marriage(G, DH) is None)
+    check("divorce does not move the ring — it was a gift",
+          family.ring_count(G, DW) == 1 and db.get_rings(G, DW)[0]["source_id"] == DH)
+    text, refused = asyncio.run(cog.file_marry_request(
+        fake_guild, member(DH, "Groom"), member(7543, "NewFlame")))
+    check("a fresh proposal after divorce needs a fresh ring",
+          refused and "Wedding Ring" in text, text)
 
     print("== disown sibling: either side ends the bond, guards hold ==")
     check("disownsibling command is registered", Marriage.disownsibling.name == "disownsibling")
