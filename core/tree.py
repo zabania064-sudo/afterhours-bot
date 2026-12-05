@@ -12,7 +12,13 @@ else — the customer's reference chart.
 Labels are computed at build time, relative to the member the tree was
 built for (the focal): "Self", "Husband"/"Wife", "Father"/"Mother",
 "Son"/"Daughter", "Sibling", … — one per card, drawn under the name.
-The root node also carries "side_labels" for its parked siblings.
+The root node also carries "row_labels" for its row siblings.
+
+Sibling placement follows real genealogy drawing: when the focal has
+recorded parents, recorded siblings hang in the parents' children row
+exactly like birth siblings; when there are no recorded parents, the
+focal and their siblings share the top row under one horizontal
+sibling bar, and the focal's spouse/children hang from the focal.
 
 Layout is a simple recursive tidy-tree: partner cards sit side by side,
 children blocks hang below, parents centered over their children.
@@ -27,6 +33,8 @@ COUPLE_GAP = 28
 H_GAP = 40
 V_GAP = 110
 MARGIN = 30
+SIB_BAR_LIFT = 46   # extra headroom when a sibling bar rides above the top row
+SIB_BAR_DROP = 26   # bar sits this far above the sibling cards' tops
 MAX_GEN = 5          # top union is gen 0 → descendants reach gen 5
 MAX_PERSONS = 90     # hard stop so a huge family can't blow up the image
 
@@ -55,6 +63,19 @@ def _children_rows(guild_id: int, a: int, b: int | None) -> list:
     return [r for r in rows if r["parent_b"] is None and r["parent_a"] == a]
 
 
+def _child_node(guild_id: int, child_id: int, gen: int, seen: set) -> dict:
+    """One child of a union, built the way every child is built: a
+    union node when the child has a marriage or children of their own,
+    a plain leaf otherwise. `seen` must already contain child_id."""
+    marriage = db.get_marriage(guild_id, child_id)
+    if marriage is not None:
+        return _make_union(
+            guild_id, marriage["husband_id"], marriage["wife_id"], gen, seen)
+    if _children_rows(guild_id, child_id, None):
+        return _make_union(guild_id, child_id, None, gen, seen)
+    return {"person": child_id}
+
+
 def _make_union(guild_id: int, a: int, b: int | None, gen: int, seen: set) -> dict:
     node = {"a": a, "b": b, "roles": _union_roles(guild_id, a, b), "children": []}
     if gen >= MAX_GEN:
@@ -65,14 +86,7 @@ def _make_union(guild_id: int, a: int, b: int | None, gen: int, seen: set) -> di
             node["children"].append({"person": child_id})
             continue
         seen.add(child_id)
-        marriage = db.get_marriage(guild_id, child_id)
-        if marriage is not None:
-            node["children"].append(_make_union(
-                guild_id, marriage["husband_id"], marriage["wife_id"], gen + 1, seen))
-        elif _children_rows(guild_id, child_id, None):
-            node["children"].append(_make_union(guild_id, child_id, None, gen + 1, seen))
-        else:
-            node["children"].append({"person": child_id})
+        node["children"].append(_child_node(guild_id, child_id, gen + 1, seen))
     return node
 
 
@@ -145,7 +159,7 @@ def relation_label(guild_id: int, focal_id: int, uid: int,
 
 
 def _assign_labels(guild_id: int, root: dict, focal_id: int) -> None:
-    """Stamp a label onto every node (and the side siblings) of a
+    """Stamp a label onto every node (and the row siblings) of a
     built tree, relative to the focal member."""
     facts = _relation_facts(guild_id, focal_id)
 
@@ -161,9 +175,9 @@ def _assign_labels(guild_id: int, root: dict, focal_id: int) -> None:
             walk(child)
 
     walk(root)
-    root["side_labels"] = {
+    root["row_labels"] = {
         uid: _label_for(guild_id, focal_id, facts, uid, None)
-        for uid in root.get("side_siblings") or []
+        for uid in root.get("row_siblings") or []
     }
 
 
@@ -172,8 +186,10 @@ def build_tree(guild_id: int, root_id: int) -> dict:
     recorded (the member appears among its children), otherwise the
     member's own union — or the member alone with their children.
     Recorded siblings of the member who aren't already in the tree
-    ride along as "side_siblings" — layout() parks their cards beside
-    the member at the member's own generation."""
+    join the drawing the way a real family tree puts them: as extra
+    children of the parents' union when the parents are recorded
+    (built exactly like birth siblings), otherwise as "row_siblings"
+    sharing the member's own row under a sibling bar."""
     seen: set = set()
     parents = db.get_parents(guild_id, root_id)
     if parents is not None:
@@ -187,13 +203,21 @@ def build_tree(guild_id: int, root_id: int) -> dict:
         seen.add(root_id)
         root = _make_union(guild_id, root_id, None, 0, seen)
     inside = persons(root)
-    side = []
+    extra = []
     for row in db.get_siblings(guild_id, root_id):
         other = db.sibling_other(row, root_id)
-        if other not in inside and other not in side:
-            side.append(other)
+        if other not in inside and other not in extra:
+            extra.append(other)
     root["focus"] = root_id
-    root["side_siblings"] = side
+    if parents is not None:
+        for uid in extra:
+            if uid in seen:
+                continue
+            seen.add(uid)
+            root["children"].append(_child_node(guild_id, uid, 1, seen))
+        root["row_siblings"] = []
+    else:
+        root["row_siblings"] = extra
     _assign_labels(guild_id, root, root_id)
     return root
 
@@ -212,7 +236,7 @@ def persons(tree: dict) -> set:
             walk(child)
 
     walk(tree)
-    out.update(tree.get("side_siblings") or [])
+    out.update(tree.get("row_siblings") or [])
     return out
 
 
@@ -268,26 +292,37 @@ def layout(tree: dict) -> tuple[list, list, int, int]:
         return width
 
     width = place(tree, MARGIN, 0)
-    # Side siblings: a row of plain cards beside the focal member at
-    # the member's own generation, joined by one horizontal bar at
-    # card mid-height (drawn first, so it passes under the cards).
-    side = tree.get("side_siblings") or []
-    side_labels = tree.get("side_labels") or {}
+    # Row siblings (only when the focal has no recorded parents): the
+    # focal and their siblings share the top row under one horizontal
+    # sibling bar, standard genealogy style. The placed tree shifts
+    # down by SIB_BAR_LIFT so the bar and its drop ticks get clear
+    # space above the cards instead of crossing them.
+    row = tree.get("row_siblings") or []
+    row_labels = tree.get("row_labels") or {}
     focal = next((p for p in placements if p[0] == tree.get("focus")), None)
-    if side and focal is not None:
-        _, fx, fy, fgen, _, _ = focal
-        mid_y = fy + CARD_H / 2
+    lift = 0
+    if row and focal is not None:
+        lift = SIB_BAR_LIFT
+        placements = [(uid, cx, ty + lift, g, r, lbl)
+                      for uid, cx, ty, g, r, lbl in placements]
+        connectors = [((x1, y1 + lift), (x2, y2 + lift))
+                      for (x1, y1), (x2, y2) in connectors]
+        _, fx, fy, fgen, _, _ = next(
+            p for p in placements if p[0] == tree.get("focus"))
+        bar_y = fy - SIB_BAR_DROP
         sx = MARGIN + width + H_GAP
-        centers = []
-        for uid in side:
+        centers = [fx]
+        for uid in row:
             cx = sx + CARD_W / 2
-            placements.append((uid, cx, fy, fgen, "single", side_labels.get(uid, "")))
+            placements.append((uid, cx, fy, fgen, "single", row_labels.get(uid, "")))
             centers.append(cx)
             sx += CARD_W + H_GAP
-        connectors.append(((fx, mid_y), (centers[-1], mid_y)))
+        connectors.append(((min(centers), bar_y), (max(centers), bar_y)))
+        for cx in centers:
+            connectors.append(((cx, bar_y), (cx, fy)))
         width = sx - H_GAP - MARGIN
     deepest = max((p[3] for p in placements), default=0)
-    height = MARGIN * 2 + (deepest + 1) * CARD_H + deepest * V_GAP
+    height = MARGIN * 2 + lift + (deepest + 1) * CARD_H + deepest * V_GAP
     return placements, connectors, int(width + MARGIN * 2), int(height)
 
 
@@ -323,18 +358,42 @@ def _font(size: int, bold: bool = False):
 
 
 def _wrap(draw, text: str, font, max_width: int) -> list[str]:
-    words, lines, current = text.split(), [], ""
-    for word in words:
-        trial = f"{current} {word}".strip()
+    """Wrap a display name into at most two lines that FIT max_width.
+    A single token wider than the line (long spaceless Discord names)
+    is hard-broken character by character — before this, such a name
+    was drawn whole and spilled sideways across the neighbouring
+    cards, which is the overlap Grimm reported. When two lines still
+    can't hold the name, the second line is ellipsized so the cut is
+    visible instead of silent."""
+    tokens: list[str] = []
+    for word in text.split():
+        while word and draw.textlength(word, font=font) > max_width:
+            cut = 1
+            while (cut < len(word)
+                   and draw.textlength(word[:cut + 1], font=font) <= max_width):
+                cut += 1
+            tokens.append(word[:cut])
+            word = word[cut:]
+        if word:
+            tokens.append(word)
+    lines, current = [], ""
+    for token in tokens:
+        trial = f"{current} {token}".strip()
         if draw.textlength(trial, font=font) <= max_width:
             current = trial
         else:
             if current:
                 lines.append(current)
-            current = word
+            current = token
     if current:
         lines.append(current)
-    return lines[:2] or [""]
+    if len(lines) > 2:
+        lines = lines[:2]
+        last = lines[-1]
+        while last and draw.textlength(last + "…", font=font) > max_width:
+            last = last[:-1]
+        lines[-1] = last + "…"
+    return lines or [""]
 
 
 def render_png(tree: dict, names: dict, avatars: dict) -> bytes:
