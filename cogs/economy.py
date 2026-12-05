@@ -86,6 +86,39 @@ class Economy(commands.Cog):
         newly = check_achievements(guild_id, user_id)
         return f"**{job['name']}** — {line}" + mission_suffix(done) + unlock_suffix(newly), False
 
+    def do_deposit(self, guild_id: int, user_id: int, amount: int) -> tuple[str, bool]:
+        """Move AHC wallet -> bank. Returns (text, refused), shared by
+        /deposit and the prefix command."""
+        user = db.get_user(guild_id, user_id)
+        if amount <= 0 or amount > user["wallet"]:
+            return "You don't have that much in your wallet.", True
+        db.update(guild_id, user_id,
+                  wallet=user["wallet"] - amount, bank=user["bank"] + amount)
+        return f"Deposited {fmt(amount)} into your bank.", False
+
+    def do_withdraw(self, guild_id: int, user_id: int, amount: int) -> tuple[str, bool]:
+        """Move AHC bank -> wallet. Returns (text, refused), shared by
+        /withdraw and the prefix command."""
+        user = db.get_user(guild_id, user_id)
+        if amount <= 0 or amount > user["bank"]:
+            return "You don't have that much in your bank.", True
+        db.update(guild_id, user_id,
+                  wallet=user["wallet"] + amount, bank=user["bank"] - amount)
+        return f"Withdrew {fmt(amount)} into your wallet.", False
+
+    def do_pay(self, guild_id: int, giver, target, amount: int) -> tuple[str, bool]:
+        """Send AHC from the giver's wallet to the target. giver/target
+        only need .id (and target .bot / .mention). Returns
+        (text, refused), shared by /pay and the prefix command."""
+        if target.bot or target.id == giver.id:
+            return "You can't pay that member.", True
+        user = db.get_user(guild_id, giver.id)
+        if amount <= 0 or amount > user["wallet"]:
+            return "You don't have that much in your wallet.", True
+        db.add_wallet(guild_id, giver.id, -amount)
+        db.add_wallet(guild_id, target.id, amount)
+        return f"You sent {fmt(amount)} to {target.mention}.", False
+
     @app_commands.command(name="balance", description="Check your wallet and bank balance")
     async def balance(self, interaction: discord.Interaction, member: discord.Member | None = None):
         member = member or interaction.user
@@ -108,40 +141,18 @@ class Economy(commands.Cog):
 
     @app_commands.command(name="deposit", description="Move AHC from your wallet to your bank")
     async def deposit(self, interaction: discord.Interaction, amount: int):
-        user = db.get_user(interaction.guild_id, interaction.user.id)
-        if amount <= 0 or amount > user["wallet"]:
-            await interaction.response.send_message("You don't have that much in your wallet.", ephemeral=True)
-            return
-        db.update(
-            interaction.guild_id, interaction.user.id,
-            wallet=user["wallet"] - amount, bank=user["bank"] + amount,
-        )
-        await interaction.response.send_message(f"Deposited {fmt(amount)} into your bank.")
+        text, refused = self.do_deposit(interaction.guild_id, interaction.user.id, amount)
+        await interaction.response.send_message(text, ephemeral=refused)
 
     @app_commands.command(name="withdraw", description="Move AHC from your bank to your wallet")
     async def withdraw(self, interaction: discord.Interaction, amount: int):
-        user = db.get_user(interaction.guild_id, interaction.user.id)
-        if amount <= 0 or amount > user["bank"]:
-            await interaction.response.send_message("You don't have that much in your bank.", ephemeral=True)
-            return
-        db.update(
-            interaction.guild_id, interaction.user.id,
-            wallet=user["wallet"] + amount, bank=user["bank"] - amount,
-        )
-        await interaction.response.send_message(f"Withdrew {fmt(amount)} into your wallet.")
+        text, refused = self.do_withdraw(interaction.guild_id, interaction.user.id, amount)
+        await interaction.response.send_message(text, ephemeral=refused)
 
     @app_commands.command(name="pay", description="Send AHC from your wallet to another member")
     async def pay(self, interaction: discord.Interaction, member: discord.Member, amount: int):
-        if member.bot or member.id == interaction.user.id:
-            await interaction.response.send_message("You can't pay that member.", ephemeral=True)
-            return
-        user = db.get_user(interaction.guild_id, interaction.user.id)
-        if amount <= 0 or amount > user["wallet"]:
-            await interaction.response.send_message("You don't have that much in your wallet.", ephemeral=True)
-            return
-        db.add_wallet(interaction.guild_id, interaction.user.id, -amount)
-        db.add_wallet(interaction.guild_id, member.id, amount)
-        await interaction.response.send_message(f"You sent {fmt(amount)} to {member.mention}.")
+        text, refused = self.do_pay(interaction.guild_id, interaction.user, member, amount)
+        await interaction.response.send_message(text, ephemeral=refused)
 
 
 async def setup(bot: commands.Bot):
