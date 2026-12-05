@@ -55,6 +55,14 @@ COMMANDS = {
     "help": "help",
     "shop": "shop",
     "buy": "buy",
+    # phase 5 — marriage & family (member commands; staff stay slash-only)
+    "marryrequest": "marryrequest",
+    "havechild": "havechild",
+    "adopt": "adopt",
+    "divorcerequest": "divorcerequest",
+    "familytree": "familytree",
+    "tree": "familytree",
+    "mergebank": "mergebank",
 }
 
 

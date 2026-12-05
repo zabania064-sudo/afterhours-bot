@@ -22,7 +22,8 @@ def today() -> str:
 
 def stat_value(user, stat: str) -> int:
     if stat == "balance":
-        return user["wallet"] + user["bank"]
+        from core import family
+        return user["wallet"] + family.effective_bank(user["guild_id"], user["user_id"])
     return int(user[stat])
 
 

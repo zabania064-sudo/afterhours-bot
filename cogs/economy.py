@@ -7,7 +7,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import db
+from core import db, family
 from core.config import CONFIG
 from core.progress import bump_missions, check_achievements, mission_suffix, unlock_suffix
 from core.settings import cfg_for
@@ -33,10 +33,12 @@ class Economy(commands.Cog):
 
     def balance_embed(self, guild_id: int, member) -> discord.Embed:
         user = db.get_user(guild_id, member.id)
+        bank = family.effective_bank(guild_id, member.id)
+        merged = family.is_merged(db.get_marriage(guild_id, member.id))
         embed = discord.Embed(title=f"{member.display_name}'s balance", color=discord.Color.gold())
         embed.add_field(name="Wallet", value=fmt(user["wallet"]), inline=True)
-        embed.add_field(name="Bank", value=fmt(user["bank"]), inline=True)
-        embed.add_field(name="Net worth", value=fmt(user["wallet"] + user["bank"]), inline=True)
+        embed.add_field(name="Joint bank" if merged else "Bank", value=fmt(bank), inline=True)
+        embed.add_field(name="Net worth", value=fmt(user["wallet"] + bank), inline=True)
         return embed
 
     def claim_daily(self, guild_id: int, user_id: int) -> tuple[str, bool]:
@@ -92,18 +94,20 @@ class Economy(commands.Cog):
         user = db.get_user(guild_id, user_id)
         if amount <= 0 or amount > user["wallet"]:
             return "You don't have that much in your wallet.", True
-        db.update(guild_id, user_id,
-                  wallet=user["wallet"] - amount, bank=user["bank"] + amount)
+        cur = family.effective_bank(guild_id, user_id)
+        family.set_effective_bank(guild_id, user_id, cur + amount)
+        db.update(guild_id, user_id, wallet=user["wallet"] - amount)
         return f"Deposited {fmt(amount)} into your bank.", False
 
     def do_withdraw(self, guild_id: int, user_id: int, amount: int) -> tuple[str, bool]:
         """Move AHC bank -> wallet. Returns (text, refused), shared by
         /withdraw and the prefix command."""
         user = db.get_user(guild_id, user_id)
-        if amount <= 0 or amount > user["bank"]:
+        cur = family.effective_bank(guild_id, user_id)
+        if amount <= 0 or amount > cur:
             return "You don't have that much in your bank.", True
-        db.update(guild_id, user_id,
-                  wallet=user["wallet"] + amount, bank=user["bank"] - amount)
+        family.set_effective_bank(guild_id, user_id, cur - amount)
+        db.update(guild_id, user_id, wallet=user["wallet"] + amount)
         return f"Withdrew {fmt(amount)} into your wallet.", False
 
     def do_pay(self, guild_id: int, giver, target, amount: int) -> tuple[str, bool]:

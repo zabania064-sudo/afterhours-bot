@@ -5,7 +5,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import db
+from core import db, family
 from core.config import CONFIG
 from cogs.levels import level_progress, rank_for_level
 
@@ -26,9 +26,11 @@ class Profile(commands.Cog):
         rank = rank_for_level(level) or "Unranked"
         embed = discord.Embed(title=f"🌙 {member.display_name}", color=discord.Color.dark_purple())
         embed.set_thumbnail(url=member.display_avatar.url)
+        bank = family.effective_bank(guild.id, member.id)
+        merged = family.is_merged(db.get_marriage(guild.id, member.id))
         embed.add_field(name="Wallet", value=f"{user['wallet']:,} {CODE}", inline=True)
-        embed.add_field(name="Bank", value=f"{user['bank']:,} {CODE}", inline=True)
-        embed.add_field(name="Net worth", value=f"{user['wallet'] + user['bank']:,} {CODE}", inline=True)
+        embed.add_field(name="Joint bank" if merged else "Bank", value=f"{bank:,} {CODE}", inline=True)
+        embed.add_field(name="Net worth", value=f"{user['wallet'] + bank:,} {CODE}", inline=True)
         embed.add_field(name="Level", value=f"{level} ({rank})", inline=True)
         embed.add_field(name="XP", value=f"{into:,} / {needed:,} to next level", inline=True)
         embed.add_field(name="Daily streak", value=f"{user['daily_streak']} day(s)", inline=True)
@@ -49,6 +51,8 @@ class Profile(commands.Cog):
         if recent:
             ach_text += ": " + ", ".join(f"{a['icon']} {a['name']}" for a in recent)
         embed.add_field(name="Achievements", value=ach_text, inline=False)
+        for name, value in family.family_fields(guild.id, member.id):
+            embed.add_field(name=name, value=value, inline=False)
         return embed
 
     def give_rep(self, guild_id: int, giver, target) -> tuple[str, bool]:

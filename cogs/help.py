@@ -18,6 +18,12 @@ SECTIONS = [
     (4, "🎣 Gathering", ["/fish", "/mining"]),
     (4, "🎒 Inventory", ["/inventory", "/sell", "/sellall"]),
     (4, "🤝 Trading", ["/trade"]),
+    (5, "💒 Marriage & Family", ["/marryrequest", "/marryusers", "/mergebank", "/havechild", "/adopt",
+                                 "/divorcerequest", "/divorceusers", "/familytree", "/setweddingrole"]),
+    (5, "💞 Interact", ["/kiss", "/hug", "/cuddle", "/iloveu", "/handhold", "/feed", "/pat", "/slap",
+                        "/punch", "/kick", "/bonk", "/bite", "/bully", "/yeet", "/poke", "/tickle",
+                        "/highfive", "/wave", "/wink", "/stare", "/cry", "/blush", "/laugh", "/dance",
+                        "/pout", "/smug", "/facepalm", "/sleep"]),
     (1, "🛠️ Staff", ["/give", "/take", "/setlevel", "/setupranks", "/settings", "/edit", "/editprice", "/resetsetting",
                      "/requests", "/approvepurchase", "/deny", "/setstaffchannel", "/linkrole",
                      "/addstaffrole", "/removestaffrole", "/addmodrole", "/removemodrole",
@@ -53,6 +59,10 @@ class Help(commands.Cog):
         if 4 in enabled:
             prefix_examples += ["ahc fish", "ahc mining", "ahc inv", "ahc sell moonfish 2", "ahc sellall",
                                 "ahc trade @user moonfish x2 for 500"]
+        if 5 in enabled:
+            prefix_examples += ["ahc marryrequest @partner", "ahc mergebank", "ahc havechild @member",
+                                "ahc adopt @member", "ahc divorcerequest", "ahc familytree",
+                                "ahc kiss @member", "ahc hug @member", "ahc slap @member", "ahc dance"]
         if prefix_examples:
             embed.add_field(name="⌨️ Prefix commands (no slash needed)",
                             value="Type them straight in chat: " + " · ".join(f"`{c}`" for c in prefix_examples),

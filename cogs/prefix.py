@@ -504,6 +504,64 @@ class Prefix(commands.Cog):
             return await self._error(message, text)
         await message.reply(text, mention_author=False)
 
+    # ---- phase 5: marriage & family ----
+
+    async def cmd_marryrequest(self, message: discord.Message, args: list[str]):
+        cog = self.bot.get_cog("Marriage")
+        if cog is None:
+            return
+        if not message.mentions:
+            return await self._error(message, "Mention your partner: `ahc marryrequest @partner`")
+        text, refused = await cog.file_marry_request(message.guild, message.author, message.mentions[0])
+        if refused:
+            return await self._error(message, text)
+        await message.reply(text, mention_author=False)
+
+    async def cmd_havechild(self, message: discord.Message, args: list[str]):
+        cog = self.bot.get_cog("Marriage")
+        if cog is None:
+            return
+        if not message.mentions:
+            return await self._error(message, "Mention the child: `ahc havechild @member`")
+        refusal = await cog.begin_havechild(message.channel, message.author, message.mentions[0])
+        if refusal:
+            return await self._error(message, refusal)
+
+    async def cmd_adopt(self, message: discord.Message, args: list[str]):
+        cog = self.bot.get_cog("Marriage")
+        if cog is None:
+            return
+        if not message.mentions:
+            return await self._error(message, "Mention who to adopt: `ahc adopt @member`")
+        refusal = await cog.begin_adopt(message.channel, message.author, message.mentions[0])
+        if refusal:
+            return await self._error(message, refusal)
+
+    async def cmd_divorcerequest(self, message: discord.Message, args: list[str]):
+        cog = self.bot.get_cog("Marriage")
+        if cog is None:
+            return
+        text, refused = await cog.file_divorce_request(message.guild, message.author)
+        if refused:
+            return await self._error(message, text)
+        await message.reply(text, mention_author=False)
+
+    async def cmd_mergebank(self, message: discord.Message, args: list[str]):
+        cog = self.bot.get_cog("Marriage")
+        if cog is None:
+            return
+        refusal = await cog.begin_mergebank(message.channel, message.author)
+        if refusal:
+            return await self._error(message, refusal)
+
+    async def cmd_familytree(self, message: discord.Message, args: list[str]):
+        cog = self.bot.get_cog("Marriage")
+        if cog is None:
+            return
+        target = message.mentions[0] if message.mentions else message.author
+        embed, file = await cog.tree_payload(message.guild, target)
+        await message.reply(embed=embed, file=file, mention_author=False)
+
 
 async def setup(bot: commands.Bot):
     await bot.add_cog(Prefix(bot))
