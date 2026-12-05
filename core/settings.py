@@ -25,6 +25,8 @@ EDITABLE = {
     "gambling.min_bet": ("Minimum bet (AHC)", 1, 10000000),
     "gambling.max_bet": ("Maximum bet (AHC)", 1, 100000000),
     "gambling.cooldown_seconds": ("Gambling cooldown (seconds)", 0, 3600),
+    "fishing.cooldown_seconds": ("Fishing cooldown (seconds)", 0, 86400),
+    "mining.cooldown_seconds": ("Mining cooldown (seconds)", 0, 86400),
     "level_up_bonus_per_level": ("Level-up bonus per level (AHC)", 0, 1000000),
 }
 

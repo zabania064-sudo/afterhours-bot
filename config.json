@@ -26,6 +26,208 @@
     "max_bet": 300000,
     "min_bet": 10
   },
+  "fishing": {
+    "cooldown_seconds": 240,
+    "xp": {
+      "min": 10,
+      "max": 20
+    },
+    "catches": [
+      {
+        "id": "seaweed",
+        "name": "Drift Seaweed",
+        "emoji": "\ud83c\udf3f",
+        "rarity": "junk",
+        "weight": 10,
+        "sell_price": 8
+      },
+      {
+        "id": "old_boot",
+        "name": "Old Boot",
+        "emoji": "\ud83e\udd7e",
+        "rarity": "junk",
+        "weight": 8,
+        "sell_price": 5
+      },
+      {
+        "id": "sardine",
+        "name": "Sardine",
+        "emoji": "\ud83d\udc1f",
+        "rarity": "common",
+        "weight": 30,
+        "sell_price": 15
+      },
+      {
+        "id": "shrimp",
+        "name": "Shrimp",
+        "emoji": "\ud83e\udd90",
+        "rarity": "common",
+        "weight": 22,
+        "sell_price": 20
+      },
+      {
+        "id": "pufferfish",
+        "name": "Pufferfish",
+        "emoji": "\ud83d\udc21",
+        "rarity": "common",
+        "weight": 18,
+        "sell_price": 30
+      },
+      {
+        "id": "reef_fish",
+        "name": "Reef Fish",
+        "emoji": "\ud83d\udc20",
+        "rarity": "uncommon",
+        "weight": 16,
+        "sell_price": 45
+      },
+      {
+        "id": "night_squid",
+        "name": "Night Squid",
+        "emoji": "\ud83e\udd91",
+        "rarity": "uncommon",
+        "weight": 12,
+        "sell_price": 60
+      },
+      {
+        "id": "moon_crab",
+        "name": "Moon Crab",
+        "emoji": "\ud83e\udd80",
+        "rarity": "uncommon",
+        "weight": 10,
+        "sell_price": 75
+      },
+      {
+        "id": "octopus",
+        "name": "Octopus",
+        "emoji": "\ud83d\udc19",
+        "rarity": "rare",
+        "weight": 6,
+        "sell_price": 140
+      },
+      {
+        "id": "young_shark",
+        "name": "Young Shark",
+        "emoji": "\ud83e\udd88",
+        "rarity": "rare",
+        "weight": 4,
+        "sell_price": 250
+      },
+      {
+        "id": "pearl_conch",
+        "name": "Pearl Conch",
+        "emoji": "\ud83d\udc1a",
+        "rarity": "rare",
+        "weight": 3,
+        "sell_price": 400
+      },
+      {
+        "id": "moonfish",
+        "name": "Moonfish",
+        "emoji": "\ud83c\udf19",
+        "rarity": "epic",
+        "weight": 2,
+        "sell_price": 700
+      },
+      {
+        "id": "golden_koi",
+        "name": "Golden Koi",
+        "emoji": "\u2728",
+        "rarity": "legendary",
+        "weight": 1,
+        "sell_price": 1200
+      }
+    ]
+  },
+  "mining": {
+    "cooldown_seconds": 300,
+    "xp": {
+      "min": 10,
+      "max": 20
+    },
+    "ores": [
+      {
+        "id": "stone",
+        "name": "Stone Chunk",
+        "emoji": "\ud83e\udea8",
+        "rarity": "common",
+        "weight": 26,
+        "sell_price": 10
+      },
+      {
+        "id": "coal",
+        "name": "Coal",
+        "emoji": "\u26ab",
+        "rarity": "common",
+        "weight": 28,
+        "sell_price": 18
+      },
+      {
+        "id": "copper_ore",
+        "name": "Copper Ore",
+        "emoji": "\ud83d\udfe0",
+        "rarity": "common",
+        "weight": 20,
+        "sell_price": 35
+      },
+      {
+        "id": "iron_ore",
+        "name": "Iron Ore",
+        "emoji": "\ud83d\udd18",
+        "rarity": "uncommon",
+        "weight": 15,
+        "sell_price": 65
+      },
+      {
+        "id": "silver_ore",
+        "name": "Silver Ore",
+        "emoji": "\u26aa",
+        "rarity": "uncommon",
+        "weight": 10,
+        "sell_price": 110
+      },
+      {
+        "id": "gold_ore",
+        "name": "Gold Ore",
+        "emoji": "\ud83d\udfe1",
+        "rarity": "rare",
+        "weight": 6,
+        "sell_price": 220
+      },
+      {
+        "id": "amethyst",
+        "name": "Amethyst",
+        "emoji": "\ud83d\udfe3",
+        "rarity": "rare",
+        "weight": 4,
+        "sell_price": 350
+      },
+      {
+        "id": "emerald",
+        "name": "Emerald",
+        "emoji": "\ud83d\udfe2",
+        "rarity": "epic",
+        "weight": 2,
+        "sell_price": 600
+      },
+      {
+        "id": "ruby",
+        "name": "Ruby",
+        "emoji": "\ud83d\udd34",
+        "rarity": "epic",
+        "weight": 2,
+        "sell_price": 650
+      },
+      {
+        "id": "diamond",
+        "name": "Diamond",
+        "emoji": "\ud83d\udd37",
+        "rarity": "legendary",
+        "weight": 1,
+        "sell_price": 1500
+      }
+    ]
+  },
   "level_up_bonus_per_level": 100,
   "ranks": [
     {
@@ -374,6 +576,51 @@
       "stat": "missions_done",
       "target": 10,
       "reward": 1000
+    },
+    {
+          "id": "angler",
+          "name": "Angler",
+          "icon": "\ud83c\udfa3",
+          "description": "Catch 25 fish",
+          "stat": "fish_caught",
+          "target": 25,
+          "reward": 500
+    },
+    {
+          "id": "master_angler",
+          "name": "Master Angler",
+          "icon": "\ud83c\udf0a",
+          "description": "Catch 100 fish",
+          "stat": "fish_caught",
+          "target": 100,
+          "reward": 2000
+    },
+    {
+          "id": "miner",
+          "name": "Miner",
+          "icon": "\u26cf\ufe0f",
+          "description": "Mine 25 ores",
+          "stat": "ores_mined",
+          "target": 25,
+          "reward": 500
+    },
+    {
+          "id": "deep_miner",
+          "name": "Deep Miner",
+          "icon": "\ud83d\udc8e",
+          "description": "Mine 100 ores",
+          "stat": "ores_mined",
+          "target": 100,
+          "reward": 2000
+    },
+    {
+          "id": "trader",
+          "name": "Trader",
+          "icon": "\ud83e\udd1d",
+          "description": "Complete 10 trades",
+          "stat": "trades_done",
+          "target": 10,
+          "reward": 750
     }
   ],
   "missions": {
@@ -441,6 +688,38 @@
         "target": 1,
         "reward": 100,
         "description": "Claim your daily reward"
+      },
+      {
+        "id": "fish_3",
+        "name": "First Cast",
+        "kind": "fish",
+        "target": 3,
+        "reward": 200,
+        "description": "Catch 3 fish"
+      },
+      {
+        "id": "fish_6",
+        "name": "Full Net",
+        "kind": "fish",
+        "target": 6,
+        "reward": 400,
+        "description": "Catch 6 fish"
+      },
+      {
+        "id": "mine_3",
+        "name": "First Shift Underground",
+        "kind": "mine",
+        "target": 3,
+        "reward": 200,
+        "description": "Mine 3 ores"
+      },
+      {
+        "id": "mine_6",
+        "name": "Deep Shift",
+        "kind": "mine",
+        "target": 6,
+        "reward": 400,
+        "description": "Mine 6 ores"
       }
     ]
   },
