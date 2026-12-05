@@ -271,7 +271,7 @@ def requirements_text(guild_id: int) -> str:
     return (f"**Marriage requirements** — both partners level **{cfg['marry_level']}**; "
             f"husband's bank **{cfg['marry_husband_bank']:,}** AHC; "
             f"wife's bank **{cfg['marry_wife_bank']:,}** AHC. "
-            f"The proposer needs a **Wedding Ring** from the shop — it goes to the partner "
+            f"The proposer needs a **Wedding Ring (any tier)** from the shop — it goes to the partner "
             f"on proposing. "
             f"After a divorce, both partners wait **{cfg['divorce_remarry_cooldown_days']} days** "
             f"before remarrying.")
@@ -286,20 +286,51 @@ def requirements_lines(guild_id: int) -> list[str]:
         f"Both partners: level **{cfg['marry_level']}** or higher",
         f"Husband's bank: **{cfg['marry_husband_bank']:,}** AHC",
         f"Wife's bank: **{cfg['marry_wife_bank']:,}** AHC",
-        "Proposer needs a **Wedding Ring** from the shop — it goes to the partner on proposing",
+        "Proposer needs a **Wedding Ring (any tier)** from the shop — it goes to the partner on proposing",
         f"After a divorce, both partners wait **{cfg['divorce_remarry_cooldown_days']} days** before remarrying",
     ]
 
 
 # ---------------- wedding rings ----------------
-# A proposal costs the proposer one Wedding Ring (bought in the shop).
+# A proposal costs the proposer one wedding ring (bought in the shop).
 # Filing moves the ring to the partner immediately, labeled with the
 # proposer; the request row remembers WHICH ring it moved. A ceremony
 # that completes settles the gift; one that doesn't (declined, timed
 # out, called off) hands the ring back. Divorce never moves it — it
 # was a gift — so remarrying takes a fresh ring like any proposal.
+#
+# Rings come in seven tiers, cheapest to grandest; ANY tier works for
+# a proposal. The tier catalog lives here (item id, display name, the
+# gem word the prefix command picks it by) and mirrors the shop items
+# in config.json — names and prices there are the staff-editable copy.
 
-RING_ITEM_ID = "wedding_ring"
+RING_TIERS = [
+    ("ring_ivory_pearl", "Ivory Moon Pearl Ring", "pearl"),
+    ("ring_azure_sapphire", "Azure Cascade Sapphire Ring", "sapphire"),
+    ("ring_red_ruby", "Red Bloom Ruby Ring", "ruby"),
+    ("ring_violet_amethyst", "Violet Hour Amethyst Ring", "amethyst"),
+    ("ring_emerald_court", "Emerald Court Ring", "emerald"),
+    ("ring_golden_topaz", "Golden Hour Topaz Ring", "topaz"),
+    ("ring_obsidian_diamond", "Obsidian Crown Diamond Ring", "diamond"),
+]
+RING_TIER_IDS = [tier_id for tier_id, _name, _word in RING_TIERS]
+RING_TIER_NAMES = {tier_id: name for tier_id, name, _word in RING_TIERS}
+RING_TIER_WORDS = {word: tier_id for tier_id, _name, word in RING_TIERS}
+# Rings minted before tiers existed (and db.add_ring's default) read
+# as this tier — the old single Wedding Ring's slot in the ladder.
+DEFAULT_RING_TIER = "ring_azure_sapphire"
+
+
+def ring_tier_name(tier_id: str | None) -> str:
+    return RING_TIER_NAMES.get(tier_id or "", "Wedding Ring")
+
+
+def ring_tier_of(ring_row) -> str:
+    """A ring row's tier, tolerating rows from before the column."""
+    try:
+        return ring_row["tier"] or DEFAULT_RING_TIER
+    except (IndexError, KeyError, TypeError):
+        return DEFAULT_RING_TIER
 
 
 def ring_count(guild_id: int, user_id: int) -> int:
@@ -310,6 +341,10 @@ def owns_ring(guild_id: int, user_id: int) -> bool:
     return ring_count(guild_id, user_id) > 0
 
 
+def owns_ring_tier(guild_id: int, user_id: int, tier_id: str) -> bool:
+    return db.count_rings(guild_id, user_id, tier_id) > 0
+
+
 def _request_ring_id(request_row) -> int | None:
     try:
         return request_row["ring_id"]
@@ -317,11 +352,13 @@ def _request_ring_id(request_row) -> int | None:
         return None
 
 
-def give_proposal_ring(guild_id: int, request_row) -> int | None:
+def give_proposal_ring(guild_id: int, request_row, tier_id: str | None = None) -> int | None:
     """Move one of the proposer's rings to the partner and link it to
-    the request. Returns the ring id, or None when the proposer holds
-    no ring (the filing gate normally refuses before this runs)."""
-    ring = db.pick_ring_to_give(guild_id, request_row["user_id"])
+    the request. With tier_id, the oldest ring of that tier goes;
+    without one, the default pick (shop-bought first, then oldest).
+    Returns the ring id, or None when the proposer holds no matching
+    ring (the filing gate normally refuses before this runs)."""
+    ring = db.pick_ring_to_give(guild_id, request_row["user_id"], tier_id)
     if ring is None:
         return None
     db.transfer_ring(ring["id"], request_row["partner_id"], request_row["user_id"])
@@ -362,16 +399,25 @@ def settle_proposal_ring(guild_id: int, request_row) -> None:
 
 def ring_labels(guild_id: int, user_id: int) -> list[str]:
     """Profile display lines for a member's rings: shop-bought rings
-    group into one counted entry; every gifted ring is its own entry
-    labeled with who it came from."""
+    group into one counted entry PER TIER, cheapest tier first; every
+    gifted ring is its own entry labeled with its tier and who it
+    came from."""
     rings = db.get_rings(guild_id, user_id)
-    bought = sum(1 for r in rings if r["source_id"] is None)
     labels = []
-    if bought == 1:
-        labels.append("Wedding Ring")
-    elif bought > 1:
-        labels.append(f"Wedding Ring ×{bought}")
-    labels += [f"Wedding Ring - <@{r['source_id']}>" for r in rings if r["source_id"] is not None]
+    bought: dict[str, int] = {}
+    for r in rings:
+        if r["source_id"] is None:
+            tier_id = ring_tier_of(r)
+            bought[tier_id] = bought.get(tier_id, 0) + 1
+    order = RING_TIER_IDS + [t for t in bought if t not in RING_TIER_NAMES]
+    for tier_id in order:
+        n = bought.get(tier_id, 0)
+        if n == 1:
+            labels.append(ring_tier_name(tier_id))
+        elif n > 1:
+            labels.append(f"{ring_tier_name(tier_id)} ×{n}")
+    labels += [f"{ring_tier_name(ring_tier_of(r))} - <@{r['source_id']}>"
+               for r in rings if r["source_id"] is not None]
     return labels
 
 

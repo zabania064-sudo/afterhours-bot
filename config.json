@@ -402,12 +402,60 @@
         "description": "The exclusive Night VIP role. Staff create the role in the server first; buying assigns it instantly."
       },
       {
-        "id": "wedding_ring",
-        "name": "Wedding Ring",
-        "category": "Personalization",
-        "price": 2500,
+        "id": "ring_ivory_pearl",
+        "name": "Ivory Moon Pearl Ring",
+        "category": "Rings",
+        "price": 10,
         "kind": "wedding_ring",
-        "description": "The ring a proposal needs. Buy it, then /marryrequest sends it to your partner — it shows on their profile as Wedding Ring - @you. If the wedding doesn't happen, it comes back to you."
+        "description": "A soft ivory pearl in a slim silver band — the quiet classic. Any ring works for a proposal: /marryrequest sends it to your partner, labeled with your name on their profile. If the wedding doesn't happen, it comes back to you."
+      },
+      {
+        "id": "ring_azure_sapphire",
+        "name": "Azure Cascade Sapphire Ring",
+        "category": "Rings",
+        "price": 100,
+        "kind": "wedding_ring",
+        "description": "A deep blue sapphire cut like falling water. Any ring works for a proposal: /marryrequest sends it to your partner, labeled with your name on their profile. If the wedding doesn't happen, it comes back to you."
+      },
+      {
+        "id": "ring_red_ruby",
+        "name": "Red Bloom Ruby Ring",
+        "category": "Rings",
+        "price": 1000,
+        "kind": "wedding_ring",
+        "description": "A ruby the color of a rose opening — impossible to miss on a hand. Any ring works for a proposal: /marryrequest sends it to your partner, labeled with your name on their profile. If the wedding doesn't happen, it comes back to you."
+      },
+      {
+        "id": "ring_violet_amethyst",
+        "name": "Violet Hour Amethyst Ring",
+        "category": "Rings",
+        "price": 10000,
+        "kind": "wedding_ring",
+        "description": "An amethyst caught at dusk, violet deepening to near-black at the edges. Any ring works for a proposal: /marryrequest sends it to your partner, labeled with your name on their profile. If the wedding doesn't happen, it comes back to you."
+      },
+      {
+        "id": "ring_emerald_court",
+        "name": "Emerald Court Ring",
+        "category": "Rings",
+        "price": 100000,
+        "kind": "wedding_ring",
+        "description": "A court-cut emerald in heavy gold — old money, no apologies. Any ring works for a proposal: /marryrequest sends it to your partner, labeled with your name on their profile. If the wedding doesn't happen, it comes back to you."
+      },
+      {
+        "id": "ring_golden_topaz",
+        "name": "Golden Hour Topaz Ring",
+        "category": "Rings",
+        "price": 1000000,
+        "kind": "wedding_ring",
+        "description": "A topaz lit like the last minute of sunset, warm all the way through. Any ring works for a proposal: /marryrequest sends it to your partner, labeled with your name on their profile. If the wedding doesn't happen, it comes back to you."
+      },
+      {
+        "id": "ring_obsidian_diamond",
+        "name": "Obsidian Crown Diamond Ring",
+        "category": "Rings",
+        "price": 10000000,
+        "kind": "wedding_ring",
+        "description": "A diamond crowned in black obsidian — the rarest ring in the shop, and everyone will know it. Any ring works for a proposal: /marryrequest sends it to your partner, labeled with your name on their profile. If the wedding doesn't happen, it comes back to you."
       }
     ]
   },

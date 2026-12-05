@@ -223,6 +223,9 @@ def _connect() -> sqlite3.Connection:
         # user_items can't hold this: it is unique per item per user.
         # prev_source_id remembers the source from before a proposal
         # transfer so a failed ceremony restores the ring exactly.
+        # tier is the shop item id of the ring's tier (see
+        # family.RING_TIERS); rings minted before tiers existed read as
+        # the old single ring's price point, ring_azure_sapphire.
         _conn.execute(
             """
             CREATE TABLE IF NOT EXISTS rings (
@@ -231,10 +234,14 @@ def _connect() -> sqlite3.Connection:
                 owner_id       INTEGER NOT NULL,
                 source_id      INTEGER,
                 prev_source_id INTEGER,
+                tier           TEXT    NOT NULL DEFAULT 'ring_azure_sapphire',
                 created_at     REAL    NOT NULL DEFAULT 0
             )
             """
         )
+        rcols = {r["name"] for r in _conn.execute("PRAGMA table_info(rings)").fetchall()}
+        if "tier" not in rcols:
+            _conn.execute("ALTER TABLE rings ADD COLUMN tier TEXT NOT NULL DEFAULT 'ring_azure_sapphire'")
         # The ring a marriage request moved (added after family_requests
         # shipped; old rows read NULL = no ring in flight).
         frcols = {r["name"] for r in _conn.execute("PRAGMA table_info(family_requests)").fetchall()}
@@ -1001,14 +1008,17 @@ def set_family_request_ring(request_id: int, ring_id: int | None) -> None:
 
 # ---------- wedding rings (per-instance items with provenance) ----------
 
-def add_ring(guild_id: int, owner_id: int, source_id: int | None = None) -> int:
+def add_ring(guild_id: int, owner_id: int, source_id: int | None = None,
+             tier: str = "ring_azure_sapphire") -> int:
     """Mint one ring for its owner. source_id is who gave it to them
-    (None = bought in the shop). Returns the ring's id."""
+    (None = bought in the shop); tier is the ring's tier item id (the
+    default is the old single ring's price point — see
+    family.RING_TIERS). Returns the ring's id."""
     conn = _connect()
     with _lock:
         cur = conn.execute(
-            "INSERT INTO rings (guild_id, owner_id, source_id, created_at) VALUES (?, ?, ?, ?)",
-            (guild_id, owner_id, source_id, now()),
+            "INSERT INTO rings (guild_id, owner_id, source_id, tier, created_at) VALUES (?, ?, ?, ?, ?)",
+            (guild_id, owner_id, source_id, tier, now()),
         )
         conn.commit()
         return cur.lastrowid
@@ -1029,21 +1039,34 @@ def get_rings(guild_id: int, owner_id: int) -> list[sqlite3.Row]:
         ).fetchall()
 
 
-def count_rings(guild_id: int, owner_id: int) -> int:
+def count_rings(guild_id: int, owner_id: int, tier: str | None = None) -> int:
     conn = _connect()
     with _lock:
-        row = conn.execute(
-            "SELECT COUNT(*) AS n FROM rings WHERE guild_id = ? AND owner_id = ?",
-            (guild_id, owner_id),
-        ).fetchone()
+        if tier is None:
+            row = conn.execute(
+                "SELECT COUNT(*) AS n FROM rings WHERE guild_id = ? AND owner_id = ?",
+                (guild_id, owner_id),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT COUNT(*) AS n FROM rings WHERE guild_id = ? AND owner_id = ? AND tier = ?",
+                (guild_id, owner_id, tier),
+            ).fetchone()
         return row["n"]
 
 
-def pick_ring_to_give(guild_id: int, owner_id: int) -> sqlite3.Row | None:
-    """The ring a proposal sends: a shop-bought one first (its label
-    starts clean with the proposer), then the oldest held."""
+def pick_ring_to_give(guild_id: int, owner_id: int, tier: str | None = None) -> sqlite3.Row | None:
+    """The ring a proposal sends. With a tier named, the oldest ring of
+    that tier; otherwise a shop-bought one first (its label starts
+    clean with the proposer), then the oldest held."""
     conn = _connect()
     with _lock:
+        if tier is not None:
+            return conn.execute(
+                "SELECT * FROM rings WHERE guild_id = ? AND owner_id = ? AND tier = ? "
+                "ORDER BY id LIMIT 1",
+                (guild_id, owner_id, tier),
+            ).fetchone()
         return conn.execute(
             "SELECT * FROM rings WHERE guild_id = ? AND owner_id = ? "
             "ORDER BY (source_id IS NOT NULL), id LIMIT 1",
