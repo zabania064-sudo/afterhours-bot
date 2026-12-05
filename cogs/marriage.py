@@ -3,6 +3,11 @@ merged banks, children and adoption by consent, mediated divorce, and
 the drawn family tree.
 
 Flow rules (the customer's spec):
+- Proposing takes a Wedding Ring (bought in the shop): /marryrequest
+  refuses without one — checked before everything else, so a ringless
+  proposal never counts as a cheating attempt. Filing sends the ring
+  to the partner, labeled with the proposer; it settles there when
+  the wedding completes and returns to the proposer when it doesn't.
 - Couples file /marryrequest; it lands on the staff board WITH the
   requirements printed on it. A mod runs the ceremony with /marryusers;
   both partners press their own "I do" button, and the spectator role
@@ -216,6 +221,8 @@ class CeremonyView(discord.ui.View):
         for child in self.children:
             child.disabled = True
         self.stop()
+        # The wedding is off: the proposal ring goes back to the proposer.
+        self.cog._ceremony_ring(self.guild.id, self.husband.id, self.wife.id, completed=False)
         await interaction.response.edit_message(
             embed=self.embed(f"💔 **{interaction.user.display_name}** declined. The ceremony is off.",
                              color=ui.ERROR),
@@ -230,6 +237,8 @@ class CeremonyView(discord.ui.View):
         db.create_marriage(guild_id, self.husband.id, self.wife.id, time.time())
         req = db.find_pending_family_request(guild_id, "marriage", self.husband.id, self.wife.id)
         if req is not None:
+            # The wedding happened: the proposal ring settles with the recipient.
+            family.settle_proposal_ring(guild_id, req)
             db.set_family_request_status(req["id"], "done")
             await self.cog._refresh_board(self.guild)
         await interaction.response.edit_message(
@@ -248,11 +257,15 @@ class CeremonyView(discord.ui.View):
             await interaction.channel.send(embed=embed)
 
     async def on_timeout(self):
-        if self.done or self.message is None:
+        if self.done:
             return
         self.done = True
         for child in self.children:
             child.disabled = True
+        # The wedding didn't happen: the proposal ring goes back to the proposer.
+        self.cog._ceremony_ring(self.guild.id, self.husband.id, self.wife.id, completed=False)
+        if self.message is None:
+            return
         try:
             await self.message.edit(
                 embed=self.embed("⌛ The ceremony timed out — not everyone said “I do”.",
@@ -532,6 +545,20 @@ class Marriage(commands.Cog):
 
     # ---------- shared flows (slash + prefix) ----------
 
+    def _ceremony_ring(self, guild_id: int, husband_id: int, wife_id: int, completed: bool):
+        """Settle or return the ring the couple's pending marriage
+        request moved: a completed ceremony leaves it with the
+        recipient; a ceremony that ends any other way (declined,
+        timed out, called off) hands it back to the proposer. A
+        ceremony run with no request behind it moves nothing."""
+        req = db.find_pending_family_request(guild_id, "marriage", husband_id, wife_id)
+        if req is None:
+            return
+        if completed:
+            family.settle_proposal_ring(guild_id, req)
+        else:
+            family.return_proposal_ring(guild_id, req)
+
     async def file_marry_request(self, guild: discord.Guild, requester, partner):
         """Returns (text, refused)."""
         guild_id = guild.id
@@ -539,6 +566,12 @@ class Marriage(commands.Cog):
             return "You can't marry yourself.", True
         if getattr(partner, "bot", False):
             return "Bots can't marry.", True
+        # The ring gate comes FIRST, before the cheating logic: a
+        # proposal that never files for want of a ring is not an
+        # attempt, and must never draw the cheating penalty.
+        if not family.owns_ring(guild_id, requester.id):
+            return ("💍 You need a **Wedding Ring** to propose — buy one in /shop first. "
+                    "When you propose, the ring goes to your partner."), True
         cheaters, couple = self._married_blockers(guild_id, requester, partner)
         if couple:
             return "You two are already married — to each other. 💍", True
@@ -552,8 +585,14 @@ class Marriage(commands.Cog):
         if db.find_pending_family_request(guild_id, "marriage", requester.id, partner.id):
             return "There's already a marriage request open for you two — a mod will pick it up.", True
         req_id = db.create_family_request(guild_id, "marriage", requester.id, partner.id)
+        # Filing IS the proposal: one of the proposer's rings moves to
+        # the partner right now, labeled with the proposer. It settles
+        # there if the wedding completes and comes back if it doesn't.
+        family.give_proposal_ring(guild_id, db.get_family_request(req_id))
         cfg = family.marriage_cfg(guild_id)
         text = (f"💍 **Marriage request #{req_id} filed** — {requester.mention} + {partner.mention}\n"
+                f"💍 Your **Wedding Ring** went to {partner.mention} with the proposal — "
+                f"it comes back to you if the wedding doesn't happen.\n"
                 f"{family.requirements_text(guild_id)}\n"
                 f"A mod will pick it up and run the ceremony with /marryusers.")
         if cfg_for(guild_id)["shop"]["staff_channel_id"]:

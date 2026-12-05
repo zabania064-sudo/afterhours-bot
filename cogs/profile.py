@@ -96,7 +96,11 @@ class Profile(commands.Cog):
         embed.add_field(name="Personal role", value=role.name if role else "—", inline=True)
         owned = db.get_user_items(guild.id, member.id)
         names = {i["id"]: i["name"] for i in CONFIG["shop"]["items"]}
-        collection = ", ".join(names.get(i, i) for i in owned) if owned else "—"
+        parts = [names.get(i, i) for i in owned]
+        # Rings are per-instance, not collectibles: each gifted ring is
+        # its own entry, labeled with who it came from.
+        parts += family.ring_labels(guild.id, member.id)
+        collection = ", ".join(parts) if parts else "—"
         embed.add_field(name="Collectibles", value=collection, inline=True)
         unlocked = db.get_unlocked(guild.id, member.id)
         by_id = {a["id"]: a for a in CONFIG["achievements"]}

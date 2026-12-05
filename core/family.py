@@ -271,6 +271,8 @@ def requirements_text(guild_id: int) -> str:
     return (f"**Marriage requirements** — both partners level **{cfg['marry_level']}**; "
             f"husband's bank **{cfg['marry_husband_bank']:,}** AHC; "
             f"wife's bank **{cfg['marry_wife_bank']:,}** AHC. "
+            f"The proposer needs a **Wedding Ring** from the shop — it goes to the partner "
+            f"on proposing. "
             f"After a divorce, both partners wait **{cfg['divorce_remarry_cooldown_days']} days** "
             f"before remarrying.")
 
@@ -284,8 +286,93 @@ def requirements_lines(guild_id: int) -> list[str]:
         f"Both partners: level **{cfg['marry_level']}** or higher",
         f"Husband's bank: **{cfg['marry_husband_bank']:,}** AHC",
         f"Wife's bank: **{cfg['marry_wife_bank']:,}** AHC",
+        "Proposer needs a **Wedding Ring** from the shop — it goes to the partner on proposing",
         f"After a divorce, both partners wait **{cfg['divorce_remarry_cooldown_days']} days** before remarrying",
     ]
+
+
+# ---------------- wedding rings ----------------
+# A proposal costs the proposer one Wedding Ring (bought in the shop).
+# Filing moves the ring to the partner immediately, labeled with the
+# proposer; the request row remembers WHICH ring it moved. A ceremony
+# that completes settles the gift; one that doesn't (declined, timed
+# out, called off) hands the ring back. Divorce never moves it — it
+# was a gift — so remarrying takes a fresh ring like any proposal.
+
+RING_ITEM_ID = "wedding_ring"
+
+
+def ring_count(guild_id: int, user_id: int) -> int:
+    return db.count_rings(guild_id, user_id)
+
+
+def owns_ring(guild_id: int, user_id: int) -> bool:
+    return ring_count(guild_id, user_id) > 0
+
+
+def _request_ring_id(request_row) -> int | None:
+    try:
+        return request_row["ring_id"]
+    except (IndexError, KeyError, TypeError):
+        return None
+
+
+def give_proposal_ring(guild_id: int, request_row) -> int | None:
+    """Move one of the proposer's rings to the partner and link it to
+    the request. Returns the ring id, or None when the proposer holds
+    no ring (the filing gate normally refuses before this runs)."""
+    ring = db.pick_ring_to_give(guild_id, request_row["user_id"])
+    if ring is None:
+        return None
+    db.transfer_ring(ring["id"], request_row["partner_id"], request_row["user_id"])
+    db.set_family_request_ring(request_row["id"], ring["id"])
+    return ring["id"]
+
+
+def return_proposal_ring(guild_id: int, request_row) -> bool:
+    """Hand the request's ring back to the proposer (the ceremony
+    didn't complete). True when a ring actually moved — it stays put
+    if the partner no longer holds that ring."""
+    ring_id = _request_ring_id(request_row)
+    if ring_id is None:
+        return False
+    ring = db.get_ring(ring_id)
+    if ring is None or ring["owner_id"] != request_row["partner_id"]:
+        return False
+    db.return_ring(ring_id, request_row["user_id"])
+    return True
+
+
+def settle_proposal_ring(guild_id: int, request_row) -> None:
+    """The wedding completed: the ring stays with the recipient. If it
+    had been handed back after an earlier failed ceremony and this
+    retry completed, it is sent over again first — when the proposer
+    still holds it."""
+    ring_id = _request_ring_id(request_row)
+    if ring_id is None:
+        return
+    ring = db.get_ring(ring_id)
+    if ring is None:
+        return
+    if ring["owner_id"] == request_row["user_id"]:
+        db.transfer_ring(ring_id, request_row["partner_id"], request_row["user_id"])
+    if ring["owner_id"] in (request_row["user_id"], request_row["partner_id"]):
+        db.settle_ring(ring_id)
+
+
+def ring_labels(guild_id: int, user_id: int) -> list[str]:
+    """Profile display lines for a member's rings: shop-bought rings
+    group into one counted entry; every gifted ring is its own entry
+    labeled with who it came from."""
+    rings = db.get_rings(guild_id, user_id)
+    bought = sum(1 for r in rings if r["source_id"] is None)
+    labels = []
+    if bought == 1:
+        labels.append("Wedding Ring")
+    elif bought > 1:
+        labels.append(f"Wedding Ring ×{bought}")
+    labels += [f"Wedding Ring - <@{r['source_id']}>" for r in rings if r["source_id"] is not None]
+    return labels
 
 
 # ---------------- merge + divorce ----------------
