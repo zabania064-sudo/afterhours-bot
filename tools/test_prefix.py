@@ -387,7 +387,8 @@ def main():
           all(i not in items_for(G) for i in
               ("seasonal_role", "voice_channel", "featured_member",
                "emoji_suggestion", "moon_charm", "golden_badge")))
-    check("shop categories trimmed", CATEGORIES == ["Personalization", "Roles"])
+    check("shop categories trimmed (plus the Rings shelf)",
+          CATEGORIES == ["Personalization", "Roles", "Rings"])
     U = member(4801, "Buyer")
     vip_role = SimpleNamespace(id=777, name="Night VIP")
     vip_guild = SimpleNamespace(id=G, get_role=FAKE_GUILD.get_role,

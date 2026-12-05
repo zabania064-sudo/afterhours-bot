@@ -678,36 +678,69 @@ def main():
           len(lines3) == 27 and "+5 more pending" in board3.description,
           f"lines={len(lines3)}")
 
-    print("== wedding ring: catalog, purchase, the gate ==")
+    print("== wedding rings: the seven-tier catalog ==")
     from core.settings import items_for
     from cogs.profile import Profile
     from cogs.shop import Shop
-    ring_spec = items_for(G).get("wedding_ring")
-    check("the ring is in the catalog as an instant item at the first-pass price",
-          ring_spec is not None and ring_spec["price"] == 2500
-          and ring_spec["kind"] == "wedding_ring" and ring_spec["name"] == "Wedding Ring",
-          str(ring_spec))
-    db.set_override(G, "price:wedding_ring", "3000")
-    check("the ring's price is staff-editable like every item's",
-          items_for(G)["wedding_ring"]["price"] == 3000)
-    db.clear_override(G, "price:wedding_ring")
-    check("the requirements carry the ring line, prose and list forms",
-          "Wedding Ring" in family.requirements_text(G)
-          and any("Wedding Ring" in line for line in family.requirements_lines(G)))
+    items = items_for(G)
+    check("the old single wedding_ring item is retired", "wedding_ring" not in items)
+    LADDER = [("ring_ivory_pearl", "Ivory Moon Pearl Ring", 10),
+              ("ring_azure_sapphire", "Azure Cascade Sapphire Ring", 100),
+              ("ring_red_ruby", "Red Bloom Ruby Ring", 1000),
+              ("ring_violet_amethyst", "Violet Hour Amethyst Ring", 10000),
+              ("ring_emerald_court", "Emerald Court Ring", 100000),
+              ("ring_golden_topaz", "Golden Hour Topaz Ring", 1000000),
+              ("ring_obsidian_diamond", "Obsidian Crown Diamond Ring", 10000000)]
+    check("all seven tiers are in the catalog with their names, prices and the instant ring kind",
+          all(items.get(t) is not None and items[t]["name"] == n and items[t]["price"] == p
+              and items[t]["kind"] == "wedding_ring" for t, n, p in LADDER),
+          str([items.get(t) for t, _n, _p in LADDER]))
+    check("family's tier catalog matches the ladder, gem words included",
+          family.RING_TIER_IDS == [t for t, _n, _p in LADDER]
+          and all(family.RING_TIER_NAMES[t] == n for t, n, _p in LADDER)
+          and family.RING_TIER_WORDS == {"pearl": "ring_ivory_pearl",
+                                         "sapphire": "ring_azure_sapphire",
+                                         "ruby": "ring_red_ruby",
+                                         "amethyst": "ring_violet_amethyst",
+                                         "emerald": "ring_emerald_court",
+                                         "topaz": "ring_golden_topaz",
+                                         "diamond": "ring_obsidian_diamond"})
+    check("/marryrequest offers the seven tiers as its ring choices",
+          [(c.name, c.value) for c in next(p for p in Marriage.marryrequest.parameters
+                                           if p.name == "ring").choices]
+          == [(n, t) for t, n, _p in LADDER])
+    db.set_override(G, "price:ring_red_ruby", "12000")
+    check("a tier's price is staff-editable like every item's",
+          items_for(G)["ring_red_ruby"]["price"] == 12000)
+    db.clear_override(G, "price:ring_red_ruby")
+    check("the requirements carry the any-tier ring line, prose and list forms",
+          "Wedding Ring (any tier)" in family.requirements_text(G)
+          and any("Wedding Ring (any tier)" in line for line in family.requirements_lines(G)))
+
+    print("== wedding rings: buying tiers lands them; labels group per tier ==")
     RB = 7501
-    set_user(RB, wallet=2600)
+    set_user(RB, wallet=110)
     text, refused, view = asyncio.run(Shop(None).purchase(
-        fake_guild, member(RB, "RingBuyer"), "wedding_ring", None))
-    check("the ring purchase is instant — no staff, no picker",
+        fake_guild, member(RB, "RingBuyer"), "ring_azure_sapphire", None))
+    check("a ring purchase is instant — no staff, no picker",
           not refused and view is None, text)
-    check("the purchase charges the config price", wallet(RB) == 100, f"wallet={wallet(RB)}")
-    check("the bought ring lands on the buyer, unlabeled",
-          family.ring_count(G, RB) == 1 and db.get_rings(G, RB)[0]["source_id"] is None)
-    set_user(RB, wallet=2500)
-    asyncio.run(Shop(None).purchase(fake_guild, member(RB, "RingBuyer"), "wedding_ring", None))
-    check("a member can hold several rings", family.ring_count(G, RB) == 2)
-    check("shop-bought rings group into one counted profile entry",
-          family.ring_labels(G, RB) == ["Wedding Ring ×2"], str(family.ring_labels(G, RB)))
+    check("the purchase charges the tier's config price", wallet(RB) == 10, f"wallet={wallet(RB)}")
+    check("the bought ring lands on the buyer, unlabeled, at its tier",
+          family.ring_count(G, RB) == 1 and db.get_rings(G, RB)[0]["source_id"] is None
+          and db.get_rings(G, RB)[0]["tier"] == "ring_azure_sapphire")
+    set_user(RB, wallet=10)
+    asyncio.run(Shop(None).purchase(fake_guild, member(RB, "RingBuyer"), "ring_ivory_pearl", None))
+    check("buying a second, different tier lands both",
+          family.ring_count(G, RB) == 2
+          and {r["tier"] for r in db.get_rings(G, RB)} == {"ring_azure_sapphire", "ring_ivory_pearl"})
+    check("shop-bought rings label per tier, cheapest tier first",
+          family.ring_labels(G, RB) == ["Ivory Moon Pearl Ring", "Azure Cascade Sapphire Ring"],
+          str(family.ring_labels(G, RB)))
+    set_user(RB, wallet=10)
+    asyncio.run(Shop(None).purchase(fake_guild, member(RB, "RingBuyer"), "ring_ivory_pearl", None))
+    check("two bought rings of one tier group into a counted entry",
+          family.ring_labels(G, RB) == ["Ivory Moon Pearl Ring ×2", "Azure Cascade Sapphire Ring"],
+          str(family.ring_labels(G, RB)))
 
     print("== wedding ring: a ringless proposal is refused, never a penalty ==")
     NP, NQ = 7511, 7512
@@ -740,6 +773,8 @@ def main():
     rings_q = db.get_rings(G, PQ)
     check("the partner holds the ring, labeled with the proposer",
           len(rings_q) == 1 and rings_q[0]["source_id"] == PP, str([dict(r) for r in rings_q]))
+    check("a ring minted without a tier reads as the legacy Azure tier",
+          rings_q[0]["tier"] == "ring_azure_sapphire", str(dict(rings_q[0])))
     req = db.find_pending_family_request(G, "marriage", PP, PQ)
     check("the request remembers which ring it moved",
           req is not None and req["ring_id"] == rings_q[0]["id"])
@@ -747,13 +782,13 @@ def main():
     req_fields = {f.name: f.value for f in box.fields}
     check("the filed request's requirements include the ring line",
           "Wedding Ring" in req_fields.get("Requirements", ""), str(req_fields))
-    check("the partner's ring labels read Wedding Ring - @proposer",
-          family.ring_labels(G, PQ) == [f"Wedding Ring - <@{PP}>"],
+    check("the partner's ring labels read <Tier> - @proposer",
+          family.ring_labels(G, PQ) == [f"Azure Cascade Sapphire Ring - <@{PP}>"],
           str(family.ring_labels(G, PQ)))
     prof = Profile(None).profile_embed(fake_guild, member(PQ, "Proposed"))
     prof_fields = {f.name: f.value for f in prof.fields}
     check("the labeled ring shows in the profile collection",
-          f"Wedding Ring - <@{PP}>" in prof_fields.get("Collectibles", ""),
+          f"Azure Cascade Sapphire Ring - <@{PP}>" in prof_fields.get("Collectibles", ""),
           prof_fields.get("Collectibles", ""))
     view = CeremonyView(cog, fake_guild, member(PP, "Proposer"), member(PQ, "Proposed"), timeout=300)
     asyncio.run(view.on_timeout())
@@ -802,8 +837,8 @@ def main():
     text, refused = asyncio.run(cog.file_marry_request(
         fake_guild, member(PQ, "Proposed"), member(PR, "Third")))
     check("a gifted ring can be proposed with", not refused, text)
-    check("the new recipient's label names the new giver",
-          family.ring_labels(G, PR) == [f"Wedding Ring - <@{PQ}>"],
+    check("the new recipient's label names the tier and the new giver",
+          family.ring_labels(G, PR) == [f"Azure Cascade Sapphire Ring - <@{PQ}>"],
           str(family.ring_labels(G, PR)))
     cog._ceremony_ring(G, PQ, PR, completed=False)
     restored = db.get_rings(G, PQ)
@@ -832,6 +867,38 @@ def main():
         fake_guild, member(DH, "Groom"), member(7543, "NewFlame")))
     check("a fresh proposal after divorce needs a fresh ring",
           refused and "Wedding Ring" in text, text)
+
+    print("== wedding rings: naming a tier sends THAT ring ==")
+    TP, TQ = 7561, 7562
+    db.add_ring(G, TP, tier="ring_ivory_pearl")
+    db.add_ring(G, TP, tier="ring_red_ruby")
+    text, refused = asyncio.run(cog.file_marry_request(
+        fake_guild, member(TP, "Tiered"), member(TQ, "Partner"), "ring_red_ruby"))
+    check("a proposal naming a tier files", not refused and "filed" in text, text)
+    check("the filing text names the ring that went", "Red Bloom Ruby Ring" in text, text)
+    rings_tq = db.get_rings(G, TQ)
+    check("the named tier is the ring that moved",
+          len(rings_tq) == 1 and rings_tq[0]["tier"] == "ring_red_ruby"
+          and rings_tq[0]["source_id"] == TP, str([dict(r) for r in rings_tq]))
+    check("the proposer's other tier stays home",
+          family.ring_count(G, TP) == 1 and db.get_rings(G, TP)[0]["tier"] == "ring_ivory_pearl")
+    check("the gifted label carries the tier name",
+          family.ring_labels(G, TQ) == [f"Red Bloom Ruby Ring - <@{TP}>"],
+          str(family.ring_labels(G, TQ)))
+    reqt = db.find_pending_family_request(G, "marriage", TP, TQ)
+    db.set_family_request_status(reqt["id"], "done")  # keep the queue clean
+    UP, UQ = 7571, 7572
+    db.add_ring(G, UP, tier="ring_ivory_pearl")
+    text, refused = asyncio.run(cog.file_marry_request(
+        fake_guild, member(UP, "Undertiered"), member(UQ, "Partner"), "ring_obsidian_diamond"))
+    check("naming a tier you don't own refuses, naming the ring",
+          refused and "Obsidian Crown Diamond Ring" in text, text)
+    check("the refused tier pick files nothing and moves nothing",
+          db.find_pending_family_request(G, "marriage", UP, UQ) is None
+          and family.ring_count(G, UP) == 1 and family.ring_count(G, UQ) == 0)
+    text, refused = asyncio.run(cog.file_marry_request(
+        fake_guild, member(UP, "Undertiered"), member(UQ, "Partner"), "ring_plastic"))
+    check("a made-up tier is refused too", refused and "not a ring tier" in text, text)
 
     print("== disown sibling: either side ends the bond, guards hold ==")
     check("disownsibling command is registered", Marriage.disownsibling.name == "disownsibling")
