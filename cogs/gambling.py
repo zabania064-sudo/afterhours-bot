@@ -12,6 +12,7 @@ from discord.ext import commands
 
 from core import db
 from core.config import CONFIG
+from core.family import is_restricted, restriction_text
 from core.progress import bump_missions, check_achievements, mission_suffix, unlock_suffix
 from core.settings import cfg_for
 
@@ -32,6 +33,8 @@ class Gambling(commands.Cog):
         is None on success. A bet above the max is CLAMPED to the max, never
         rejected (Grimm's rule): the game runs on the clamped amount, which
         every game message displays, and the wallet check uses it too."""
+        if is_restricted(interaction.guild_id, interaction.user.id):
+            return restriction_text(interaction.guild_id, interaction.user.id), bet
         limits = cfg_for(interaction.guild_id)["gambling"]
         if bet < limits["min_bet"]:
             return f"Minimum bet is **{limits['min_bet']:,}** {CODE}.", bet

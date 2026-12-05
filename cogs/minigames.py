@@ -16,6 +16,7 @@ from discord.ext import commands
 
 from core import db
 from core.config import CONFIG
+from core.family import is_restricted, restriction_text
 
 CODE = CONFIG["currency_code"]
 
@@ -130,6 +131,8 @@ class Minigames(commands.Cog):
     # intro text and stores the sent message on view.message.
 
     def start_quiz(self, guild_id: int, user):
+        if is_restricted(guild_id, user.id):
+            return restriction_text(guild_id, user.id), None
         left = self._cooldown_left(guild_id, user.id, "quiz", SOLO_COOLDOWN)
         if left:
             return self.cooldown_text("quiz", left), None
@@ -138,6 +141,8 @@ class Minigames(commands.Cog):
         return None, QuizView(self, self._ctx(guild_id, user), question, options, answer)
 
     def start_riddle(self, guild_id: int, user):
+        if is_restricted(guild_id, user.id):
+            return restriction_text(guild_id, user.id), None
         left = self._cooldown_left(guild_id, user.id, "riddle", SOLO_COOLDOWN)
         if left:
             return self.cooldown_text("riddle", left), None
@@ -146,6 +151,8 @@ class Minigames(commands.Cog):
         return None, RiddleView(self, self._ctx(guild_id, user), riddle_text, answers)
 
     def start_reaction(self, guild_id: int, user):
+        if is_restricted(guild_id, user.id):
+            return restriction_text(guild_id, user.id), None
         left = self._cooldown_left(guild_id, user.id, "reaction", SOLO_COOLDOWN)
         if left:
             return self.cooldown_text("reaction", left), None
@@ -153,6 +160,8 @@ class Minigames(commands.Cog):
         return None, ReactionView(self, self._ctx(guild_id, user))
 
     def challenge_tictactoe(self, guild_id: int, challenger, opponent):
+        if is_restricted(guild_id, challenger.id):
+            return restriction_text(guild_id, challenger.id), None
         if opponent.id == challenger.id:
             return "You can't play against yourself.", None
         if opponent.bot:
