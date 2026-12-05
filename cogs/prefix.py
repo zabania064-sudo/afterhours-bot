@@ -563,5 +563,26 @@ class Prefix(commands.Cog):
         await message.reply(embed=embed, file=file, mention_author=False)
 
 
+# ---- phase 5: interact prefix commands, generated from the config ----
+# One cmd_<action> per interact action, all funnelling into the Interact
+# cog's engine — dispatch is getattr-based, so setattr is enough.
+
+def _make_interact_cmd(action: str):
+    async def cmd(self, message: discord.Message, args: list[str], _action=action):
+        cog = self.bot.get_cog("Interact")
+        if cog is None:
+            return
+        target = message.mentions[0] if message.mentions else None
+        embed, error = await cog.do_interact(message.guild.id, message.author, target, _action)
+        if error is not None:
+            return await self._error(message, error)
+        await message.reply(embed=embed, mention_author=False)
+    return cmd
+
+
+for _action in CONFIG["interact"]["actions"]:
+    setattr(Prefix, f"cmd_{_action}", _make_interact_cmd(_action))
+
+
 async def setup(bot: commands.Bot):
     await bot.add_cog(Prefix(bot))
