@@ -44,7 +44,7 @@ class Help(commands.Cog):
             prefix_examples += ["ahc bal", "ahc daily", "ahc weekly", "ahc work", "ahc rank",
                                 "ahc pay @user 200", "ahc deposit 200", "ahc withdraw 200"]
         if 2 in enabled:
-            prefix_examples += ["ahc shop", "ahc buy moon_charm", "ahc profile", "ahc rep @user"]
+            prefix_examples += ["ahc shop", "ahc buy night_vip", "ahc profile", "ahc rep @user"]
         if 3 in enabled:
             prefix_examples += ["ahc cf 200 heads", "ahc bj 200", "ahc roulette 200 red", "ahc slots 200",
                                 "ahc dice 200", "ahc hl 200 higher", "ahc mine 200",

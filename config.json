@@ -399,55 +399,6 @@
         "kind": "auto_role",
         "role": "Night VIP",
         "description": "The exclusive Night VIP role. Staff create the role in the server first; buying assigns it instantly."
-      },
-      {
-        "id": "seasonal_role",
-        "name": "Seasonal Role",
-        "category": "Seasonal",
-        "price": 2500,
-        "kind": "auto_role",
-        "role": "Christmas 2026",
-        "description": "Limited-edition seasonal role. Edit the role name in config each season."
-      },
-      {
-        "id": "voice_channel",
-        "name": "Custom Voice Channel",
-        "category": "Privileges",
-        "price": 8000,
-        "kind": "request",
-        "description": "Your own voice channel, created on staff approval \u2014 you get manage rights on it."
-      },
-      {
-        "id": "featured_member",
-        "name": "Featured Member",
-        "category": "Privileges",
-        "price": 2000,
-        "kind": "request",
-        "description": "Get featured in the server featured channel. Staff post it on approval."
-      },
-      {
-        "id": "emoji_suggestion",
-        "name": "Custom Emoji Suggestion",
-        "category": "Privileges",
-        "price": 1000,
-        "kind": "request",
-        "description": "Submit an emoji for staff consideration. Put the emoji name in details."
-      },
-      {
-        "id": "moon_charm",
-        "name": "Moon Charm",
-        "category": "Collectibles",
-        "price": 1200,
-        "kind": "collectible",
-        "description": "A collectible moon charm for your profile."
-      },
-      {
-        "id": "golden_badge",
-        "name": "Golden Badge",
-        "category": "Collectibles",
-        "price": 5000,
-        "kind": "collectible",
-        "description": "A golden badge for your profile. Flex responsibly."
       }
     ]
   },

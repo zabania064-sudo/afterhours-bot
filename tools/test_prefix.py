@@ -107,7 +107,7 @@ def main():
           and is_command("ahc daily") and is_command("ahc inv"))
     check("unknown command is chat, not a command", not is_command("ahc frobnicate"))
     check("the full set counts as commands now", is_command("ahc slots 100") and is_command("ahc hl 100 higher")
-          and is_command("ahc trade @x 5") and is_command("ahc buy moon_charm") and is_command("ahc lb"))
+          and is_command("ahc trade @x 5") and is_command("ahc buy night_vip") and is_command("ahc lb"))
     check("staff commands stay slash-only", not is_command("ahc settings") and not is_command("ahc setupranks")
           and not is_command("ahc give 100"))
     check("bare ahc earns its XP like any word", not is_command("ahc"))
@@ -344,6 +344,10 @@ def main():
     print("== embed builders ==")
     M = member(4701, "Embed Tester")
     check("profile embed titles the member", Profile(None).profile_embed(FAKE_GUILD, M).title == "🌙 Embed Tester")
+    db.add_user_item(G, M.id, "moon_charm")
+    profile_fields = {f.name: f.value for f in Profile(None).profile_embed(FAKE_GUILD, M).fields}
+    check("profile renders an owned removed item by id, no crash",
+          "moon_charm" in profile_fields["Collectibles"])
     check("rank embed titles the member", Levels(None).rank_embed(G, M).title == "Embed Tester's rank")
     check("richest board title", Leaderboard(None).leaderboard_embed(G, "richest").title == "🏆 Richest members")
     check("level board title", Leaderboard(None).leaderboard_embed(G, "level").title == "🏆 Leaderboard: Highest level")
@@ -359,12 +363,28 @@ def main():
 
     print("== shop purchase flow ==")
     import asyncio
+    check("removed items are out of the catalog",
+          all(i not in items_for(G) for i in
+              ("seasonal_role", "voice_channel", "featured_member",
+               "emoji_suggestion", "moon_charm", "golden_badge")))
+    check("shop categories trimmed", CATEGORIES == ["Personalization", "Roles"])
     U = member(4801, "Buyer")
-    charm_price = items_for(G)["moon_charm"]["price"]
-    db.add_wallet(G, U.id, charm_price + 100)
+    vip_role = SimpleNamespace(id=777, name="Night VIP")
+    vip_guild = SimpleNamespace(id=G, get_role=FAKE_GUILD.get_role,
+                                get_channel=FAKE_GUILD.get_channel,
+                                me=FAKE_GUILD.me, roles=[vip_role])
+
+    async def _add_roles(role):
+        U.roles.append(role)
+    U.add_roles = _add_roles
+    vip_price = items_for(G)["night_vip"]["price"]
+    db.add_wallet(G, U.id, vip_price + 100)
     text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, U, "moon_charm", None))
-    check("collectible purchase lands", not refused and view is None
-          and "moon_charm" in db.get_user_items(G, U.id) and wallet(U.id) == 100)
+    check("buying a removed item refused, uncharged",
+          refused and view is None and wallet(U.id) == vip_price + 100)
+    text, refused, view = asyncio.run(Shop(None).purchase(vip_guild, U, "night_vip", None))
+    check("instant purchase lands", not refused and view is None
+          and vip_role in U.roles and wallet(U.id) == 100)
     role_price = items_for(G)["personal_role"]["price"]
     db.add_wallet(G, U.id, role_price)
     text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, U, "personal_role", "Night Owl"))
@@ -384,7 +404,7 @@ def main():
     check("claimable role returns the picker, still uncharged",
           not refused and view is not None and wallet(U2.id) == color_price)
     U3 = member(4803, "Broke")
-    text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, U3, "moon_charm", None))
+    text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, U3, "personal_role", "Night Owl"))
     check("broke buyer refused", refused and view is None and wallet(U3.id) == 0)
 
     print(f"\nALL {len(PASS)} CHECKS PASSED")

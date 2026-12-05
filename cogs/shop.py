@@ -249,7 +249,10 @@ class Shop(commands.Cog):
         is set only for the role-color self-claim step — the slash
         wrapper shows it ephemerally with `text` as the prompt, and
         nothing has been charged yet at that point."""
-        spec = items_for(guild.id)[item_id]
+        items = items_for(guild.id)
+        if item_id not in items:
+            return "That item isn't in the shop anymore.", True, None
+        spec = items[item_id]
         guild_id, user_id = guild.id, member.id
         user = db.get_user(guild_id, user_id)
 
@@ -424,11 +427,6 @@ class Shop(commands.Cog):
         if item_id == "nickname":
             await member.edit(nick=details[:32])
             return f"Nickname set to **{details[:32]}**."
-        if item_id == "voice_channel":
-            name = details[:100] or f"{member.display_name}'s channel"
-            overwrites = {member: discord.PermissionOverwrite(manage_channels=True, move_members=True)}
-            channel = await interaction.guild.create_voice_channel(name, overwrites=overwrites)
-            return f"Voice channel **{channel.name}** created — they can manage it."
         if item_id == "role_icon":
             role_id = db.get_personal_role(interaction.guild_id, member.id)
             role = interaction.guild.get_role(role_id) if role_id else None
@@ -436,10 +434,6 @@ class Shop(commands.Cog):
                 return "Approved — but they have no personal role, so staff should set the icon manually once they do."
             return ("Approved. Role icons need a boosted server (level 2) and an image — "
                     "staff can set it on the role from the details the buyer provided.")
-        if item_id == "featured_member":
-            return "Approved — staff: post their feature in the featured channel."
-        if item_id == "emoji_suggestion":
-            return "Approved — staff: add the suggested emoji from the details provided."
         return "Approved."
 
     @app_commands.command(name="deny", description="[Staff] Deny a shop request (buyer is refunded in full)")
