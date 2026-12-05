@@ -30,17 +30,17 @@ class Mining(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @app_commands.command(name="mining", description="Work the night mine for ores you can sell")
-    async def mining(self, interaction: discord.Interaction):
-        guild_id, user_id = interaction.guild_id, interaction.user.id
+    def do_mining(self, guild_id: int, user_id: int) -> tuple[str, bool]:
+        """One shift (cooldown check, roll, inventory, XP, missions),
+        shared by /mining and the prefix command. Returns (text,
+        cooling): cooling is True when the swing was refused by the
+        cooldown, so the slash wrapper can answer ephemerally."""
         user = db.get_user(guild_id, user_id)
         cfg = cfg_for(guild_id)["mining"]
         remaining = user["mine_last"] + cfg["cooldown_seconds"] - time.time()
         if remaining > 0:
             mins, secs = int(remaining // 60), int(remaining % 60)
-            await interaction.response.send_message(
-                f"⛏️ The shift bell hasn't rung yet. Swing again in **{mins}m {secs}s**.", ephemeral=True)
-            return
+            return f"⛏️ The shift bell hasn't rung yet. Swing again in **{mins}m {secs}s**.", True
         ore = loot.roll(cfg["ores"])
         gained = random.randint(cfg["xp"]["min"], cfg["xp"]["max"])
         new_level, _, _ = level_progress(user["xp"] + gained)
@@ -50,11 +50,15 @@ class Mining(commands.Cog):
                   xp=user["xp"] + gained, level=new_level)
         done = bump_missions(guild_id, user_id, "mine")
         newly = check_achievements(guild_id, user_id)
-        await interaction.response.send_message(
-            f"⛏️ You hauled out a {ore['emoji']} **{ore['name']}** ({ore['rarity']})! "
-            f"{QUIPS.get(ore['rarity'], '')}\n"
-            f"Worth **{ore['sell_price']:,}** AHC — keep it, /sell it, or /trade it. (+{gained} XP)"
-            + mission_suffix(done) + unlock_suffix(newly))
+        return (f"⛏️ You hauled out a {ore['emoji']} **{ore['name']}** ({ore['rarity']})! "
+                f"{QUIPS.get(ore['rarity'], '')}\n"
+                f"Worth **{ore['sell_price']:,}** AHC — keep it, /sell it, or /trade it. (+{gained} XP)"
+                + mission_suffix(done) + unlock_suffix(newly)), False
+
+    @app_commands.command(name="mining", description="Work the night mine for ores you can sell")
+    async def mining(self, interaction: discord.Interaction):
+        text, cooling = self.do_mining(interaction.guild_id, interaction.user.id)
+        await interaction.response.send_message(text, ephemeral=cooling)
 
 
 async def setup(bot: commands.Bot):

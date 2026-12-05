@@ -4,6 +4,7 @@ import random
 import secrets
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import discord
 from discord import app_commands
@@ -68,24 +69,99 @@ class Gambling(commands.Cog):
     async def _reject(self, interaction: discord.Interaction, error: str):
         await interaction.response.send_message(error, ephemeral=True)
 
+    @staticmethod
+    def _ctx(guild_id: int, user_id: int):
+        """A minimal interaction stand-in carrying the two fields the
+        bet/payout/settle helpers read — the same duck-typing the views
+        already use when they settle outside an interaction."""
+        return SimpleNamespace(guild_id=guild_id, user=SimpleNamespace(id=user_id))
+
+    def flip_coin(self, guild_id: int, user_id: int, choice: str, bet: int):
+        """One full coinflip round (bet, flip, payout, settle) with no
+        Discord I/O, shared by /coinflip and the prefix command.
+        Returns (error, bet, result, text); on error the rest is unused."""
+        ctx = self._ctx(guild_id, user_id)
+        err, bet = self._place_bet(ctx, bet)
+        if err:
+            return err, bet, None, None
+        result = random.choice(["heads", "tails"])
+        if result == choice:
+            self._payout(ctx, bet * 2)
+            payout = bet * 2
+            msg = f"🪙 The coin landed on **{result}** — you won **{bet * 2:,}** {CODE}!"
+        else:
+            payout = 0
+            msg = f"🪙 The coin landed on **{result}**. You lost **{bet:,}** {CODE}."
+        return None, bet, result, msg + self._settle(ctx, bet, payout)
+
+    def spin_roulette(self, guild_id: int, user_id: int, bet: int, pick: str,
+                      number: int | None = None):
+        """One roulette spin (validate, bet, spin, payout, settle) with
+        no Discord I/O, shared by /roulette and the prefix command.
+        Returns (error, bet, text)."""
+        if pick == "number" and (number is None or not 0 <= number <= 36):
+            return "For a single-number bet, give a number from 0 to 36.", bet, None
+        ctx = self._ctx(guild_id, user_id)
+        err, bet = self._place_bet(ctx, bet)
+        if err:
+            return err, bet, None
+        spin = random.randint(0, 36)
+        color = "🟢 green" if spin == 0 else ("🔴 red" if spin in RED_NUMBERS else "⚫ black")
+        if pick == "number":
+            won, mult, label = (spin == number), 36, f"number {number}"
+        elif pick == "red":
+            won, mult, label = spin in RED_NUMBERS, 2, "red"
+        elif pick == "black":
+            won, mult, label = spin != 0 and spin not in RED_NUMBERS, 2, "black"
+        elif pick == "even":
+            won, mult, label = spin != 0 and spin % 2 == 0, 2, "even"
+        else:
+            won, mult, label = spin % 2 == 1, 2, "odd"
+        if won:
+            payout = bet * mult
+            self._payout(ctx, payout)
+            msg = f"🎡 The ball lands on **{spin}** ({color}) — your **{label}** bet wins **{payout:,}** {CODE}!"
+        else:
+            payout = 0
+            msg = f"🎡 The ball lands on **{spin}** ({color}). Your **{label}** bet lost **{bet:,}** {CODE}."
+        return None, bet, msg + self._settle(ctx, bet, payout)
+
+    def start_blackjack(self, guild_id: int, user_id: int, bet: int):
+        """Deal a blackjack hand, shared by /blackjack and the prefix
+        command. Returns (error, bet, view, text): text is set when the
+        hand settles on the deal (blackjack or push) — the caller just
+        sends it; otherwise the caller sends the live view and stores
+        the sent message on view.message."""
+        ctx = self._ctx(guild_id, user_id)
+        err, bet = self._place_bet(ctx, bet)
+        if err:
+            return err, bet, None, None
+        deck = [(r, s) for s in SUITS for r in RANKS]
+        random.shuffle(deck)
+        player = [deck.pop(), deck.pop()]
+        dealer = [deck.pop(), deck.pop()]
+        view = BlackjackView(self, ctx, bet, player, dealer, deck)
+        if hand_value(player) == 21:
+            view.settled = True
+            if hand_value(dealer) == 21:
+                self._payout(ctx, bet)
+                return None, bet, view, (view.table_text(reveal=True, result="Both blackjack — push, bet refunded.")
+                                         + self._settle(ctx, bet, bet))
+            payout = int(bet * 2.5)
+            self._payout(ctx, payout)
+            return None, bet, view, (view.table_text(reveal=True, result=f"**BLACKJACK!** You win **{payout:,}** {CODE}!")
+                                     + self._settle(ctx, bet, payout))
+        return None, bet, view, None
+
     @app_commands.command(name="coinflip", description="Bet on heads or tails — win double")
     @app_commands.choices(choice=[
         app_commands.Choice(name="Heads", value="heads"),
         app_commands.Choice(name="Tails", value="tails"),
     ])
     async def coinflip(self, interaction: discord.Interaction, choice: app_commands.Choice[str], bet: int):
-        err, bet = self._place_bet(interaction, bet)
+        err, bet, result, msg = self.flip_coin(interaction.guild_id, interaction.user.id, choice.value, bet)
         if err:
             return await self._reject(interaction, err)
-        result = random.choice(["heads", "tails"])
-        if result == choice.value:
-            self._payout(interaction, bet * 2)
-            msg = f"🪙 The coin landed on **{result}** — you won **{bet * 2:,}** {CODE}!"
-            payout = bet * 2
-        else:
-            msg = f"🪙 The coin landed on **{result}**. You lost **{bet:,}** {CODE}."
-            payout = 0
-        msg += self._settle(interaction, bet, payout)
         flip_embed = discord.Embed(
             title="🪙 Flipping...",
             description=f"{interaction.user.mention} called **{choice.value}** for **{bet:,}** {CODE}...",
@@ -166,28 +242,11 @@ class Gambling(commands.Cog):
 
     @app_commands.command(name="blackjack", description="Play blackjack against the dealer — blackjack pays 3:2")
     async def blackjack(self, interaction: discord.Interaction, bet: int):
-        err, bet = self._place_bet(interaction, bet)
+        err, bet, view, text = self.start_blackjack(interaction.guild_id, interaction.user.id, bet)
         if err:
             return await self._reject(interaction, err)
-        deck = [(r, s) for s in SUITS for r in RANKS]
-        random.shuffle(deck)
-        player = [deck.pop(), deck.pop()]
-        dealer = [deck.pop(), deck.pop()]
-        view = BlackjackView(self, interaction, bet, player, dealer, deck)
-        if hand_value(player) == 21:
-            if hand_value(dealer) == 21:
-                view.settled = True
-                self._payout(interaction, bet)
-                await interaction.response.send_message(
-                    view.table_text(reveal=True, result="Both blackjack — push, bet refunded.")
-                    + self._settle(interaction, bet, bet))
-            else:
-                view.settled = True
-                payout = int(bet * 2.5)
-                self._payout(interaction, payout)
-                await interaction.response.send_message(
-                    view.table_text(reveal=True, result=f"**BLACKJACK!** You win **{payout:,}** {CODE}!")
-                    + self._settle(interaction, bet, payout))
+        if text is not None:
+            await interaction.response.send_message(text)
             return
         await interaction.response.send_message(view.table_text(reveal=False), view=view)
         view.message = await interaction.original_response()
@@ -202,31 +261,10 @@ class Gambling(commands.Cog):
     ])
     async def roulette(self, interaction: discord.Interaction, bet: int,
                        pick: app_commands.Choice[str], number: int | None = None):
-        if pick.value == "number" and (number is None or not 0 <= number <= 36):
-            return await self._reject(interaction, "For a single-number bet, give a number from 0 to 36.")
-        err, bet = self._place_bet(interaction, bet)
+        err, bet, msg = self.spin_roulette(interaction.guild_id, interaction.user.id, bet, pick.value, number)
         if err:
             return await self._reject(interaction, err)
-        spin = random.randint(0, 36)
-        color = "🟢 green" if spin == 0 else ("🔴 red" if spin in RED_NUMBERS else "⚫ black")
-        if pick.value == "number":
-            won, mult, label = (spin == number), 36, f"number {number}"
-        elif pick.value == "red":
-            won, mult, label = spin in RED_NUMBERS, 2, "red"
-        elif pick.value == "black":
-            won, mult, label = spin != 0 and spin not in RED_NUMBERS, 2, "black"
-        elif pick.value == "even":
-            won, mult, label = spin != 0 and spin % 2 == 0, 2, "even"
-        else:
-            won, mult, label = spin % 2 == 1, 2, "odd"
-        if won:
-            payout = bet * mult
-            self._payout(interaction, payout)
-            msg = f"🎡 The ball lands on **{spin}** ({color}) — your **{label}** bet wins **{payout:,}** {CODE}!"
-        else:
-            payout = 0
-            msg = f"🎡 The ball lands on **{spin}** ({color}). Your **{label}** bet lost **{bet:,}** {CODE}."
-        await interaction.response.send_message(msg + self._settle(interaction, bet, payout))
+        await interaction.response.send_message(msg)
 
     @app_commands.command(name="mine", description="Mines: reveal tiles, dodge the mines, cash out before you hit one")
     async def mine(self, interaction: discord.Interaction, bet: int):

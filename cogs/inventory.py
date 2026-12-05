@@ -31,10 +31,10 @@ class Inventory(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @app_commands.command(name="inventory", description="See the fish, ores and goods in your pack")
-    async def inventory(self, interaction: discord.Interaction, member: discord.Member | None = None):
-        member = member or interaction.user
-        rows = db.get_inventory(interaction.guild_id, member.id)
+    def inventory_embed(self, guild_id: int, member) -> discord.Embed:
+        """The pack as an embed, shared by /inventory and the prefix
+        command. `member` only needs .id and .display_name."""
+        rows = db.get_inventory(guild_id, member.id)
         embed = discord.Embed(title=f"🎒 {member.display_name}'s inventory", color=discord.Color.teal())
         if not rows:
             embed.description = "The pack is empty. /fish or /mining to fill it."
@@ -48,7 +48,12 @@ class Inventory(commands.Cog):
                 total += entry["sell_price"] * row["qty"]
             embed.description = "\n".join(lines)
             embed.set_footer(text=f"Sell value: {total:,} {CODE} • Shop collectibles live on /profile")
-        await interaction.response.send_message(embed=embed)
+        return embed
+
+    @app_commands.command(name="inventory", description="See the fish, ores and goods in your pack")
+    async def inventory(self, interaction: discord.Interaction, member: discord.Member | None = None):
+        member = member or interaction.user
+        await interaction.response.send_message(embed=self.inventory_embed(interaction.guild_id, member))
 
     @app_commands.command(name="sell", description="Sell fish or ores from your inventory for AHC")
     @app_commands.choices(item=_item_choices())

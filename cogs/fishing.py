@@ -30,17 +30,17 @@ class Fishing(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @app_commands.command(name="fish", description="Cast a line and catch something sellable")
-    async def fish(self, interaction: discord.Interaction):
-        guild_id, user_id = interaction.guild_id, interaction.user.id
+    def do_fish(self, guild_id: int, user_id: int) -> tuple[str, bool]:
+        """One cast (cooldown check, roll, inventory, XP, missions),
+        shared by /fish and the prefix command. Returns (text, cooling):
+        cooling is True when the cast was refused by the cooldown, so
+        the slash wrapper can answer ephemerally."""
         user = db.get_user(guild_id, user_id)
         cfg = cfg_for(guild_id)["fishing"]
         remaining = user["fish_last"] + cfg["cooldown_seconds"] - time.time()
         if remaining > 0:
             mins, secs = int(remaining // 60), int(remaining % 60)
-            await interaction.response.send_message(
-                f"🎣 Your line is still in the water. Reel again in **{mins}m {secs}s**.", ephemeral=True)
-            return
+            return f"🎣 Your line is still in the water. Reel again in **{mins}m {secs}s**.", True
         catch = loot.roll(cfg["catches"])
         gained = random.randint(cfg["xp"]["min"], cfg["xp"]["max"])
         new_level, _, _ = level_progress(user["xp"] + gained)
@@ -50,11 +50,15 @@ class Fishing(commands.Cog):
                   xp=user["xp"] + gained, level=new_level)
         done = bump_missions(guild_id, user_id, "fish")
         newly = check_achievements(guild_id, user_id)
-        await interaction.response.send_message(
-            f"🎣 You caught a {catch['emoji']} **{catch['name']}** ({catch['rarity']})! "
-            f"{QUIPS.get(catch['rarity'], '')}\n"
-            f"Worth **{catch['sell_price']:,}** AHC — keep it, /sell it, or /trade it. (+{gained} XP)"
-            + mission_suffix(done) + unlock_suffix(newly))
+        return (f"🎣 You caught a {catch['emoji']} **{catch['name']}** ({catch['rarity']})! "
+                f"{QUIPS.get(catch['rarity'], '')}\n"
+                f"Worth **{catch['sell_price']:,}** AHC — keep it, /sell it, or /trade it. (+{gained} XP)"
+                + mission_suffix(done) + unlock_suffix(newly)), False
+
+    @app_commands.command(name="fish", description="Cast a line and catch something sellable")
+    async def fish(self, interaction: discord.Interaction):
+        text, cooling = self.do_fish(interaction.guild_id, interaction.user.id)
+        await interaction.response.send_message(text, ephemeral=cooling)
 
 
 async def setup(bot: commands.Bot):
