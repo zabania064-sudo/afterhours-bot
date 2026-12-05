@@ -9,9 +9,10 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import db, loot, ui
+from core import db, loot, pickaxes, ui
 from core.config import CONFIG
 from core.progress import check_achievements, unlock_suffix
+from core.settings import cfg_for
 
 CODE = CONFIG["currency_code"]
 CATALOG = loot.catalog()
@@ -31,9 +32,7 @@ class Inventory(commands.Cog):
         command. `member` only needs .id and .display_name."""
         rows = db.get_inventory(guild_id, member.id)
         embed = ui.embed(title=f"🎒 {member.display_name}'s inventory")
-        if not rows:
-            embed.description = "The pack is empty. /fish or /mining to fill it."
-        else:
+        if rows:
             total = 0
             for row in rows:
                 entry = CATALOG.get(row["item_id"])
@@ -45,6 +44,24 @@ class Inventory(commands.Cog):
                     value=f"**{entry['sell_price'] * row['qty']:,}** {CODE} ({entry['sell_price']:,} each)",
                     inline=True)
             embed.set_footer(text=f"Sell value: {total:,} {CODE} • Shop collectibles live on /profile")
+        picks = db.get_pickaxes(guild_id, member.id)
+        if picks:
+            cfg = cfg_for(guild_id)
+            best = pickaxes.best_owned(cfg, picks)
+            by_id = {row["tier_id"]: row for row in picks}
+            lines = []
+            for tier in pickaxes.tiers(cfg):
+                row = by_id.get(tier["id"])
+                if row is None:
+                    continue
+                swinging = " · now swinging" if best is not None and best["id"] == tier["id"] else ""
+                lines.append(f"**{tier['name']}** ×{row['qty']} — active: "
+                             f"**{row['active_uses']}** uses left{swinging}")
+            embed.add_field(name="⛏️ Pickaxes", value="\n".join(lines), inline=False)
+        if not rows and not picks:
+            embed.description = "The pack is empty. /fish or /mining to fill it."
+        elif not rows:
+            embed.description = "No fish or ores yet. /fish or /mining to fill the pack."
         return embed
 
     def sell_item(self, guild_id: int, user_id: int, item_id: str, quantity: int) -> tuple[str, bool]:

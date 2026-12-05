@@ -10,7 +10,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import db, ui
+from core import db, pickaxes, ui
 from core import items as registry
 from core.config import CONFIG
 from core.settings import cfg_for, items_for
@@ -442,6 +442,23 @@ class Shop(commands.Cog):
             return (f"💍 **{spec['name']}** is yours — it shows in your profile's collection. "
                     f"Propose with /marryrequest and it goes to your partner, labeled with your "
                     f"name; if the wedding doesn't happen, it comes back to you.")
+        if kind == "pickaxe":
+            # Pickaxes are consumable stacks (quantity + the in-hand
+            # one's durability), so they live in the pickaxes table,
+            # not in user_items. Stats come from mining.pickaxes.
+            cfg = cfg_for(guild.id)
+            tier = pickaxes.tier_by_id(cfg, spec["id"])
+            if tier is None:
+                raise RuntimeError(f"no pickaxe tier configured for {spec['id']}")
+            best = pickaxes.best_owned(cfg, db.get_pickaxes(guild.id, member.id))
+            row = db.add_pickaxe(guild.id, member.id, spec["id"], tier["durability"])
+            note = ""
+            if best is not None and best["tier"] > tier["tier"]:
+                note = (f" Your **{best['name']}** is still the one that will swing — "
+                        f"this one waits its turn.")
+            return (f"⛏️ **{spec['name']}** is yours — {tier['durability']} swings in it "
+                    f"(you now hold {row['qty']} of this tier). Your best pickaxe swings "
+                    f"on its own when you /mining.{note}")
         raise RuntimeError(f"unknown item kind {kind}")
 
     # ---------------- staff approval flow ----------------

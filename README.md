@@ -37,6 +37,14 @@ phases are live; a phase's commands don't exist in the server until it's approve
   prices), /sell and /sellall convert them to AHC, and /trade swaps items
   and AHC between members — the other side accepts or declines, and the
   swap itself is one atomic database transaction *(built)*
+- **Pickaxes (2026-12-05):** six shop tiers (Wooden → Obsidian, the
+  `mining.pickaxes` table) scale mining: the best owned tier swings
+  automatically with a shorter cooldown, an XP multiplier and luck that
+  fattens the rare half of the ore table. Pickaxes are consumable
+  stacks: each has a durability in swings (25 → 800), at zero it breaks
+  mid-output and the next one takes over; bare hands keep the old base
+  rates. /inventory shows each stack's count and the active one's
+  remaining uses; the catalogue lists them under Tools.
 - **Phase 5 — marriage, family & interact (BUILT 2026-12-05):** the
   marriage system (a customer's spec): /marryrequest files a request —
   with the requirements printed on it — to the staff board; a mod runs
@@ -117,7 +125,7 @@ phases are live; a phase's commands don't exist in the server until it's approve
   normalized list (id, name, category, buy/sell price, source), so no
   surface keeps its own copy of an item. Every entry also carries a
   **catalogue number** — its position in the listing (Shop, Rings,
-  Fishing, Mining; config order inside each), stable across restarts.
+  Fishing, Mining, Tools; config order inside each), stable across restarts.
   **/catalogue** (prefix `ahc catalogue [category|search]`) browses it
   in a paged embed with category and search filters; every entry shows
   its #number and its item id in backticks for copying, its price or

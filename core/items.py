@@ -10,28 +10,30 @@ in config shows up on every surface at once. The catalogue (/catalogue),
 Entry shape:
     id          the stable item id ("ring_red_ruby", "moonfish")
     name        display name
-    category    the catalogue bucket: "Shop", "Rings", "Fishing", "Mining"
+    category    the catalogue bucket: "Shop", "Rings", "Fishing",
+                "Mining", "Tools"
     description one line of flavor / what it does
     buy_price   AHC to buy one, or None when it isn't sold
     sell_price  AHC it sells for, or None when it can't be sold
     source      how you get it — the same token as category
     emoji       display emoji when the source table carries one, else ""
     number      the catalogue number (#1, #2, …) — the entry's position
-                in all_items() order (Shop, Rings, Fishing, Mining;
-                config order inside each), so it is stable across
-                restarts and /buy accepts it ("#3" or "3")
+                in all_items() order (Shop, Rings, Fishing, Mining,
+                Tools; config order inside each), so it is stable
+                across restarts and /buy accepts it ("#3" or "3")
 """
 from core import family, loot
 from core.config import CONFIG
 
 _CODE = CONFIG["currency_code"]
 
-CATEGORIES = ["Shop", "Rings", "Fishing", "Mining"]
+CATEGORIES = ["Shop", "Rings", "Fishing", "Mining", "Tools"]
 
 
 def _shop_entry(item: dict) -> dict:
     is_ring = item.get("kind") == "wedding_ring" or item["id"] in family.RING_TIER_IDS
-    bucket = "Rings" if is_ring else "Shop"
+    is_tool = item.get("kind") == "pickaxe"
+    bucket = "Rings" if is_ring else "Tools" if is_tool else "Shop"
     return {
         "id": item["id"],
         "name": item["name"],
@@ -40,7 +42,7 @@ def _shop_entry(item: dict) -> dict:
         "buy_price": item["price"],
         "sell_price": None,
         "source": bucket,
-        "emoji": "💍" if is_ring else "",
+        "emoji": "💍" if is_ring else "⛏️" if is_tool else "",
     }
 
 
@@ -172,6 +174,8 @@ def obtain_text(entry: dict) -> str:
     """The short "how do you get it" phrase for a catalogue line."""
     if entry["source"] == "Rings":
         return "Buy in /shop (Rings shelf)"
+    if entry["source"] == "Tools":
+        return "Buy in /shop (Tools shelf)"
     if entry["source"] == "Shop":
         return "Buy in /shop"
     if entry["source"] == "Fishing":
