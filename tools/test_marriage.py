@@ -21,7 +21,7 @@ from core import db  # noqa: E402
 SCRATCH = tempfile.mkdtemp(prefix="ahc-test-", dir=str(Path.home() / "workspace"))
 db.DB_PATH = Path(SCRATCH) / "test.db"
 
-from core import family, tree  # noqa: E402
+from core import family, tree, ui  # noqa: E402
 from core.config import CONFIG  # noqa: E402
 from core.prefix import canonical, is_command  # noqa: E402
 from cogs.economy import Economy  # noqa: E402
@@ -308,12 +308,64 @@ def main():
     print("== prefix wiring ==")
     for word in ("marryrequest", "havechild", "adopt", "divorcerequest", "familytree", "mergebank"):
         check(f"ahc {word} resolves", canonical(word) == word)
+    check("ahc marry is short for marryrequest", canonical("marry") == "marryrequest")
+    check("ahc divorce is short for divorcerequest", canonical("divorce") == "divorcerequest")
     check("marriage prefix lines count as commands", is_command("ahc adopt @x") and is_command("ahc mergebank"))
+    check("alias lines count as commands too", is_command("ahc marry @x") and is_command("ahc divorce"))
     check("phase 5 enabled", 5 in CONFIG["enabled_phases"])
     check("marriage numbers live in config",
           MC["marry_level"] == 10 and MC["marry_husband_bank"] == 15000 and MC["marry_wife_bank"] == 5000
           and MC["adopt_level"] == 15 and MC["adopt_bank"] == 20000 and MC["divorce_penalty"] == 20000
           and MC["divorce_min_days"] == 7 and MC["cheat_fine"] == 50000 and MC["cheat_restrict_days"] == 1)
+
+    print("== design pass: request filings are structured embeds ==")
+    cog = Marriage(None)
+    fake_guild = SimpleNamespace(id=G)
+    H9, W9 = 7201, 7202
+    text, refused = asyncio.run(cog.file_marry_request(
+        fake_guild, member(H9, "Filer"), member(W9, "Partner")))
+    box = cog.marry_request_embed(G, member(H9, "Filer"), member(W9, "Partner"), text, refused)
+    fields = {f.name: f.value for f in box.fields}
+    check("marry filing title carries the request id",
+          not refused and box.title is not None and "filed" in box.title and "#" in box.title,
+          str(box.title))
+    check("marry filing has Couple / Requirements / Next step fields",
+          {"Couple", "Requirements", "Next step"} <= set(fields), str(set(fields)))
+    check("marry filing lists requirements one per line",
+          "level **10**" in fields["Requirements"] and "15,000" in fields["Requirements"]
+          and "5,000" in fields["Requirements"] and fields["Requirements"].count("\n") >= 3,
+          fields.get("Requirements", ""))
+    check("marry filing names the couple",
+          f"<@{H9}>" in fields["Couple"] and f"<@{W9}>" in fields["Couple"], fields.get("Couple", ""))
+    filed = db.find_pending_family_request(G, "marriage", H9, W9)
+    db.set_family_request_status(filed["id"], "done")  # keep the queue clean
+    text, refused = asyncio.run(cog.file_marry_request(
+        fake_guild, member(H9, "Filer"), member(H9, "Filer")))
+    box = cog.marry_request_embed(G, member(H9, "Filer"), member(H9, "Filer"), text, refused)
+    check("refused filing is a red result box carrying the reason",
+          refused and box.color == ui.ERROR and box.description == text,
+          f"{box.color} {box.description}")
+    H10, W10, X10 = 7211, 7212, 7213
+    set_user(H10, wallet=60000)
+    db.create_marriage(G, H10, W10, time.time())
+    text, refused = asyncio.run(cog.file_marry_request(
+        fake_guild, member(H10, "Married"), member(X10, "Third")))
+    box = cog.marry_request_embed(G, member(H10, "Married"), member(X10, "Third"), text, refused)
+    fields = {f.name: f.value for f in box.fields}
+    check("cheating notice is a titled box with a Penalties field",
+          not refused and box.title is not None and "cheating" in box.title
+          and f"<@{H10}>" in fields.get("Penalties applied", ""),
+          f"{box.title} {fields}")
+    H11, W11 = 7221, 7222
+    db.create_marriage(G, H11, W11, time.time() - 30 * 86400)
+    text, refused = asyncio.run(cog.file_divorce_request(fake_guild, member(H11, "Leaver")))
+    box = cog.divorce_request_embed(fake_guild, member(H11, "Leaver"), text, refused)
+    fields = {f.name: f.value for f in box.fields}
+    check("divorce filing is structured: couple, cost, next step",
+          not refused and box.title is not None and "filed" in box.title
+          and f"<@{H11}>" in fields.get("Couple", "") and f"<@{W11}>" in fields.get("Couple", "")
+          and "20,000" in fields.get("Cost", "") and "Next step" in fields,
+          f"{box.title} {fields}")
 
     print(f"\nALL {len(PASS)} CHECKS PASSED")
 

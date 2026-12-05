@@ -17,9 +17,10 @@ from core import db  # noqa: E402
 SCRATCH = tempfile.mkdtemp(prefix="ahc-test-", dir=str(Path.home() / "workspace"))
 db.DB_PATH = Path(SCRATCH) / "test.db"
 
-from core import loot  # noqa: E402
+from core import loot, ui  # noqa: E402
 from core.config import CONFIG  # noqa: E402
 from core.prefix import canonical, is_command, parse  # noqa: E402
+from core.progress import mission_suffix, unlock_suffix  # noqa: E402
 from core.settings import items_for  # noqa: E402
 from cogs.prefix import parse_amount, parse_bet  # noqa: E402
 from cogs.gambling import Gambling  # noqa: E402
@@ -425,6 +426,57 @@ def main():
     U3 = member(4803, "Broke")
     text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, U3, "personal_role", "Night Owl"))
     check("broke buyer refused", refused and view is None and wallet(U3.id) == 0)
+
+    print("== design pass: aliases, money, reward boxes ==")
+    check("ahc marry resolves to marryrequest", canonical("marry") == "marryrequest")
+    check("ahc divorce resolves to divorcerequest", canonical("divorce") == "divorcerequest")
+    check("full marriage names keep working",
+          canonical("marryrequest") == "marryrequest" and canonical("divorcerequest") == "divorcerequest")
+    check("alias lines count as commands (no chat XP)",
+          is_command("ahc marry @x") and is_command("ahc divorce"))
+    check("money is a plain grouped number + AHC, no moon bullet",
+          ui.money(6251) == "**6,251** AHC" and "🌙" not in ui.money(6251))
+    embed = Economy(None).balance_embed(G, fake_member)
+    check("balance values carry no moon glyph",
+          all("🌙" not in f.value for f in embed.fields), str([f.value for f in embed.fields]))
+    rich_text = ("Daily reward claimed: **500** AHC"
+                 + unlock_suffix([{"name": "First Steps", "reward": 250}])
+                 + mission_suffix([{"name": "Chatterbox", "reward": 100}]))
+    box = ui.result(rich_text, title="📅 Daily reward")
+    box_fields = {f.name: f.value for f in box.fields}
+    check("result box lifts achievements out of the body",
+          box.description is not None and "Achievement unlocked" not in box.description
+          and "First Steps" in box_fields.get("🏆 Achievements unlocked", "")
+          and "+250 AHC" in box_fields["🏆 Achievements unlocked"], str(box_fields))
+    check("result box batches missions into their own field",
+          "Chatterbox" in box_fields.get("🗺️ Missions complete", ""), str(box_fields))
+    two = ui.rewards_embed([{"name": "First Steps", "reward": 250},
+                            {"name": "Big Spender", "reward": 500}], [])
+    check("rewards embed batches two unlocks into one field",
+          two is not None and len(two.fields) == 1
+          and "First Steps" in two.fields[0].value and "Big Spender" in two.fields[0].value)
+    check("rewards embed is None when nothing was earned", ui.rewards_embed([], []) is None)
+    U = 4501
+    db.add_inventory(G, U, "moonfish", 2)
+    db.add_inventory(G, U, "coal", 1)
+    inv = Inventory(None).inventory_embed(G, member(U, "Packrat"))
+    inv_names = [f.name for f in inv.fields]
+    check("inventory renders items as a field grid",
+          any("Moonfish" in n for n in inv_names) and any("Coal" in n for n in inv_names),
+          str(inv_names))
+    check("inventory footer carries the sell value",
+          inv.footer.text is not None and "Sell value:" in inv.footer.text, str(inv.footer.text))
+    P, T = member(4502, "Giver"), member(4503, "Taker")
+    db.add_inventory(G, P.id, "moonfish", 1)
+    err, view = Trading(None).make_offer(G, P, T, your_items={"moonfish": 1})
+    offer_box = view.embed() if view is not None else None
+    check("trade offer embed shows both sides as fields",
+          err is None and offer_box is not None
+          and [f.name for f in offer_box.fields] == ["Giver gives", "Taker gives"],
+          str([f.name for f in offer_box.fields]) if offer_box else str(err))
+    done_box = view.embed("✅ **Trade complete.**") if view is not None else None
+    check("trade outcome rides as a Status field",
+          done_box is not None and done_box.fields[-1].name == "Status")
 
     print(f"\nALL {len(PASS)} CHECKS PASSED")
 
