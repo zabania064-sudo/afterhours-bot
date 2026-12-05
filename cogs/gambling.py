@@ -153,6 +153,84 @@ class Gambling(commands.Cog):
                                      + self._settle(ctx, bet, payout))
         return None, bet, view, None
 
+    def play_slots(self, guild_id: int, user_id: int, bet: int):
+        """One slots spin (bet, reels, payout, settle) with no Discord
+        I/O, shared by /slots and the prefix command.
+        Returns (error, bet, text)."""
+        ctx = self._ctx(guild_id, user_id)
+        err, bet = self._place_bet(ctx, bet)
+        if err:
+            return err, bet, None
+        reels = [random.choice(SLOT_SYMBOLS) for _ in range(3)]
+        display = " | ".join(reels)
+        payout = 0
+        if reels[0] == reels[1] == reels[2]:
+            payout = bet * SLOT_PAYOUTS[reels[0]]
+            self._payout(ctx, payout)
+            msg = f"🎰 {display}\n**JACKPOT!** Three {reels[0]} — you won **{payout:,}** {CODE}!"
+        elif reels[0] == reels[1] or reels[1] == reels[2] or reels[0] == reels[2]:
+            payout = int(bet * 1.2)
+            self._payout(ctx, payout)
+            msg = f"🎰 {display}\nA pair! You won **{payout:,}** {CODE}."
+        else:
+            msg = f"🎰 {display}\nNo match. You lost **{bet:,}** {CODE}."
+        return None, bet, msg + self._settle(ctx, bet, payout)
+
+    def play_dice(self, guild_id: int, user_id: int, bet: int):
+        """One dice roll against the house, shared by /dice and the
+        prefix command. Returns (error, bet, text)."""
+        ctx = self._ctx(guild_id, user_id)
+        err, bet = self._place_bet(ctx, bet)
+        if err:
+            return err, bet, None
+        mine, house = random.randint(1, 6), random.randint(1, 6)
+        if mine > house:
+            payout = bet * 2
+            self._payout(ctx, payout)
+            msg = f"🎲 You rolled **{mine}**, house rolled **{house}** — you won **{payout:,}** {CODE}!"
+        elif mine == house:
+            payout = bet
+            self._payout(ctx, payout)
+            msg = f"🎲 You rolled **{mine}**, house rolled **{house}** — tie, bet refunded."
+        else:
+            payout = 0
+            msg = f"🎲 You rolled **{mine}**, house rolled **{house}**. You lost **{bet:,}** {CODE}."
+        return None, bet, msg + self._settle(ctx, bet, payout)
+
+    def play_highlow(self, guild_id: int, user_id: int, guess: str, bet: int):
+        """One high-low round; guess is "higher" or "lower". Shared by
+        /highlow and the prefix command. Returns (error, bet, text)."""
+        ctx = self._ctx(guild_id, user_id)
+        err, bet = self._place_bet(ctx, bet)
+        if err:
+            return err, bet, None
+        first = random.randint(1, 100)
+        second = random.randint(1, 100)
+        while second == first:
+            second = random.randint(1, 100)
+        correct = (second > first) == (guess == "higher")
+        if correct:
+            payout = int(bet * 1.9)
+            self._payout(ctx, payout)
+            msg = (f"🔢 First number: **{first}** → next: **{second}**. "
+                   f"You guessed right — won **{payout:,}** {CODE}!")
+        else:
+            payout = 0
+            msg = (f"🔢 First number: **{first}** → next: **{second}**. "
+                   f"Wrong call — lost **{bet:,}** {CODE}.")
+        return None, bet, msg + self._settle(ctx, bet, payout)
+
+    def start_mines(self, guild_id: int, user_id: int, bet: int):
+        """Place the bet and build the mines board, shared by /mine and
+        the prefix command. Returns (error, bet, view): the caller sends
+        view.board_text() with the view and stores the sent message on
+        view.message."""
+        ctx = self._ctx(guild_id, user_id)
+        err, bet = self._place_bet(ctx, bet)
+        if err:
+            return err, bet, None
+        return None, bet, MinesView(self, ctx, bet, MINES_COUNT)
+
     @app_commands.command(name="coinflip", description="Bet on heads or tails — win double")
     @app_commands.choices(choice=[
         app_commands.Choice(name="Heads", value="heads"),
@@ -178,42 +256,17 @@ class Gambling(commands.Cog):
 
     @app_commands.command(name="slots", description="Spin the slot machine")
     async def slots(self, interaction: discord.Interaction, bet: int):
-        err, bet = self._place_bet(interaction, bet)
+        err, bet, msg = self.play_slots(interaction.guild_id, interaction.user.id, bet)
         if err:
             return await self._reject(interaction, err)
-        reels = [random.choice(SLOT_SYMBOLS) for _ in range(3)]
-        display = " | ".join(reels)
-        payout = 0
-        if reels[0] == reels[1] == reels[2]:
-            payout = bet * SLOT_PAYOUTS[reels[0]]
-            self._payout(interaction, payout)
-            msg = f"🎰 {display}\n**JACKPOT!** Three {reels[0]} — you won **{payout:,}** {CODE}!"
-        elif reels[0] == reels[1] or reels[1] == reels[2] or reels[0] == reels[2]:
-            payout = int(bet * 1.2)
-            self._payout(interaction, payout)
-            msg = f"🎰 {display}\nA pair! You won **{payout:,}** {CODE}."
-        else:
-            msg = f"🎰 {display}\nNo match. You lost **{bet:,}** {CODE}."
-        await interaction.response.send_message(msg + self._settle(interaction, bet, payout))
+        await interaction.response.send_message(msg)
 
     @app_commands.command(name="dice", description="Roll a die against the house — higher roll wins double")
     async def dice(self, interaction: discord.Interaction, bet: int):
-        err, bet = self._place_bet(interaction, bet)
+        err, bet, msg = self.play_dice(interaction.guild_id, interaction.user.id, bet)
         if err:
             return await self._reject(interaction, err)
-        mine, house = random.randint(1, 6), random.randint(1, 6)
-        if mine > house:
-            payout = bet * 2
-            self._payout(interaction, payout)
-            msg = f"🎲 You rolled **{mine}**, house rolled **{house}** — you won **{payout:,}** {CODE}!"
-        elif mine == house:
-            payout = bet
-            self._payout(interaction, payout)
-            msg = f"🎲 You rolled **{mine}**, house rolled **{house}** — tie, bet refunded."
-        else:
-            payout = 0
-            msg = f"🎲 You rolled **{mine}**, house rolled **{house}**. You lost **{bet:,}** {CODE}."
-        await interaction.response.send_message(msg + self._settle(interaction, bet, payout))
+        await interaction.response.send_message(msg)
 
     @app_commands.command(name="highlow", description="A number is drawn (1-100). Guess if the next is higher or lower")
     @app_commands.choices(guess=[
@@ -221,24 +274,10 @@ class Gambling(commands.Cog):
         app_commands.Choice(name="Lower", value="lower"),
     ])
     async def highlow(self, interaction: discord.Interaction, guess: app_commands.Choice[str], bet: int):
-        err, bet = self._place_bet(interaction, bet)
+        err, bet, msg = self.play_highlow(interaction.guild_id, interaction.user.id, guess.value, bet)
         if err:
             return await self._reject(interaction, err)
-        first = random.randint(1, 100)
-        second = random.randint(1, 100)
-        while second == first:
-            second = random.randint(1, 100)
-        correct = (second > first) == (guess.value == "higher")
-        if correct:
-            payout = int(bet * 1.9)
-            self._payout(interaction, payout)
-            msg = (f"🔢 First number: **{first}** → next: **{second}**. "
-                   f"You guessed right — won **{payout:,}** {CODE}!")
-        else:
-            payout = 0
-            msg = (f"🔢 First number: **{first}** → next: **{second}**. "
-                   f"Wrong call — lost **{bet:,}** {CODE}.")
-        await interaction.response.send_message(msg + self._settle(interaction, bet, payout))
+        await interaction.response.send_message(msg)
 
     @app_commands.command(name="blackjack", description="Play blackjack against the dealer — blackjack pays 3:2")
     async def blackjack(self, interaction: discord.Interaction, bet: int):
@@ -268,10 +307,9 @@ class Gambling(commands.Cog):
 
     @app_commands.command(name="mine", description="Mines: reveal tiles, dodge the mines, cash out before you hit one")
     async def mine(self, interaction: discord.Interaction, bet: int):
-        err, bet = self._place_bet(interaction, bet)
+        err, bet, view = self.start_mines(interaction.guild_id, interaction.user.id, bet)
         if err:
             return await self._reject(interaction, err)
-        view = MinesView(self, interaction, bet, MINES_COUNT)
         await interaction.response.send_message(view.board_text(), view=view)
         view.message = await interaction.original_response()
 
