@@ -521,25 +521,50 @@ def main():
           data["family_line"] is not None and "Siblings:" in data["family_line"],
           str(data["family_line"]))
 
-    print("== siblings: the tree parks them beside the focal member ==")
+    print("== siblings: no parents — the focal's row, under a sibling bar ==")
     F1, F2, SB = 7351, 7352, 7353
     db.create_marriage(G, F1, F2, time.time())
     db.add_sibling(G, F1, SB, "brother")
     t = tree.build_tree(G, F1)
     check("a recorded sibling joins the tree's persons", SB in tree.persons(t), str(tree.persons(t)))
-    placements, _, _, _ = tree.layout(t)
+    check("a parentless focal keeps siblings as row siblings",
+          t["row_siblings"] == [SB], str(t.get("row_siblings")))
+    placements, connectors, _, _ = tree.layout(t)
     placed = {p[0]: p for p in placements}
-    check("the sibling card sits at the focal member's generation",
-          SB in placed and F1 in placed and placed[SB][3] == placed[F1][3] == 0, str(placements))
-    PP1, PP2, FC, FS = 7361, 7362, 7363, 7364
+    check("the sibling card shares the focal member's row",
+          SB in placed and F1 in placed and placed[SB][3] == placed[F1][3] == 0
+          and placed[SB][2] == placed[F1][2], str(placements))
+    bar = [c for c in connectors if c[0][1] == c[1][1] and c[0][1] < placed[F1][2]]
+    check("a sibling bar runs above the row, focal to sibling",
+          any(c[0][0] == placed[F1][1] and c[1][0] == placed[SB][1] for c in bar),
+          str(connectors))
+    check("drop ticks join the bar to both card tops",
+          ((placed[SB][1], bar[0][0][1]), (placed[SB][1], placed[SB][2])) in connectors
+          and ((placed[F1][1], bar[0][0][1]), (placed[F1][1], placed[F1][2])) in connectors,
+          str(connectors))
+
+    print("== siblings: with parents — the children row, like birth siblings ==")
+    PP1, PP2, FC, FS, RS = 7361, 7362, 7363, 7364, 7365
     db.create_marriage(G, PP1, PP2, time.time() - 900 * 86400)
     db.add_child(G, FC, PP1, PP2)
     db.add_child(G, FS, PP1, PP2)
     db.add_sibling(G, FC, FS, "sister")
+    db.add_sibling(G, FC, RS, "brother")
     t = tree.build_tree(G, FC)
-    placements, _, _, _ = tree.layout(t)
-    check("a sibling already in the tree by birth isn't duplicated as a side card",
+    placements, connectors, _, _ = tree.layout(t)
+    placed = {p[0]: p for p in placements}
+    check("a sibling already in the tree by birth isn't duplicated",
           sum(1 for p in placements if p[0] == FS) == 1, str(placements))
+    check("a recorded sibling hangs in the parents' children row",
+          RS in placed and placed[RS][3] == placed[FC][3] == 1
+          and placed[RS][2] == placed[FC][2], str(placements))
+    check("the recorded sibling is a child node of the parents' union",
+          any(c.get("person") == RS for c in t["children"]), str(t["children"]))
+    check("no row siblings remain when parents are recorded",
+          t["row_siblings"] == [], str(t.get("row_siblings")))
+    check("a drop line from the parents' bus lands on the recorded sibling",
+          any(c[1][0] == placed[RS][1] and c[1][1] == placed[RS][2] and c[0][1] < c[1][1]
+              for c in connectors), str(connectors))
 
     print("== tree labels: everyone is labeled relative to the focal ==")
     GH, GW, PA, PB = 7401, 7402, 7403, 7404
@@ -569,15 +594,17 @@ def main():
           labels[CS] == "Son", str(labels))
     check("a child with no recorded role stays Child", labels[CL] == "Child", str(labels))
     check("a birth sibling with no bond is Sibling", labels[BS] == "Sibling", str(labels))
-    check("a side sibling takes the stored word when the focal asked",
+    check("a recorded sibling in the children row takes the stored word when the focal asked",
           labels[SB] == "Sister", str(labels))
-    check("a side sibling falls back to Sibling when they asked the focal",
+    check("a recorded sibling falls back to Sibling when they asked the focal",
           labels[SB2] == "Sibling", str(labels))
     check("a grandchild is Grandchild and every card carries a label",
           labels[GC2] == "Grandchild" and all(labels.values()), str(labels))
+    sb_leaf = next(c for c in t["children"] if c.get("person") == SB)
     check("labels live on the nodes, not just the layout",
           t["labels"][PA] == "Father" and t["labels"][PB] == "Mother"
-          and t["side_labels"][SB] == "Sister", str(t.get("side_labels")))
+          and sb_leaf["label"] == "Sister" and t["row_labels"] == {},
+          str(t.get("row_labels")))
     check("grandparents follow the same role rule",
           tree.relation_label(G, F, GH, "husband") == "Grandfather"
           and tree.relation_label(G, F, GW, "wife") == "Grandmother"
