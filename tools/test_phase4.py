@@ -135,6 +135,92 @@ def main():
           and user["fish_last"] == 0 and user["mine_last"] == 0)
     check("trades_done counted both completed trades", user["trades_done"] == 2)
 
+    print("== pickaxes: config ladder ==")
+    from core import pickaxes
+    from core import items as registry
+    C = 3003  # a fresh user for the pickaxe storage checks
+    ladder = [("pickaxe_wooden", 500, 270, 1.15, 1.1, 25),
+              ("pickaxe_stone", 2500, 240, 1.3, 1.25, 50),
+              ("pickaxe_iron", 12500, 210, 1.5, 1.45, 100),
+              ("pickaxe_golden", 62500, 180, 1.75, 1.7, 200),
+              ("pickaxe_diamond", 250000, 150, 2.0, 2.0, 400),
+              ("pickaxe_obsidian", 1000000, 120, 2.5, 2.5, 800)]
+    shop_by_id = {i["id"]: i for i in CONFIG["shop"]["items"]}
+    check("six pickaxe tiers are shop items at ladder prices",
+          all(shop_by_id[pid]["price"] == price and shop_by_id[pid]["kind"] == "pickaxe"
+              and shop_by_id[pid]["category"] == "Tools"
+              for pid, price, *_ in ladder))
+    tiers = pickaxes.tiers(CONFIG)
+    check("mining.pickaxes carries the stat ladder (cooldown down, XP/luck up)",
+          [(t["id"], t["cooldown_seconds"], t["xp_mult"], t["luck"], t["durability"]) for t in tiers]
+          == [(pid, cd, xp, luck, dur) for pid, _, cd, xp, luck, dur in ladder])
+    check("stats: bare hands are exactly the base rates",
+          pickaxes.stats(CONFIG, None) == (CONFIG["mining"]["cooldown_seconds"], 1.0, 1.0))
+    check("stats: a tier returns its own numbers",
+          pickaxes.stats(CONFIG, tiers[-1]) == (120, 2.5, 2.5))
+
+    print("== pickaxes: luck weights ==")
+    ores = CONFIG["mining"]["ores"]
+    raw = [o["weight"] for o in ores]
+    check("luck 1.0 leaves the ore weights untouched",
+          pickaxes.ore_weights(ores, 1.0) == raw)
+    scaled = pickaxes.ore_weights(ores, 2.0)
+    by_id = {o["id"]: (o, w) for o, w in zip(ores, scaled)}
+    check("luck scales only the better half (above the median sell price)",
+          all(by_id[i][1] == by_id[i][0]["weight"] for i in ("stone", "coal", "copper_ore", "iron_ore", "silver_ore"))
+          and all(by_id[i][1] == by_id[i][0]["weight"] * 2.0 for i in ("gold_ore", "amethyst", "emerald", "ruby", "diamond")),
+          str(scaled))
+    rngp = random.Random(7)
+    check("a lucked roll still lands inside the table",
+          loot.roll(ores, rngp, weights=pickaxes.ore_weights(ores, 2.5))["id"] in {o["id"] for o in ores})
+
+    print("== pickaxes: storage, durability, fallback ==")
+    check("a fresh member holds no pickaxes", db.get_pickaxes(G, C) == [])
+    row = db.add_pickaxe(G, C, "pickaxe_wooden", 25)
+    check("first pickaxe starts in hand at full durability",
+          row["qty"] == 1 and row["active_uses"] == 25)
+    row = db.add_pickaxe(G, C, "pickaxe_wooden", 25)
+    check("repeat purchase stacks quantity, in-hand uses untouched",
+          row["qty"] == 2 and row["active_uses"] == 25)
+    state = db.consume_pickaxe(G, C, "pickaxe_wooden", 25)
+    check("a swing costs exactly 1 durability",
+          state == {"broke": False, "qty": 2, "active_uses": 24})
+    for _ in range(23):
+        state = db.consume_pickaxe(G, C, "pickaxe_wooden", 25)
+    check("durability counts down to the last use",
+          state == {"broke": False, "qty": 2, "active_uses": 1})
+    state = db.consume_pickaxe(G, C, "pickaxe_wooden", 25)
+    check("at zero it breaks and the spare takes over at full durability",
+          state == {"broke": True, "qty": 1, "active_uses": 25})
+    for _ in range(25):
+        state = db.consume_pickaxe(G, C, "pickaxe_wooden", 25)
+    rows = {r["tier_id"]: r for r in db.get_pickaxes(G, C)}
+    check("the last break empties the stack and drops the row",
+          state == {"broke": True, "qty": 0, "active_uses": 0} and "pickaxe_wooden" not in rows)
+    check("consuming from an empty stack is a clean no-op",
+          db.consume_pickaxe(G, C, "pickaxe_wooden", 25) == {"broke": False, "qty": 0, "active_uses": 0})
+    db.add_pickaxe(G, C, "pickaxe_wooden", 25)
+    db.add_pickaxe(G, C, "pickaxe_diamond", 400)
+    rows = db.get_pickaxes(G, C)
+    check("best owned is the highest tier held, not the biggest stack",
+          pickaxes.best_owned(CONFIG, rows)["id"] == "pickaxe_diamond")
+    check("best owned is None bare-handed", pickaxes.best_owned(CONFIG, []) is None)
+
+    print("== pickaxes: registry ==")
+    tools = registry.search(category="Tools")
+    total = len(registry.all_items())
+    check("the registry lists the six pickaxes under Tools at shop prices",
+          [e["id"] for e in tools] == [pid for pid, *_ in ladder]
+          and all(e["buy_price"] == price for e, (_, price, *_) in zip(tools, ladder)))
+    check("Tools numbers come after every existing category",
+          [e["number"] for e in tools] == list(range(total - 5, total + 1))
+          and registry.by_number(total)["id"] == "pickaxe_obsidian"
+          and registry.by_number(total - 6)["category"] == "Mining")
+    check("pickaxes resolve by name and by number like everything else",
+          registry.resolve("Obsidian Pickaxe")[0]["id"] == "pickaxe_obsidian"
+          and registry.resolve(f"#{total - 5}")[0]["id"] == "pickaxe_wooden"
+          and registry.obtain_text(tools[0]) == "Buy in /shop (Tools shelf)")
+
     print(f"\nALL {len(PASS)} CHECKS PASSED")
 
 

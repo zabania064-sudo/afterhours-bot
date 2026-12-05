@@ -27,6 +27,7 @@ from cogs.prefix import Prefix, parse_amount, parse_bet  # noqa: E402
 from cogs.gambling import Gambling  # noqa: E402
 from cogs.economy import Economy  # noqa: E402
 from cogs.fishing import Fishing  # noqa: E402
+from cogs.mining import Mining  # noqa: E402
 from cogs.inventory import Inventory  # noqa: E402
 from cogs.trading import Trading, parse_side, parse_trade_spec  # noqa: E402
 from cogs.minigames import ChallengeView, Minigames, QuizView, ReactionView, RiddleView  # noqa: E402
@@ -389,8 +390,8 @@ def main():
           all(i not in items_for(G) for i in
               ("seasonal_role", "voice_channel", "featured_member",
                "emoji_suggestion", "moon_charm", "golden_badge")))
-    check("shop categories trimmed (plus the Rings shelf)",
-          CATEGORIES == ["Personalization", "Roles", "Rings"])
+    check("shop categories trimmed (plus the Rings and Tools shelves)",
+          CATEGORIES == ["Personalization", "Roles", "Rings", "Tools"])
     U = member(4801, "Buyer")
     vip_role = SimpleNamespace(id=777, name="Night VIP")
     vip_guild = SimpleNamespace(id=G, get_role=FAKE_GUILD.get_role,
@@ -501,7 +502,7 @@ def main():
           suggestions["night_vip"] == f"Night VIP (#{registry.get('night_vip')['number']})"
           and suggestions["ring_red_ruby"] == f"Red Bloom Ruby Ring (#{registry.get('ring_red_ruby')['number']})")
     check("autocomplete filters by what is typed",
-          [c.value for c in _item_suggestions("obsidian")] == ["ring_obsidian_diamond"])
+          [c.value for c in _item_suggestions("obsidian")] == ["ring_obsidian_diamond", "pickaxe_obsidian"])
     U4 = member(4804, "Catalogue Buyer")
     db.add_wallet(G, U4.id, 5000)
     text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, U4, "moonfish", None))
@@ -722,6 +723,88 @@ def main():
           len(shop_lines(board_full.description)) == 27
           and "+5 more pending" in board_full.description
           and "/requests" in board_full.description)
+
+    print("== pickaxes: purchase flow ==")
+    P1 = member(9201, "Pick Buyer")
+    db.add_wallet(G, P1.id, 500 + 2500)
+    text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, P1, "pickaxe_wooden", None))
+    rows = {r["tier_id"]: r for r in db.get_pickaxes(G, P1.id)}
+    check("pickaxe purchase lands a fresh stack at full durability",
+          not refused and view is None and wallet(P1.id) == 2500
+          and rows["pickaxe_wooden"]["qty"] == 1 and rows["pickaxe_wooden"]["active_uses"] == 25)
+    text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, P1, "Wooden Pickaxe", None))
+    rows = {r["tier_id"]: r for r in db.get_pickaxes(G, P1.id)}
+    check("repeat purchase of a tier stacks the quantity (consumable, no refusal)",
+          not refused and wallet(P1.id) == 2000
+          and rows["pickaxe_wooden"]["qty"] == 2 and rows["pickaxe_wooden"]["active_uses"] == 25)
+    text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, P1, "#38", None))
+    check("a catalogue-number purchase still refuses when the wallet is short",
+          refused and wallet(P1.id) == 2000)  # stone (#38) costs 2,500, only 2,000 left
+    db.add_wallet(G, P1.id, 500)
+    text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, P1, "#38", None))
+    rows = {r["tier_id"]: r for r in db.get_pickaxes(G, P1.id)}
+    check("the number purchase lands once funded",
+          not refused and wallet(P1.id) == 0
+          and rows["pickaxe_stone"]["qty"] == 1 and rows["pickaxe_stone"]["active_uses"] == 50)
+    P2 = member(9202, "Flex Buyer")
+    db.add_pickaxe(G, P2.id, "pickaxe_obsidian", 800)
+    db.add_wallet(G, P2.id, 500)
+    text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, P2, "pickaxe_wooden", None))
+    check("buying below your best tier notes the better pickaxe still swings",
+          not refused and "Obsidian Pickaxe" in text and "still the one that will swing" in text)
+
+    print("== pickaxes: mining end to end ==")
+    M1 = 9301
+    text, cooling = Mining(None).do_mining(G, M1)
+    check("bare hands swing at the old rates and say so",
+          not cooling and "Bare hands" in text and db.get_user(G, M1)["ores_mined"] == 1
+          and 10 <= db.get_user(G, M1)["xp"] <= 20)
+    text, cooling = Mining(None).do_mining(G, M1)
+    check("bare-hands cooldown is the base 300s",
+          cooling and "4m" in text and db.get_user(G, M1)["ores_mined"] == 1)
+    db.add_pickaxe(G, M1, "pickaxe_obsidian", 800)
+    db.update(G, M1, mine_last=0)
+    xp_before = db.get_user(G, M1)["xp"]
+    text, cooling = Mining(None).do_mining(G, M1)
+    gained = db.get_user(G, M1)["xp"] - xp_before
+    check("the best pickaxe swings, is named, and its durability ticks down",
+          not cooling and "Obsidian Pickaxe" in text and "799 uses left" in text)
+    check("obsidian XP multiplier (2.5x) beats the bare-hands range",
+          25 <= gained <= 50, f"gained {gained}")
+    text, cooling = Mining(None).do_mining(G, M1)
+    check("obsidian cooldown is its own 120s, not the base",
+          cooling and "1m" in text)
+    M2 = 9302
+    db.add_pickaxe(G, M2, "pickaxe_wooden", 25)
+    db.add_pickaxe(G, M2, "pickaxe_wooden", 25)
+    for _ in range(24):
+        db.consume_pickaxe(G, M2, "pickaxe_wooden", 25)
+    text, cooling = Mining(None).do_mining(G, M2)
+    rows = {r["tier_id"]: r for r in db.get_pickaxes(G, M2)}
+    check("a break swaps in the spare of the same tier at full durability",
+          not cooling and "broke" in text and "Another **Wooden Pickaxe** takes its place (25 uses)" in text
+          and rows["pickaxe_wooden"]["qty"] == 1 and rows["pickaxe_wooden"]["active_uses"] == 25)
+    M3 = 9303
+    db.add_pickaxe(G, M3, "pickaxe_stone", 50)
+    for _ in range(49):
+        db.consume_pickaxe(G, M3, "pickaxe_stone", 50)
+    db.add_pickaxe(G, M3, "pickaxe_wooden", 25)
+    text, cooling = Mining(None).do_mining(G, M3)
+    rows = {r["tier_id"]: r for r in db.get_pickaxes(G, M3)}
+    check("when the best tier breaks, the next best tier takes over",
+          not cooling and "broke" in text and "**Wooden Pickaxe** takes over (25 uses)" in text
+          and "pickaxe_stone" not in rows and rows["pickaxe_wooden"]["qty"] == 1)
+    M4 = 9304
+    db.add_pickaxe(G, M4, "pickaxe_wooden", 25)
+    for _ in range(24):
+        db.consume_pickaxe(G, M4, "pickaxe_wooden", 25)
+    text, cooling = Mining(None).do_mining(G, M4)
+    check("the last pickaxe breaking returns you to bare hands",
+          not cooling and "broke" in text and "bare hands from here" in text
+          and db.get_pickaxes(G, M4) == [])
+    db.update(G, M4, mine_last=0)
+    text, cooling = Mining(None).do_mining(G, M4)
+    check("bare hands again after the break", not cooling and "Bare hands" in text)
 
     print(f"\nALL {len(PASS)} CHECKS PASSED")
 
