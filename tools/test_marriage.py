@@ -367,6 +367,181 @@ def main():
           and "20,000" in fields.get("Cost", "") and "Next step" in fields,
           f"{box.title} {fields}")
 
+    print("== divorceusers: staff name a person, not a request number ==")
+    cog = Marriage(None)
+    req, marriage, error = cog.resolve_divorce(G, 5999)
+    check("an unmarried member resolves to the no-marriage refusal",
+          req is None and marriage is None and error is not None and "active marriage" in error,
+          str(error))
+    H20, W20 = 7301, 7302
+    db.create_marriage(G, H20, W20, time.time() - 30 * 86400)
+    req, marriage, error = cog.resolve_divorce(G, H20)
+    check("a married member with no filing resolves to the no-request refusal",
+          req is None and error is not None and "no divorce request" in error, str(error))
+    text, refused = asyncio.run(cog.file_divorce_request(fake_guild, member(H20, "Filer")))
+    check("the divorce filing itself still works", not refused, text)
+    req, marriage, error = cog.resolve_divorce(G, W20)
+    check("resolving via the OTHER spouse finds the same open request",
+          error is None and req is not None and req["user_id"] == H20
+          and marriage is not None and marriage["husband_id"] == H20,
+          f"req={req} error={error}")
+    db.set_family_request_status(req["id"], "done")  # keep the queue clean
+
+    print("== disown: upward links cut, the child's own family stays ==")
+    P1, P2, KID, KSP, GK = 7311, 7312, 7313, 7314, 7315
+    db.add_child(G, KID, P1, P2)
+    db.create_marriage(G, KID, KSP, time.time())
+    db.add_child(G, GK, KID, KSP)
+    text, refused = cog.do_disown(G, member(7399, "Stranger"), member(KID, "Kid"))
+    check("a non-parent can't disown", refused and "isn't your recorded child" in text, text)
+    text, refused = cog.do_disown(G, member(P1, "Parent"), member(P1, "Parent"))
+    check("self-disown is refused", refused and "yourself" in text, text)
+    text, refused = cog.do_disown(G, member(P2, "OtherParent"), member(KID, "Kid"))
+    check("either recorded parent can disown", not refused, text)
+    check("the child's links to BOTH parents are gone",
+          db.get_parents(G, KID) is None
+          and all(r["child_id"] != KID for r in db.get_children(G, P1))
+          and all(r["child_id"] != KID for r in db.get_children(G, P2)))
+    check("the disowned child's own children keep their parents",
+          db.get_parents(G, GK) is not None and db.get_parents(G, GK)["parent_a"] == KID)
+    check("the disowned child's marriage is untouched", db.get_marriage(G, KID) is not None)
+    text, refused = cog.do_disown(G, member(P1, "Parent"), member(KID, "Kid"))
+    check("disowning twice is refused — no longer their child", refused, text)
+
+    print("== siblings: the level gate and the relation guards ==")
+    check("sibling level default is 10", MC["sibling_level"] == 10)
+    S1, S2 = 7321, 7322
+    set_user(S1, level=9)
+    set_user(S2, level=10)
+    problem = family.check_sibling(G, S1, S2)
+    check("asker below the level gate refuses", problem is not None and "level" in problem, str(problem))
+    set_user(S1, level=10)
+    set_user(S2, level=9)
+    problem = family.check_sibling(G, S1, S2)
+    check("target below the level gate refuses", problem is not None and "level" in problem, str(problem))
+    set_user(S2, level=10)
+    check("both at the gate pass", family.check_sibling(G, S1, S2) is None)
+    HS, WS = 7333, 7334
+    set_user(HS, level=10)
+    set_user(WS, level=10)
+    db.create_marriage(G, HS, WS, time.time())
+    problem = family.check_sibling(G, HS, WS)
+    check("spouses can't also be siblings", problem is not None and "married" in problem, str(problem))
+    PG, CG = 7331, 7332
+    set_user(PG, level=10)
+    set_user(CG, level=10)
+    db.add_child(G, CG, PG, None)
+    problem = family.check_sibling(G, PG, CG)
+    check("a parent can't sibling their child", problem is not None and "child" in problem, str(problem))
+    problem = family.check_sibling(G, CG, PG)
+    check("a child can't sibling their parent", problem is not None and "parent" in problem, str(problem))
+    db.add_sibling(G, S1, S2, "brother")
+    problem = family.check_sibling(G, S2, S1)
+    check("already siblings refuses, from either side",
+          problem is not None and "already siblings" in problem, str(problem))
+    link = db.get_sibling_link(G, S2, S1)
+    check("the link stores asker, target and the chosen word",
+          link is not None and link["user_a"] == S1 and link["user_b"] == S2
+          and link["relation"] == "brother", str(dict(link) if link else None))
+    check("get_siblings lists the bond for both members",
+          len(db.get_siblings(G, S1)) == 1 and len(db.get_siblings(G, S2)) == 1
+          and db.sibling_other(db.get_siblings(G, S2)[0], S2) == S1)
+
+    print("== siblings: consent flow, accept and decline at the DB level ==")
+
+    class FakeMessage:
+        def __init__(self, content=None, kwargs=None):
+            self.content = content
+            self.kwargs = kwargs or {}
+
+        async def edit(self, **kwargs):
+            self.kwargs.update(kwargs)
+
+    class FakeChannel:
+        def __init__(self):
+            self.guild = SimpleNamespace(id=G)
+            self.sent = []
+
+        async def send(self, content=None, **kwargs):
+            msg = FakeMessage(content, kwargs)
+            self.sent.append(msg)
+            return msg
+
+    async def drive_sibling(asker, target, relation, answer):
+        chan = FakeChannel()
+        task = asyncio.create_task(cog._sibling_flow(chan, asker, target, relation))
+        view = None
+        for _ in range(200):
+            await asyncio.sleep(0)
+            for m in chan.sent:
+                if m.kwargs.get("view") is not None:
+                    view = m.kwargs["view"]
+                    break
+            if view is not None:
+                break
+        check("the consent ping went out with its view", view is not None)
+        view.resolve(answer)
+        await task
+        return chan
+
+    A1, B1 = 7341, 7342
+    set_user(A1, level=10)
+    set_user(B1, level=10)
+    chan = asyncio.run(drive_sibling(member(A1, "Asker"), member(B1, "Asked"), "sister", True))
+    link = db.get_sibling_link(G, A1, B1)
+    check("an accepted ask records the bond with the chosen word",
+          link is not None and link["relation"] == "sister", str(dict(link) if link else None))
+    check("the accept path posts the announcement box",
+          any(m.kwargs.get("embed") is not None and "Siblings" in (m.kwargs["embed"].title or "")
+              for m in chan.sent))
+    A2, B2 = 7343, 7344
+    set_user(A2, level=10)
+    set_user(B2, level=10)
+    asyncio.run(drive_sibling(member(A2, "Asker2"), member(B2, "Asked2"), "brother", False))
+    check("a declined ask records nothing", db.get_sibling_link(G, A2, B2) is None)
+    refusal = asyncio.run(cog.begin_sibling(FakeChannel(), member(7321, "Ok"), member(7345, "New"), "brother"))
+    check("begin_sibling refuses while the target is under the gate",
+          refusal is not None and "level" in refusal, str(refusal))
+    set_user(7345, level=10)
+    refusal = asyncio.run(cog.begin_sibling(FakeChannel(), member(7322, "Ok"), member(7345, "New"), "brother"))
+    check("begin_sibling passes the gate for two level-10 members", refusal is None, str(refusal))
+
+    print("== siblings: profile field + card line ==")
+    fields = dict(family.family_fields(G, A1))
+    check("family_fields gains a Siblings field naming the other member",
+          "Siblings" in fields and f"<@{B1}>" in fields["Siblings"], str(fields))
+    from cogs.profile import Profile
+    data = Profile(None).profile_data(fake_guild, member(A1, "Asker"))
+    check("the profile card line carries the siblings",
+          data["family_line"] is not None and "Siblings:" in data["family_line"],
+          str(data["family_line"]))
+
+    print("== siblings: the tree parks them beside the focal member ==")
+    F1, F2, SB = 7351, 7352, 7353
+    db.create_marriage(G, F1, F2, time.time())
+    db.add_sibling(G, F1, SB, "brother")
+    t = tree.build_tree(G, F1)
+    check("a recorded sibling joins the tree's persons", SB in tree.persons(t), str(tree.persons(t)))
+    placements, _, _, _ = tree.layout(t)
+    placed = {p[0]: p for p in placements}
+    check("the sibling card sits at the focal member's generation",
+          SB in placed and F1 in placed and placed[SB][3] == placed[F1][3] == 0, str(placements))
+    PP1, PP2, FC, FS = 7361, 7362, 7363, 7364
+    db.create_marriage(G, PP1, PP2, time.time() - 900 * 86400)
+    db.add_child(G, FC, PP1, PP2)
+    db.add_child(G, FS, PP1, PP2)
+    db.add_sibling(G, FC, FS, "sister")
+    t = tree.build_tree(G, FC)
+    placements, _, _, _ = tree.layout(t)
+    check("a sibling already in the tree by birth isn't duplicated as a side card",
+          sum(1 for p in placements if p[0] == FS) == 1, str(placements))
+
+    print("== prefix wiring: disown + sibling ==")
+    check("ahc disown resolves", canonical("disown") == "disown")
+    check("ahc sibling resolves", canonical("sibling") == "sibling")
+    check("the new prefix lines count as commands",
+          is_command("ahc disown @x") and is_command("ahc sibling @x brother"))
+
     print(f"\nALL {len(PASS)} CHECKS PASSED")
 
 
