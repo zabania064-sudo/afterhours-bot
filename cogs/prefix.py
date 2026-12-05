@@ -1,8 +1,9 @@
 """Prefix commands: "ahc cf 200" typed in chat runs a coinflip — no
 slash menu (Theo's request, 2026-12-05). They sit ALONGSIDE the slash
-commands and call the same shared helpers on the economy / gambling /
-gathering cogs, so every number, cooldown and payout stays
-single-sourced. Parsing lives in core/prefix.py.
+commands and call the same shared helpers on the owning cogs, so every
+number, cooldown and payout stays single-sourced. Parsing lives in
+core/prefix.py. Every member-facing command has a prefix form; the
+staff-only admin commands stay slash-only.
 
 Rules of the layer:
 - Guild messages only, bots ignored. Bare "ahc" and unknown commands
@@ -18,14 +19,24 @@ from pathlib import Path
 import discord
 from discord.ext import commands
 
+from core import loot
 from core.config import CONFIG
 from core.prefix import canonical, parse
+from core.settings import items_for
+from cogs.minigames import TICTACTOE_PRIZE
+from cogs.shop import CATEGORIES
+from cogs.trading import parse_trade_spec
 
 CODE = CONFIG["currency_code"]
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
 
 SIDES = {"heads": "heads", "h": "heads", "tails": "tails", "t": "tails"}
 ROULETTE_PICKS = {"red", "black", "even", "odd"}
+HL_GUESSES = {"higher": "higher", "high": "higher", "lower": "lower", "low": "lower"}
+LB_WORDS = {"richest": "richest", "rich": "richest", "level": "level", "levels": "level",
+            "earned": "total_earned", "earnings": "total_earned", "active": "msg_count",
+            "messages": "msg_count", "won": "total_won", "winners": "total_won",
+            "rep": "rep", "reputation": "rep"}
 
 
 def parse_bet(args: list[str], usage: str) -> tuple[int | None, str | None]:
@@ -36,6 +47,19 @@ def parse_bet(args: list[str], usage: str) -> tuple[int | None, str | None]:
         return int(args[0]), None
     except ValueError:
         return None, f"That bet isn't a number — {usage}"
+
+
+def parse_amount(args: list[str], usage: str) -> tuple[int | None, str | None]:
+    """(amount, error) — the first plain-integer token in args, skipping
+    mention tokens, for pay / deposit / withdraw."""
+    for tok in args:
+        if tok.startswith("<@"):
+            continue
+        try:
+            return int(tok), None
+        except ValueError:
+            continue
+    return None, f"Give an amount — {usage}"
 
 
 class Prefix(commands.Cog):
@@ -129,6 +153,67 @@ class Prefix(commands.Cog):
             return await self._error(message, err)
         await message.reply(text, mention_author=False)
 
+    async def cmd_slots(self, message: discord.Message, args: list[str]):
+        gambling = self.bot.get_cog("Gambling")
+        if gambling is None:
+            return
+        bet, err = parse_bet(args, "`ahc slots <bet>`")
+        if err:
+            return await self._error(message, err)
+        err, bet, text = gambling.play_slots(message.guild.id, message.author.id, bet)
+        if err:
+            return await self._error(message, err)
+        await message.reply(text, mention_author=False)
+
+    async def cmd_dice(self, message: discord.Message, args: list[str]):
+        gambling = self.bot.get_cog("Gambling")
+        if gambling is None:
+            return
+        bet, err = parse_bet(args, "`ahc dice <bet>`")
+        if err:
+            return await self._error(message, err)
+        err, bet, text = gambling.play_dice(message.guild.id, message.author.id, bet)
+        if err:
+            return await self._error(message, err)
+        await message.reply(text, mention_author=False)
+
+    async def cmd_hl(self, message: discord.Message, args: list[str]):
+        gambling = self.bot.get_cog("Gambling")
+        if gambling is None:
+            return
+        usage = "`ahc hl <bet> <higher|lower>`"
+        guess, bet = None, None
+        for tok in args:
+            low = tok.lower()
+            if low in HL_GUESSES and guess is None:
+                guess = HL_GUESSES[low]
+            elif bet is None:
+                try:
+                    bet = int(tok)
+                except ValueError:
+                    pass
+        if bet is None:
+            return await self._error(message, f"Give a bet amount — {usage}")
+        if guess is None:
+            return await self._error(message, f"Higher or lower? {usage}")
+        err, bet, text = gambling.play_highlow(message.guild.id, message.author.id, guess, bet)
+        if err:
+            return await self._error(message, err)
+        await message.reply(text, mention_author=False)
+
+    async def cmd_mine(self, message: discord.Message, args: list[str]):
+        gambling = self.bot.get_cog("Gambling")
+        if gambling is None:
+            return
+        bet, err = parse_bet(args, "`ahc mine <bet>`")
+        if err:
+            return await self._error(message, err)
+        err, bet, view = gambling.start_mines(message.guild.id, message.author.id, bet)
+        if err:
+            return await self._error(message, err)
+        sent = await message.reply(view.board_text(), view=view, mention_author=False)
+        view.message = sent
+
     # ---- economy (phase 1) ----
 
     async def cmd_bal(self, message: discord.Message, args: list[str]):
@@ -159,6 +244,51 @@ class Prefix(commands.Cog):
         text, _ = economy.do_work(message.guild.id, message.author.id)
         await message.reply(text, mention_author=False)
 
+    async def cmd_pay(self, message: discord.Message, args: list[str]):
+        economy = self.bot.get_cog("Economy")
+        if economy is None:
+            return
+        if not message.mentions:
+            return await self._error(message, "Who are you paying? `ahc pay @member 200`.")
+        amount, err = parse_amount(args, "`ahc pay @member 200`")
+        if err:
+            return await self._error(message, err)
+        text, refused = economy.do_pay(message.guild.id, message.author, message.mentions[0], amount)
+        if refused:
+            return await self._error(message, text)
+        await message.reply(text, mention_author=False)
+
+    async def cmd_deposit(self, message: discord.Message, args: list[str]):
+        economy = self.bot.get_cog("Economy")
+        if economy is None:
+            return
+        amount, err = parse_amount(args, "`ahc deposit 200`")
+        if err:
+            return await self._error(message, err)
+        text, refused = economy.do_deposit(message.guild.id, message.author.id, amount)
+        if refused:
+            return await self._error(message, text)
+        await message.reply(text, mention_author=False)
+
+    async def cmd_withdraw(self, message: discord.Message, args: list[str]):
+        economy = self.bot.get_cog("Economy")
+        if economy is None:
+            return
+        amount, err = parse_amount(args, "`ahc withdraw 200`")
+        if err:
+            return await self._error(message, err)
+        text, refused = economy.do_withdraw(message.guild.id, message.author.id, amount)
+        if refused:
+            return await self._error(message, text)
+        await message.reply(text, mention_author=False)
+
+    async def cmd_rank(self, message: discord.Message, args: list[str]):
+        levels = self.bot.get_cog("Levels")
+        if levels is None:
+            return
+        target = message.mentions[0] if message.mentions else message.author
+        await message.reply(embed=levels.rank_embed(message.guild.id, target), mention_author=False)
+
     # ---- gathering + inventory (phase 4) ----
 
     async def cmd_fish(self, message: discord.Message, args: list[str]):
@@ -181,6 +311,198 @@ class Prefix(commands.Cog):
             return
         target = message.mentions[0] if message.mentions else message.author
         await message.reply(embed=inventory.inventory_embed(message.guild.id, target), mention_author=False)
+
+    async def cmd_sell(self, message: discord.Message, args: list[str]):
+        inventory = self.bot.get_cog("Inventory")
+        if inventory is None:
+            return
+        usage = "`ahc sell <item> [amount]` — see `ahc inv` for your pack"
+        if not args:
+            return await self._error(message, f"What are you selling? {usage}")
+        item_id = args[0].lower()
+        if item_id not in loot.catalog():
+            return await self._error(message, f"No item called `{item_id}` — {usage}")
+        quantity = 1
+        if len(args) > 1:
+            raw = args[1].lower().lstrip("x")
+            if not raw.isdigit():
+                return await self._error(message, f"That amount isn't a number — {usage}")
+            quantity = int(raw)
+        text, refused = inventory.sell_item(message.guild.id, message.author.id, item_id, quantity)
+        if refused:
+            return await self._error(message, text)
+        await message.reply(text, mention_author=False)
+
+    async def cmd_sellall(self, message: discord.Message, args: list[str]):
+        inventory = self.bot.get_cog("Inventory")
+        if inventory is None:
+            return
+        text, refused = inventory.sell_everything(message.guild.id, message.author.id)
+        if refused:
+            return await self._error(message, text)
+        await message.reply(text, mention_author=False)
+
+    async def cmd_trade(self, message: discord.Message, args: list[str]):
+        trading = self.bot.get_cog("Trading")
+        if trading is None:
+            return
+        usage = ("`ahc trade @member <your side> for <their side>` — "
+                 "e.g. `ahc trade @member moonfish x2, 500 ahc for coal x5`")
+        if not message.mentions:
+            return await self._error(message, f"Who are you trading with? {usage}")
+        target = message.mentions[0]
+        spec_text = " ".join(tok for tok in args if not tok.startswith("<@"))
+        spec = parse_trade_spec(spec_text)
+        if spec is None:
+            return await self._error(message, f"I can't read that trade — {usage}")
+        offer, request = spec
+        err, view = trading.make_offer(message.guild.id, message.author, target,
+                                       offer["ahc"], request["ahc"], offer["items"], request["items"])
+        if err:
+            return await self._error(message, err)
+        sent = await message.reply(view.text(), view=view, mention_author=False)
+        view.message = sent
+
+    # ---- minigames (phase 3) ----
+
+    async def cmd_quiz(self, message: discord.Message, args: list[str]):
+        games = self.bot.get_cog("Minigames")
+        if games is None:
+            return
+        err, view = games.start_quiz(message.guild.id, message.author)
+        if err:
+            return await self._error(message, err)
+        sent = await message.reply(view.text(), view=view, mention_author=False)
+        view.message = sent
+
+    async def cmd_riddle(self, message: discord.Message, args: list[str]):
+        games = self.bot.get_cog("Minigames")
+        if games is None:
+            return
+        err, view = games.start_riddle(message.guild.id, message.author)
+        if err:
+            return await self._error(message, err)
+        sent = await message.reply(view.text(), view=view, mention_author=False)
+        view.message = sent
+
+    async def cmd_reaction(self, message: discord.Message, args: list[str]):
+        games = self.bot.get_cog("Minigames")
+        if games is None:
+            return
+        err, view = games.start_reaction(message.guild.id, message.author)
+        if err:
+            return await self._error(message, err)
+        sent = await message.reply("🎯 **Reaction test** — click the button the instant it turns green...",
+                                   view=view, mention_author=False)
+        view.message = sent
+        view.start()
+
+    async def cmd_ttt(self, message: discord.Message, args: list[str]):
+        games = self.bot.get_cog("Minigames")
+        if games is None:
+            return
+        if not message.mentions:
+            return await self._error(message, "Challenge someone — `ahc ttt @member`.")
+        opponent = message.mentions[0]
+        err, view = games.challenge_tictactoe(message.guild.id, message.author, opponent)
+        if err:
+            return await self._error(message, err)
+        sent = await message.reply(
+            f"🎮 {message.author.mention} challenges {opponent.mention} to **tic-tac-toe**! "
+            f"Winner takes **{TICTACTOE_PRIZE:,}** {CODE}.", view=view, mention_author=False)
+        view.message = sent
+
+    # ---- info & social (phases 2 + 3) ----
+
+    async def cmd_profile(self, message: discord.Message, args: list[str]):
+        profile = self.bot.get_cog("Profile")
+        if profile is None:
+            return
+        target = message.mentions[0] if message.mentions else message.author
+        await message.reply(embed=profile.profile_embed(message.guild, target), mention_author=False)
+
+    async def cmd_rep(self, message: discord.Message, args: list[str]):
+        profile = self.bot.get_cog("Profile")
+        if profile is None:
+            return
+        if not message.mentions:
+            return await self._error(message, "Who gets the rep? `ahc rep @member`.")
+        text, refused = profile.give_rep(message.guild.id, message.author, message.mentions[0])
+        if refused:
+            return await self._error(message, text)
+        await message.reply(text, mention_author=False)
+
+    async def cmd_lb(self, message: discord.Message, args: list[str]):
+        board = self.bot.get_cog("Leaderboard")
+        if board is None:
+            return
+        value = LB_WORDS.get(args[0].lower()) if args else "richest"
+        if value is None:
+            return await self._error(message, "Boards: `richest`, `level`, `earned`, `active`, `won`, `rep` — e.g. `ahc lb level`.")
+        await message.reply(embed=board.leaderboard_embed(message.guild.id, value), mention_author=False)
+
+    async def cmd_missions(self, message: discord.Message, args: list[str]):
+        missions = self.bot.get_cog("Missions")
+        if missions is None:
+            return
+        await message.reply(embed=missions.missions_embed(message.guild.id, message.author.id), mention_author=False)
+
+    async def cmd_ach(self, message: discord.Message, args: list[str]):
+        achievements = self.bot.get_cog("Achievements")
+        if achievements is None:
+            return
+        target = message.mentions[0] if message.mentions else message.author
+        embed = achievements.achievements_embed(message.guild.id, target, message.author.id)
+        await message.reply(embed=embed, mention_author=False)
+
+    async def cmd_colors(self, message: discord.Message, args: list[str]):
+        help_cog = self.bot.get_cog("Help")
+        if help_cog is None:
+            return
+        await message.reply(embed=help_cog.colors_embed(), mention_author=False)
+
+    async def cmd_help(self, message: discord.Message, args: list[str]):
+        help_cog = self.bot.get_cog("Help")
+        if help_cog is None:
+            return
+        await message.reply(embed=help_cog.help_embed(), mention_author=False)
+
+    # ---- shop (phase 2) ----
+
+    async def cmd_shop(self, message: discord.Message, args: list[str]):
+        shop = self.bot.get_cog("Shop")
+        if shop is None:
+            return
+        category = None
+        if args:
+            wanted = " ".join(args).lower()
+            category = next((c for c in CATEGORIES if c.lower() == wanted), None)
+            if category is None:
+                return await self._error(message, "Categories: " + ", ".join(f"`{c}`" for c in CATEGORIES)
+                                         + " — plain `ahc shop` shows them all.")
+        await message.reply(embed=shop.shop_embed(message.guild.id, category), mention_author=False)
+
+    async def cmd_buy(self, message: discord.Message, args: list[str]):
+        shop = self.bot.get_cog("Shop")
+        if shop is None:
+            return
+        if not args:
+            return await self._error(message, "Buy what? `ahc buy <item>` — see `ahc shop`.")
+        item_id = args[0].lower()
+        if item_id not in items_for(message.guild.id):
+            return await self._error(message, f"No item called `{item_id}` — see `ahc shop`.")
+        details = " ".join(args[1:]) or None
+        text, refused, view = await shop.purchase(message.guild, message.author, item_id, details)
+        if view is not None:
+            # The role self-claim picker is an ephemeral select menu —
+            # a plain chat message has no private surface for it, and the
+            # listed roles are the buyer's own. Nothing was charged.
+            return await self._error(message,
+                                     f"That step needs the role picker, which only works with the slash command — "
+                                     f"run `/buy {item_id}` once to claim your role. Nothing was charged.")
+        if refused:
+            return await self._error(message, text)
+        await message.reply(text, mention_author=False)
 
 
 async def setup(bot: commands.Bot):
