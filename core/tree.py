@@ -3,11 +3,16 @@
 
 Data model (all plain dicts, unit-testable without Discord):
   union node: {"a": uid, "b": uid | None, "roles": {uid: role},
-               "children": [child node, ...]}
-  child node: a union node, or a leaf {"person": uid}
+               "labels": {uid: label}, "children": [child node, ...]}
+  child node: a union node, or a leaf {"person": uid, "label": label}
 Roles are "husband" / "wife" / "single" and only drive the card tint:
 pink for the wife's card, blue for the husband's, violet for everyone
 else — the customer's reference chart.
+
+Labels are computed at build time, relative to the member the tree was
+built for (the focal): "Self", "Husband"/"Wife", "Father"/"Mother",
+"Son"/"Daughter", "Sibling", … — one per card, drawn under the name.
+The root node also carries "side_labels" for its parked siblings.
 
 Layout is a simple recursive tidy-tree: partner cards sit side by side,
 children blocks hang below, parents centered over their children.
@@ -17,7 +22,7 @@ import io
 
 from core import db
 
-CARD_W, CARD_H = 168, 200
+CARD_W, CARD_H = 168, 216
 COUPLE_GAP = 28
 H_GAP = 40
 V_GAP = 110
@@ -71,6 +76,97 @@ def _make_union(guild_id: int, a: int, b: int | None, gen: int, seen: set) -> di
     return node
 
 
+# ---------------- relationship labels (relative to the focal) ----------------
+
+def _relation_facts(guild_id: int, focal_id: int) -> dict:
+    """Who everyone is to the focal member, straight from the records:
+    id sets for each relation the label rules consult."""
+    parents = db.get_parents(guild_id, focal_id)
+    parent_ids: set = set()
+    if parents is not None:
+        parent_ids = {p for p in (parents["parent_a"], parents["parent_b"]) if p is not None}
+    grandparent_ids: set = set()
+    for pid in parent_ids:
+        gp = db.get_parents(guild_id, pid)
+        if gp is not None:
+            grandparent_ids.update(
+                p for p in (gp["parent_a"], gp["parent_b"]) if p is not None)
+    spouse_id = None
+    marriage = db.get_marriage(guild_id, focal_id)
+    if marriage is not None:
+        spouse_id = (marriage["wife_id"] if marriage["husband_id"] == focal_id
+                     else marriage["husband_id"])
+    child_ids = {r["child_id"] for r in db.get_children(guild_id, focal_id)}
+    grandchild_ids: set = set()
+    for cid in child_ids:
+        grandchild_ids.update(r["child_id"] for r in db.get_children(guild_id, cid))
+    sibling_ids = {db.sibling_other(r, focal_id) for r in db.get_siblings(guild_id, focal_id)}
+    for pid in parent_ids:  # birth siblings share a recorded parent
+        sibling_ids.update(r["child_id"] for r in db.get_children(guild_id, pid))
+    sibling_ids.discard(focal_id)
+    return {"parents": parent_ids, "grandparents": grandparent_ids,
+            "spouse": spouse_id, "children": child_ids,
+            "grandchildren": grandchild_ids, "siblings": sibling_ids}
+
+
+def _label_for(guild_id: int, focal_id: int, facts: dict, uid: int,
+               role: str | None) -> str:
+    """The label for one card. `role` is the person's husband/wife role
+    in their own union when one is recorded ("single"/None otherwise);
+    gendered words are only used when that role is actually known."""
+    if uid == focal_id:
+        return "Self"
+    if uid == facts["spouse"]:
+        return {"husband": "Husband", "wife": "Wife"}.get(role, "Spouse")
+    if uid in facts["parents"]:
+        return {"husband": "Father", "wife": "Mother"}.get(role, "Parent")
+    if uid in facts["grandparents"]:
+        return {"husband": "Grandfather", "wife": "Grandmother"}.get(role, "Grandparent")
+    if uid in facts["children"]:
+        return {"husband": "Son", "wife": "Daughter"}.get(role, "Child")
+    if uid in facts["siblings"]:
+        link = db.get_sibling_link(guild_id, focal_id, uid)
+        # The stored word names the target from the ASKER's side; it
+        # describes this sibling from the focal's side only when the
+        # focal was the asker.
+        if link is not None and link["user_a"] == focal_id:
+            return str(link["relation"]).capitalize()
+        return "Sibling"
+    if uid in facts["grandchildren"]:
+        return "Grandchild"
+    return {"husband": "Husband", "wife": "Wife"}.get(role, "Relative")
+
+
+def relation_label(guild_id: int, focal_id: int, uid: int,
+                   role: str | None = None) -> str:
+    """One person's label relative to a focal member — the same rules
+    build_tree stamps onto the nodes, exposed for direct checks."""
+    return _label_for(guild_id, focal_id, _relation_facts(guild_id, focal_id), uid, role)
+
+
+def _assign_labels(guild_id: int, root: dict, focal_id: int) -> None:
+    """Stamp a label onto every node (and the side siblings) of a
+    built tree, relative to the focal member."""
+    facts = _relation_facts(guild_id, focal_id)
+
+    def walk(node):
+        if "person" in node:
+            node["label"] = _label_for(guild_id, focal_id, facts, node["person"], None)
+            return
+        node["labels"] = {
+            uid: _label_for(guild_id, focal_id, facts, uid, node["roles"].get(uid))
+            for uid in (node["a"], node["b"]) if uid is not None
+        }
+        for child in node["children"]:
+            walk(child)
+
+    walk(root)
+    root["side_labels"] = {
+        uid: _label_for(guild_id, focal_id, facts, uid, None)
+        for uid in root.get("side_siblings") or []
+    }
+
+
 def build_tree(guild_id: int, root_id: int) -> dict:
     """The family around one member: their parents' union on top when
     recorded (the member appears among its children), otherwise the
@@ -98,6 +194,7 @@ def build_tree(guild_id: int, root_id: int) -> dict:
             side.append(other)
     root["focus"] = root_id
     root["side_siblings"] = side
+    _assign_labels(guild_id, root, root_id)
     return root
 
 
@@ -121,8 +218,8 @@ def persons(tree: dict) -> set:
 
 def layout(tree: dict) -> tuple[list, list, int, int]:
     """Returns (placements, connectors, width, height). Placements are
-    (user_id, center_x, top_y, gen, role); connectors are segments
-    ((x1, y1), (x2, y2)) in absolute image coordinates."""
+    (user_id, center_x, top_y, gen, role, label); connectors are
+    segments ((x1, y1), (x2, y2)) in absolute image coordinates."""
     placements: list = []
     connectors: list = []
 
@@ -130,7 +227,8 @@ def layout(tree: dict) -> tuple[list, list, int, int]:
         """Lay out a node with its left edge at `left`; returns its width."""
         y = MARGIN + gen * (CARD_H + V_GAP)
         if "person" in node:
-            placements.append((node["person"], left + CARD_W / 2, y, gen, "single"))
+            placements.append((node["person"], left + CARD_W / 2, y, gen,
+                               "single", node.get("label", "")))
             return CARD_W
         partners = [node["a"]] + ([node["b"]] if node["b"] is not None else [])
         couple_w = len(partners) * CARD_W + (COUPLE_GAP if len(partners) == 2 else 0)
@@ -148,15 +246,16 @@ def layout(tree: dict) -> tuple[list, list, int, int]:
         width = max(couple_w, kids_w)
         if kids_w and width > kids_w:
             shift = (width - kids_w) / 2
-            placements[mark_p:] = [(uid, cx + shift, ty, g, r)
-                                   for uid, cx, ty, g, r in placements[mark_p:]]
+            placements[mark_p:] = [(uid, cx + shift, ty, g, r, lbl)
+                                   for uid, cx, ty, g, r, lbl in placements[mark_p:]]
             connectors[mark_c:] = [((x1 + shift, y1), (x2 + shift, y2))
                                    for (x1, y1), (x2, y2) in connectors[mark_c:]]
         p_left = left + (width - couple_w) / 2
         centers = []
         for i, uid in enumerate(partners):
             cx = p_left + i * (CARD_W + COUPLE_GAP) + CARD_W / 2
-            placements.append((uid, cx, y, gen, node["roles"][uid]))
+            placements.append((uid, cx, y, gen, node["roles"][uid],
+                               (node.get("labels") or {}).get(uid, "")))
             centers.append(cx)
         if node["children"]:
             couple_cx = sum(centers) / len(centers)
@@ -173,15 +272,16 @@ def layout(tree: dict) -> tuple[list, list, int, int]:
     # the member's own generation, joined by one horizontal bar at
     # card mid-height (drawn first, so it passes under the cards).
     side = tree.get("side_siblings") or []
+    side_labels = tree.get("side_labels") or {}
     focal = next((p for p in placements if p[0] == tree.get("focus")), None)
     if side and focal is not None:
-        _, fx, fy, fgen, _ = focal
+        _, fx, fy, fgen, _, _ = focal
         mid_y = fy + CARD_H / 2
         sx = MARGIN + width + H_GAP
         centers = []
         for uid in side:
             cx = sx + CARD_W / 2
-            placements.append((uid, cx, fy, fgen, "single"))
+            placements.append((uid, cx, fy, fgen, "single", side_labels.get(uid, "")))
             centers.append(cx)
             sx += CARD_W + H_GAP
         connectors.append(((fx, mid_y), (centers[-1], mid_y)))
@@ -248,8 +348,8 @@ def render_png(tree: dict, names: dict, avatars: dict) -> bytes:
     for (x1, y1), (x2, y2) in connectors:
         draw.line([(x1, y1), (x2, y2)], fill=(120, 113, 108), width=3)
     name_font = _font(19, bold=True)
-    role_font = _font(14)
-    for uid, cx, top, _gen, role in placements:
+    label_font = _font(15)
+    for uid, cx, top, _gen, role, label in placements:
         fill, border = TINTS[role]
         x0, y0, x1, y1 = cx - CARD_W / 2, top, cx + CARD_W / 2, top + CARD_H
         draw.rounded_rectangle([x0, y0, x1, y1], radius=16, fill=fill, outline=border, width=3)
@@ -283,10 +383,10 @@ def render_png(tree: dict, names: dict, avatars: dict) -> bytes:
             tw = draw.textlength(line, font=name_font)
             draw.text((cx - tw / 2, ty), line, font=name_font, fill=(31, 27, 24))
             ty += 24
-        label = {"husband": "Husband", "wife": "Wife"}.get(role)
+        # relationship label under the name, smaller and muted
         if label:
-            tw = draw.textlength(label, font=role_font)
-            draw.text((cx - tw / 2, y0 + CARD_H - 26), label, font=role_font, fill=(87, 80, 75))
+            tw = draw.textlength(label, font=label_font)
+            draw.text((cx - tw / 2, y0 + 178), label, font=label_font, fill=(87, 80, 75))
     out = io.BytesIO()
     img.save(out, format="PNG", optimize=True)
     return out.getvalue()
