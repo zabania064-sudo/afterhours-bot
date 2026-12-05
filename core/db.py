@@ -624,6 +624,20 @@ def get_marriage(guild_id: int, user_id: int) -> sqlite3.Row | None:
         ).fetchone()
 
 
+def find_marriage_between(guild_id: int, a: int, b: int) -> sqlite3.Row | None:
+    """Any marriage record between these two users (active first) — the
+    family tree uses it to learn who held the husband/wife roles even
+    after a divorce."""
+    conn = _connect()
+    with _lock:
+        return conn.execute(
+            "SELECT * FROM marriages WHERE guild_id = ? AND "
+            "((husband_id = ? AND wife_id = ?) OR (husband_id = ? AND wife_id = ?)) "
+            "ORDER BY (status = 'active') DESC, id DESC LIMIT 1",
+            (guild_id, a, b, b, a),
+        ).fetchone()
+
+
 def get_marriage_by_id(marriage_id: int) -> sqlite3.Row | None:
     conn = _connect()
     with _lock:
