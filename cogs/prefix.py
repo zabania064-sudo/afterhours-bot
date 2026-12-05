@@ -574,6 +574,19 @@ class Prefix(commands.Cog):
         if refusal:
             return await self._error(message, refusal)
 
+    async def cmd_disownsibling(self, message: discord.Message, args: list[str]):
+        cog = self.bot.get_cog("Marriage")
+        if cog is None:
+            return
+        if not message.mentions:
+            return await self._error(message, "Mention your sibling: `ahc disownsibling @member`")
+        other = message.mentions[0]
+        text, refused = cog.do_disown_sibling(message.guild.id, message.author, other)
+        if refused:
+            return await self._error(message, text)
+        embed = ui.embed(title="✂️ Sibling disowned", description=text)
+        await message.reply(content=other.mention, embed=embed, mention_author=False)
+
     async def cmd_divorcerequest(self, message: discord.Message, args: list[str]):
         cog = self.bot.get_cog("Marriage")
         if cog is None:

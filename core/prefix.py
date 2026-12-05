@@ -67,6 +67,7 @@ COMMANDS = {
     "mergebank": "mergebank",
     "disown": "disown",
     "sibling": "sibling",
+    "disownsibling": "disownsibling",
     # phase 5 — interact actions (canonical name == the word)
     "kiss": "kiss",
     "hug": "hug",

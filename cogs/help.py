@@ -21,7 +21,7 @@ SECTIONS = [
     (4, "🤝 Trading", ["/trade"]),
     (5, "💒 Marriage & Family", ["/marryrequest", "/marryusers", "/mergebank", "/havechild", "/adopt",
                                  "/divorcerequest", "/divorceusers", "/familytree", "/setweddingrole",
-                                 "/disown", "/sibling", "/penaltyreset"]),
+                                 "/disown", "/sibling", "/disownsibling", "/penaltyreset"]),
     (5, "💞 Interact", ["/kiss", "/hug", "/cuddle", "/iloveu", "/handhold", "/feed", "/pat", "/slap",
                         "/punch", "/kick", "/bonk", "/bite", "/bully", "/yeet", "/poke", "/tickle",
                         "/highfive", "/wave", "/wink", "/stare", "/cry", "/blush", "/laugh", "/dance",
@@ -65,6 +65,7 @@ class Help(commands.Cog):
             prefix_examples += ["ahc marryrequest @partner", "ahc mergebank", "ahc havechild @member",
                                 "ahc adopt @member", "ahc divorcerequest", "ahc familytree",
                                 "ahc disown @member", "ahc sibling @member brother",
+                                "ahc disownsibling @member",
                                 "ahc kiss @member", "ahc hug @member", "ahc slap @member", "ahc dance"]
         if prefix_examples:
             embed.add_field(name="⌨️ Prefix commands (no slash needed)",

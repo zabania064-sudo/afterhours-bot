@@ -54,6 +54,7 @@ phases are live; a phase's commands don't exist in the server until it's approve
   children. /disown lets a parent cut a child's links to both parents
   (their own marriage and children stay), and /sibling bonds two
   unrelated members as brother or sister by consent (level gate only).
+  Either sibling can end the bond with /disownsibling.
   /familytree draws the family as a PNG (avatars, pink wife
   cards, blue husband cards). Every number is owner-editable in
   /settings. Plus **28 interact commands** (/kiss, /hug, /slap, /dance…)
@@ -81,7 +82,8 @@ phases are live; a phase's commands don't exist in the server until it's approve
   - Marriage & interact: `ahc marryrequest @partner`, `ahc mergebank`,
     `ahc havechild @member`, `ahc adopt @member`, `ahc divorcerequest`,
     `ahc familytree [@user]`, `ahc disown @member`,
-    `ahc sibling @member brother`, and every interact action
+    `ahc sibling @member brother`, `ahc disownsibling @member`, and every
+    interact action
     (`ahc kiss @user`, `ahc dance`, …)
   Unknown commands get no reply, and prefix messages earn no chat XP.
   Staff-only commands stay slash-only. One difference: a first-time
