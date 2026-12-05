@@ -70,7 +70,7 @@ class Gambling(commands.Cog):
         return mission_suffix(done) + unlock_suffix(check_achievements(gid, uid))
 
     async def _reject(self, interaction: discord.Interaction, error: str):
-        await interaction.response.send_message(error, ephemeral=True)
+        await interaction.response.send_message(embed=ui.result(error, refused=True), ephemeral=True)
 
     @staticmethod
     def _ctx(guild_id: int, user_id: int):
@@ -251,7 +251,7 @@ class Gambling(commands.Cog):
         flip_embed.set_image(url="attachment://coin_flip.gif")
         await interaction.response.send_message(embed=flip_embed, file=flip_file)
         await asyncio.sleep(1.4)
-        result_embed = ui.embed(title="🪙 Coinflip", description=msg)
+        result_embed = ui.result(msg, title="🪙 Coinflip")
         result_file = discord.File(ASSETS / f"coin_{result}.png", filename=f"coin_{result}.png")
         result_embed.set_image(url=f"attachment://coin_{result}.png")
         await interaction.edit_original_response(embed=result_embed, attachments=[result_file])
@@ -261,14 +261,14 @@ class Gambling(commands.Cog):
         err, bet, msg = self.play_slots(interaction.guild_id, interaction.user.id, bet)
         if err:
             return await self._reject(interaction, err)
-        await interaction.response.send_message(msg)
+        await interaction.response.send_message(embed=ui.result(msg, title="🎰 Slots"))
 
     @app_commands.command(name="dice", description="Roll a die against the house — higher roll wins double")
     async def dice(self, interaction: discord.Interaction, bet: int):
         err, bet, msg = self.play_dice(interaction.guild_id, interaction.user.id, bet)
         if err:
             return await self._reject(interaction, err)
-        await interaction.response.send_message(msg)
+        await interaction.response.send_message(embed=ui.result(msg, title="🎲 Dice"))
 
     @app_commands.command(name="highlow", description="A number is drawn (1-100). Guess if the next is higher or lower")
     @app_commands.choices(guess=[
@@ -279,7 +279,7 @@ class Gambling(commands.Cog):
         err, bet, msg = self.play_highlow(interaction.guild_id, interaction.user.id, guess.value, bet)
         if err:
             return await self._reject(interaction, err)
-        await interaction.response.send_message(msg)
+        await interaction.response.send_message(embed=ui.result(msg, title="🔢 High or Low"))
 
     @app_commands.command(name="blackjack", description="Play blackjack against the dealer — blackjack pays 3:2")
     async def blackjack(self, interaction: discord.Interaction, bet: int):
@@ -287,7 +287,7 @@ class Gambling(commands.Cog):
         if err:
             return await self._reject(interaction, err)
         if text is not None:
-            await interaction.response.send_message(text)
+            await interaction.response.send_message(embed=ui.result(text, title="🃏 Blackjack"))
             return
         await interaction.response.send_message(view.table_text(reveal=False), view=view)
         view.message = await interaction.original_response()
@@ -305,7 +305,7 @@ class Gambling(commands.Cog):
         err, bet, msg = self.spin_roulette(interaction.guild_id, interaction.user.id, bet, pick.value, number)
         if err:
             return await self._reject(interaction, err)
-        await interaction.response.send_message(msg)
+        await interaction.response.send_message(embed=ui.result(msg, title="🎡 Roulette"))
 
     @app_commands.command(name="mine", description="Mines: reveal tiles, dodge the mines, cash out before you hit one")
     async def mine(self, interaction: discord.Interaction, bet: int):
@@ -361,7 +361,9 @@ class BlackjackView(discord.ui.View):
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.user_id:
-            await interaction.response.send_message("This isn't your hand — start your own with /blackjack.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result("This isn't your hand — start your own with /blackjack.", refused=True),
+                ephemeral=True)
             return False
         return True
 
@@ -383,12 +385,13 @@ class BlackjackView(discord.ui.View):
         fake = type("I", (), {"guild_id": self.guild_id, "user": type("U", (), {"id": self.user_id})()})()
         self.cog._payout(fake, payout)
         suffix = self.cog._settle(fake, self.bet, payout)
-        text = self.table_text(reveal=True, result=result + suffix)
+        text = self.table_text(reveal=True, result=result)
+        rewards = ui.result(suffix, title="🎉 Rewards earned") if suffix.strip() else None
         try:
             if interaction is not None:
-                await interaction.response.edit_message(content=text, view=self)
+                await interaction.response.edit_message(content=text, embed=rewards, view=self)
             elif self.message is not None:
-                await self.message.edit(content=text, view=self)
+                await self.message.edit(content=text, embed=rewards, view=self)
         except discord.HTTPException:
             pass
 
@@ -428,7 +431,8 @@ class BlackjackView(discord.ui.View):
     async def double(self, interaction: discord.Interaction, button: discord.ui.Button):
         user = db.get_user(self.guild_id, self.user_id)
         if user["wallet"] < self.bet:
-            await interaction.response.send_message("Not enough in your wallet to double.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result("Not enough in your wallet to double.", refused=True), ephemeral=True)
             return
         db.add_wallet(self.guild_id, self.user_id, -self.bet)
         db.update(self.guild_id, self.user_id, total_gambled=user["total_gambled"] + self.bet)
@@ -494,7 +498,9 @@ class MinesView(discord.ui.View):
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.user_id:
-            await interaction.response.send_message("This isn't your board — start your own with /mine.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result("This isn't your board — start your own with /mine.", refused=True),
+                ephemeral=True)
             return False
         return True
 
@@ -569,12 +575,13 @@ class MinesView(discord.ui.View):
         fake = type("I", (), {"guild_id": self.guild_id, "user": type("U", (), {"id": self.user_id})()})()
         self.cog._payout(fake, payout)
         suffix = self.cog._settle(fake, self.bet, payout)
-        text = self.board_text(result=result + suffix)
+        text = self.board_text(result=result)
+        rewards = ui.result(suffix, title="🎉 Rewards earned") if suffix.strip() else None
         try:
             if interaction is not None:
-                await interaction.response.edit_message(content=text, view=self)
+                await interaction.response.edit_message(content=text, embed=rewards, view=self)
             elif self.message is not None:
-                await self.message.edit(content=text, view=self)
+                await self.message.edit(content=text, embed=rewards, view=self)
         except discord.HTTPException:
             pass
 

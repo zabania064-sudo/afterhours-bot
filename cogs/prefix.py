@@ -366,7 +366,8 @@ class Prefix(commands.Cog):
                                        offer["ahc"], request["ahc"], offer["items"], request["items"])
         if err:
             return await self._error(message, err)
-        sent = await message.reply(view.text(), view=view, mention_author=False)
+        sent = await message.reply(content=target.mention, embed=view.embed(), view=view,
+                                   mention_author=False)
         view.message = sent
 
     # ---- minigames (phase 3) ----

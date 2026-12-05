@@ -14,7 +14,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import db
+from core import db, ui
 from core.config import CONFIG
 from core.family import is_restricted, restriction_text
 
@@ -124,7 +124,8 @@ class Minigames(commands.Cog):
         return f"⏳ You played {game} too recently — try again in **{left // 60}m {left % 60}s**."
 
     async def _cd_reject(self, interaction: discord.Interaction, game: str, left: int):
-        await interaction.response.send_message(self.cooldown_text(game, left), ephemeral=True)
+        await interaction.response.send_message(
+            embed=ui.result(self.cooldown_text(game, left), refused=True), ephemeral=True)
 
     # ---- shared starters (slash + prefix commands) ----
     # Each returns (error, view): the caller sends the view with its
@@ -174,7 +175,7 @@ class Minigames(commands.Cog):
     async def quiz(self, interaction: discord.Interaction):
         err, view = self.start_quiz(interaction.guild_id, interaction.user)
         if err:
-            return await interaction.response.send_message(err, ephemeral=True)
+            return await interaction.response.send_message(embed=ui.result(err, refused=True), ephemeral=True)
         await interaction.response.send_message(view.text(), view=view)
         view.message = await interaction.original_response()
 
@@ -184,7 +185,7 @@ class Minigames(commands.Cog):
     async def riddle(self, interaction: discord.Interaction):
         err, view = self.start_riddle(interaction.guild_id, interaction.user)
         if err:
-            return await interaction.response.send_message(err, ephemeral=True)
+            return await interaction.response.send_message(embed=ui.result(err, refused=True), ephemeral=True)
         await interaction.response.send_message(view.text(), view=view)
         view.message = await interaction.original_response()
 
@@ -194,7 +195,7 @@ class Minigames(commands.Cog):
     async def reaction(self, interaction: discord.Interaction):
         err, view = self.start_reaction(interaction.guild_id, interaction.user)
         if err:
-            return await interaction.response.send_message(err, ephemeral=True)
+            return await interaction.response.send_message(embed=ui.result(err, refused=True), ephemeral=True)
         await interaction.response.send_message("🎯 **Reaction test** — click the button the instant it turns green...", view=view)
         view.message = await interaction.original_response()
         view.start()
@@ -205,7 +206,7 @@ class Minigames(commands.Cog):
     async def tictactoe(self, interaction: discord.Interaction, opponent: discord.Member):
         err, view = self.challenge_tictactoe(interaction.guild_id, interaction.user, opponent)
         if err:
-            return await interaction.response.send_message(err, ephemeral=True)
+            return await interaction.response.send_message(embed=ui.result(err, refused=True), ephemeral=True)
         await interaction.response.send_message(
             f"🎮 {interaction.user.mention} challenges {opponent.mention} to **tic-tac-toe**! "
             f"Winner takes **{TICTACTOE_PRIZE:,}** {CODE}.", view=view)
@@ -237,7 +238,7 @@ class QuizView(discord.ui.View):
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.user_id:
-            await interaction.response.send_message("This isn't your quiz — start your own with /quiz.", ephemeral=True)
+            await interaction.response.send_message(embed=ui.result("This isn't your quiz — start your own with /quiz.", refused=True), ephemeral=True)
             return False
         return True
 
@@ -304,7 +305,7 @@ class RiddleView(discord.ui.View):
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.user_id:
-            await interaction.response.send_message("This isn't your riddle — start your own with /riddle.", ephemeral=True)
+            await interaction.response.send_message(embed=ui.result("This isn't your riddle — start your own with /riddle.", refused=True), ephemeral=True)
             return False
         return True
 
@@ -314,7 +315,7 @@ class RiddleView(discord.ui.View):
 
     async def submit_answer(self, interaction: discord.Interaction, guess: str):
         if self.settled:
-            await interaction.response.send_message("This riddle is already over.", ephemeral=True)
+            await interaction.response.send_message(embed=ui.result("This riddle is already over.", refused=True), ephemeral=True)
             return
         self.settled = True
         for child in self.children:
@@ -386,7 +387,7 @@ class ReactionView(discord.ui.View):
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.user_id:
-            await interaction.response.send_message("This isn't your test — start your own with /reaction.", ephemeral=True)
+            await interaction.response.send_message(embed=ui.result("This isn't your test — start your own with /reaction.", refused=True), ephemeral=True)
             return False
         return True
 
@@ -438,7 +439,7 @@ class ChallengeView(discord.ui.View):
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.opponent.id:
-            await interaction.response.send_message("Only the challenged player can answer this.", ephemeral=True)
+            await interaction.response.send_message(embed=ui.result("Only the challenged player can answer this.", refused=True), ephemeral=True)
             return False
         return True
 
@@ -503,10 +504,10 @@ class TictactoeView(discord.ui.View):
             if self.settled:
                 return
             if interaction.user.id != self.players[self.turn].id:
-                await interaction.response.send_message("Not your turn.", ephemeral=True)
+                await interaction.response.send_message(embed=ui.result("Not your turn.", refused=True), ephemeral=True)
                 return
             if self.board[idx]:
-                await interaction.response.send_message("That cell is taken.", ephemeral=True)
+                await interaction.response.send_message(embed=ui.result("That cell is taken.", refused=True), ephemeral=True)
                 return
             self.board[idx] = self.turn
             btn = self.cells[idx]

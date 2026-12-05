@@ -13,9 +13,9 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import db, loot
+from core import db, loot, ui
 from core.config import CONFIG
-from core.progress import check_achievements, unlock_suffix
+from core.progress import check_achievements
 
 CODE = CONFIG["currency_code"]
 CATALOG = loot.catalog()
@@ -105,15 +105,26 @@ class TradeView(discord.ui.View):
         self.settled = False
         self.message: discord.Message | None = None
 
-    def text(self, result: str = "") -> str:
-        base = (f"🤝 **Trade offer** — {self.proposer.mention} ⇄ {self.target.mention}\n"
-                f"{self.proposer.display_name} gives: {_side(self.offer['items'], self.offer['ahc'])}\n"
-                f"{self.target.display_name} gives: {_side(self.request['items'], self.request['ahc'])}")
-        return base + (f"\n\n{result}" if result else "")
+    def embed(self, result: str = "", newly=()) -> discord.Embed:
+        """The offer as a house embed: the two sides as labeled fields
+        side by side, the outcome as a Status field, and any
+        achievements the accept unlocked batched in as reward fields."""
+        embed = ui.embed(title="🤝 Trade offer")
+        ui.stats(embed, [
+            (f"{self.proposer.display_name} gives", _side(self.offer["items"], self.offer["ahc"])),
+            (f"{self.target.display_name} gives", _side(self.request["items"], self.request["ahc"])),
+        ])
+        if result:
+            embed.add_field(name="Status", value=result, inline=False)
+        for name, value in ui.reward_fields(newly):
+            embed.add_field(name=name, value=value, inline=False)
+        return embed
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.target.id:
-            await interaction.response.send_message("Only the member this trade is offered to can answer it.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result("Only the member this trade is offered to can answer it.", refused=True),
+                ephemeral=True)
             return False
         return True
 
@@ -130,13 +141,13 @@ class TradeView(discord.ui.View):
             giver_items=self.offer["items"], receiver_items=self.request["items"],
             giver_ahc=self.offer["ahc"], receiver_ahc=self.request["ahc"])
         if not ok:
-            await interaction.response.edit_message(content=self.text(f"❌ Trade failed — {why} Nothing moved."), view=self)
+            await interaction.response.edit_message(
+                embed=self.embed(f"❌ Trade failed — {why} Nothing moved."), view=self)
             return
         newly = (check_achievements(self.guild_id, self.proposer.id)
                  + check_achievements(self.guild_id, self.target.id))
         await interaction.response.edit_message(
-            content=self.text("✅ **Trade complete.** Everything swapped hands.")
-            + unlock_suffix(newly), view=self)
+            embed=self.embed("✅ **Trade complete.** Everything swapped hands.", newly), view=self)
 
     @discord.ui.button(label="Decline", style=discord.ButtonStyle.danger)
     async def decline(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -147,7 +158,7 @@ class TradeView(discord.ui.View):
             child.disabled = True
         self.stop()
         await interaction.response.edit_message(
-            content=self.text(f"❌ {self.target.mention} declined the trade. Nothing moved."), view=self)
+            embed=self.embed(f"❌ {self.target.mention} declined the trade. Nothing moved."), view=self)
 
     async def on_timeout(self):
         if self.settled:
@@ -157,7 +168,7 @@ class TradeView(discord.ui.View):
             child.disabled = True
         if self.message is not None:
             try:
-                await self.message.edit(content=self.text("⏰ The trade offer expired unanswered. Nothing moved."), view=self)
+                await self.message.edit(embed=self.embed("⏰ The trade offer expired unanswered. Nothing moved."), view=self)
             except discord.HTTPException:
                 pass
 
@@ -208,9 +219,9 @@ class Trading(commands.Cog):
         err, view = self.make_offer(interaction.guild_id, interaction.user, member,
                                     your_ahc, their_ahc, your_items, their_items)
         if err:
-            await interaction.response.send_message(err, ephemeral=True)
+            await interaction.response.send_message(embed=ui.result(err, refused=True), ephemeral=True)
             return
-        await interaction.response.send_message(view.text(), view=view)
+        await interaction.response.send_message(content=member.mention, embed=view.embed(), view=view)
         view.message = await interaction.original_response()
 
 
