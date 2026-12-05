@@ -3,7 +3,8 @@
     1,
     2,
     3,
-    4
+    4,
+    5
   ],
   "chat_reward": {
     "cooldown_seconds": 60,
@@ -761,5 +762,198 @@
   ],
   "chatrevive": {
     "cooldown_minutes": 60
-  }
+  },
+    "marriage": {
+      "marry_level": 10,
+      "marry_husband_bank": 15000,
+      "marry_wife_bank": 5000,
+      "adopt_level": 15,
+      "adopt_bank": 20000,
+      "divorce_penalty": 20000,
+      "divorce_min_days": 7,
+      "cheat_fine": 50000,
+      "cheat_restrict_days": 1,
+      "ceremony_timeout_seconds": 300,
+      "consent_timeout_seconds": 300
+    },
+    "interact": {
+      "actions": {
+        "kiss": {
+          "source": "nekos",
+          "endpoint": "kiss",
+          "emoji": "\ud83d\udc8b",
+          "verb": "kissed"
+        },
+        "hug": {
+          "source": "nekos",
+          "endpoint": "hug",
+          "emoji": "\ud83e\udd17",
+          "verb": "hugged"
+        },
+        "cuddle": {
+          "source": "nekos",
+          "endpoint": "cuddle",
+          "emoji": "\ud83e\udd70",
+          "verb": "cuddled"
+        },
+        "iloveu": {
+          "source": "nekos",
+          "endpoint": "kiss",
+          "emoji": "\ud83d\udc8c",
+          "verb": "confessed their love to"
+        },
+        "handhold": {
+          "source": "nekos",
+          "endpoint": "handhold",
+          "emoji": "\ud83e\udd1d",
+          "verb": "held hands with"
+        },
+        "feed": {
+          "source": "nekos",
+          "endpoint": "feed",
+          "emoji": "\ud83c\udf70",
+          "verb": "fed"
+        },
+        "pat": {
+          "source": "nekos",
+          "endpoint": "pat",
+          "emoji": "\u270b",
+          "verb": "patted"
+        },
+        "slap": {
+          "source": "nekos",
+          "endpoint": "slap",
+          "emoji": "\ud83d\udc4b",
+          "verb": "slapped"
+        },
+        "punch": {
+          "source": "nekos",
+          "endpoint": "punch",
+          "emoji": "\ud83d\udc4a",
+          "verb": "punched"
+        },
+        "kick": {
+          "source": "nekos",
+          "endpoint": "kick",
+          "emoji": "\ud83e\uddb5",
+          "verb": "kicked"
+        },
+        "bonk": {
+          "source": "waifu",
+          "endpoint": "bonk",
+          "emoji": "\ud83d\udd28",
+          "verb": "bonked"
+        },
+        "bite": {
+          "source": "nekos",
+          "endpoint": "bite",
+          "emoji": "\ud83e\uddb7",
+          "verb": "bit"
+        },
+        "bully": {
+          "source": "waifu",
+          "endpoint": "bully",
+          "emoji": "\ud83d\ude08",
+          "verb": "bullied"
+        },
+        "yeet": {
+          "source": "nekos",
+          "endpoint": "yeet",
+          "emoji": "\ud83d\ude80",
+          "verb": "yeeted"
+        },
+        "poke": {
+          "source": "nekos",
+          "endpoint": "poke",
+          "emoji": "\ud83d\udc49",
+          "verb": "poked"
+        },
+        "tickle": {
+          "source": "nekos",
+          "endpoint": "tickle",
+          "emoji": "\ud83e\udd23",
+          "verb": "tickled"
+        },
+        "highfive": {
+          "source": "nekos",
+          "endpoint": "highfive",
+          "emoji": "\ud83d\ude4c",
+          "verb": "high-fived"
+        },
+        "wave": {
+          "source": "nekos",
+          "endpoint": "wave",
+          "emoji": "\ud83d\udc4b",
+          "verb": "waved at"
+        },
+        "wink": {
+          "source": "nekos",
+          "endpoint": "wink",
+          "emoji": "\ud83d\ude09",
+          "verb": "winked at"
+        },
+        "stare": {
+          "source": "nekos",
+          "endpoint": "stare",
+          "emoji": "\ud83d\udc40",
+          "verb": "stared at"
+        },
+        "cry": {
+          "source": "nekos",
+          "endpoint": "cry",
+          "emoji": "\ud83d\ude2d",
+          "solo": true,
+          "solo_text": "is crying"
+        },
+        "blush": {
+          "source": "nekos",
+          "endpoint": "blush",
+          "emoji": "\ud83d\ude0a",
+          "solo": true,
+          "solo_text": "is blushing"
+        },
+        "laugh": {
+          "source": "nekos",
+          "endpoint": "laugh",
+          "emoji": "\ud83d\ude02",
+          "solo": true,
+          "solo_text": "is laughing"
+        },
+        "dance": {
+          "source": "nekos",
+          "endpoint": "dance",
+          "emoji": "\ud83d\udc83",
+          "solo": true,
+          "solo_text": "is dancing"
+        },
+        "pout": {
+          "source": "nekos",
+          "endpoint": "pout",
+          "emoji": "\ud83d\ude24",
+          "solo": true,
+          "solo_text": "is pouting"
+        },
+        "smug": {
+          "source": "nekos",
+          "endpoint": "smug",
+          "emoji": "\ud83d\ude0f",
+          "solo": true,
+          "solo_text": "looks smug"
+        },
+        "facepalm": {
+          "source": "nekos",
+          "endpoint": "facepalm",
+          "emoji": "\ud83e\udd26",
+          "solo": true,
+          "solo_text": "facepalmed"
+        },
+        "sleep": {
+          "source": "nekos",
+          "endpoint": "sleep",
+          "emoji": "\ud83d\ude34",
+          "solo": true,
+          "solo_text": "fell asleep"
+        }
+      }
+    }
 }

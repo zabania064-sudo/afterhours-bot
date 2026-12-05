@@ -28,6 +28,15 @@ EDITABLE = {
     "fishing.cooldown_seconds": ("Fishing cooldown (seconds)", 0, 86400),
     "mining.cooldown_seconds": ("Mining cooldown (seconds)", 0, 86400),
     "level_up_bonus_per_level": ("Level-up bonus per level (AHC)", 0, 1000000),
+    "marriage.marry_level": ("Marriage: level both partners need", 0, 100),
+    "marriage.marry_husband_bank": ("Marriage: husband's bank minimum (AHC)", 0, 100000000),
+    "marriage.marry_wife_bank": ("Marriage: wife's bank minimum (AHC)", 0, 100000000),
+    "marriage.adopt_level": ("Adoption: adopter level needed", 0, 100),
+    "marriage.adopt_bank": ("Adoption: adopter bank minimum (AHC)", 0, 100000000),
+    "marriage.divorce_penalty": ("Divorce penalty paid by the requester (AHC)", 0, 100000000),
+    "marriage.divorce_min_days": ("Divorce: days a marriage must last first", 0, 365),
+    "marriage.cheat_fine": ("Cheating fine (AHC)", 0, 100000000),
+    "marriage.cheat_restrict_days": ("Cheating: days restricted from games", 0, 365),
 }
 
 
