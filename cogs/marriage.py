@@ -15,6 +15,9 @@ Flow rules (the customer's spec):
 - Divorce is requested by a spouse, mediated by a mod, costs the
   requester the divorce penalty, splits a merged bank evenly (odd
   remainder to the wife), and settles the couple's child links.
+- A parent can /disown a child (the child's links to BOTH parents are
+  cut; their own marriage and children stay), and any two unrelated
+  members at the sibling level can bond as siblings by consent.
 """
 import asyncio
 import io
@@ -646,6 +649,65 @@ class Marriage(commands.Cog):
         embed.add_field(name="Next step", value="See the whole tree with /familytree.", inline=False)
         await channel.send(embed=embed)
 
+    def do_disown(self, guild_id: int, parent, child) -> tuple[str, bool]:
+        """(text, refused): a parent cuts a child out of the family.
+        Only the child's UPWARD links go — to BOTH recorded parents —
+        so the child leaves the tree entirely; the child's own
+        marriage and children are theirs and stay."""
+        if child.id == parent.id:
+            return "You can't disown yourself.", True
+        if getattr(child, "bot", False):
+            return "Bots aren't part of a family.", True
+        parents = db.get_parents(guild_id, child.id)
+        if parents is None or parent.id not in (parents["parent_a"], parents["parent_b"]):
+            return f"**{child.display_name}** isn't your recorded child.", True
+        db.remove_child_links(guild_id, child.id)
+        return (f"**{parent.display_name}** has disowned **{child.display_name}** — "
+                f"they're no longer part of the family."), False
+
+    async def begin_sibling(self, channel, asker, target, relation) -> str | None:
+        """Validate synchronously; on success spawn the consent ask.
+        Returns a refusal string, or None when the flow is running."""
+        guild_id = channel.guild.id
+        if target.id == asker.id:
+            return "You can't be your own sibling."
+        if getattr(target, "bot", False):
+            return "Bots can't join a family."
+        problem = family.check_sibling(guild_id, asker.id, target.id)
+        if problem:
+            text = problem[0].upper() + problem[1:]
+            return text if text.endswith(".") else text + "."
+        asyncio.create_task(self._sibling_flow(channel, asker, target, relation))
+        return None
+
+    async def _sibling_flow(self, channel, asker, target, relation):
+        guild_id = channel.guild.id
+        cfg = family.marriage_cfg(guild_id)
+        detail = (f"🤝 **{asker.display_name}** wants you to be their **{relation}**. "
+                  f"If you agree, you'll be recorded as siblings.")
+        result = await self._consent_round(
+            channel, target, f"🤝 {target.mention} — a private family request is waiting. Tap **View**.",
+            detail, cfg)
+        if result is not True:
+            await channel.send(embed=ui.result(
+                "🤝 The sibling request was cancelled." if result is False
+                else "🤝 The sibling request expired.", title="🤝 Siblings"))
+            return
+        problem = family.check_sibling(guild_id, asker.id, target.id)
+        if problem:
+            await channel.send(embed=ui.result(f"🤝 That fell through: {problem}",
+                                               refused=True, title="🤝 Siblings"))
+            return
+        db.add_sibling(guild_id, asker.id, target.id, relation)
+        embed = ui.embed(
+            title="🤝 Siblings!",
+            description=(f"🎉 {asker.mention} and {target.mention} are now siblings — "
+                         f"**{target.display_name}** is {asker.display_name}'s **{relation}**."),
+            color=ui.SUCCESS)
+        embed.add_field(name="Next step", value="See the family with /familytree and /profile.",
+                        inline=False)
+        await channel.send(embed=embed)
+
     async def file_divorce_request(self, guild: discord.Guild, requester):
         """Returns (text, refused)."""
         guild_id = guild.id
@@ -828,31 +890,65 @@ class Marriage(commands.Cog):
             await interaction.response.send_message(
                 embed=ui.result("💌 Adoption request sent.", title="👶 Adoption"), ephemeral=True)
 
+    @app_commands.command(name="disown", description="Remove your child from the family (cuts their links to both parents)")
+    @app_commands.describe(child="Your recorded child")
+    async def disown(self, interaction: discord.Interaction, child: discord.Member):
+        text, refused = self.do_disown(interaction.guild_id, interaction.user, child)
+        if refused:
+            await interaction.response.send_message(
+                embed=ui.result(text, refused=True, title="✂️ Disown"), ephemeral=True)
+            return
+        embed = ui.embed(title="✂️ Disowned", description=text)
+        await interaction.response.send_message(content=child.mention, embed=embed)
+
+    @app_commands.command(name="sibling", description="Ask a member to become your sibling (both need level 10)")
+    @app_commands.describe(user="The member to ask", relation="What they would be to you")
+    @app_commands.choices(relation=[
+        app_commands.Choice(name="brother", value="brother"),
+        app_commands.Choice(name="sister", value="sister"),
+    ])
+    async def sibling(self, interaction: discord.Interaction, user: discord.Member,
+                      relation: app_commands.Choice[str]):
+        refusal = await self.begin_sibling(interaction.channel, interaction.user, user, relation.value)
+        if refusal:
+            await interaction.response.send_message(
+                embed=ui.result(refusal, refused=True, title="🤝 Siblings"), ephemeral=True)
+        else:
+            await interaction.response.send_message(
+                embed=ui.result("💌 Sibling request sent — they get the say.", title="🤝 Siblings"),
+                ephemeral=True)
+
     @app_commands.command(name="divorcerequest", description="File for divorce (a mod mediates; costs the requester)")
     async def divorcerequest(self, interaction: discord.Interaction):
         text, refused = await self.file_divorce_request(interaction.guild, interaction.user)
         embed = self.divorce_request_embed(interaction.guild, interaction.user, text, refused)
         await interaction.response.send_message(embed=embed, ephemeral=refused)
 
-    @app_commands.command(name="divorceusers", description="Staff: mediate and complete a filed divorce request")
-    @app_commands.describe(request_id="The divorce request number from the staff board")
+    def resolve_divorce(self, guild_id: int, user_id: int):
+        """(request, marriage, error): the pending divorce for the
+        marriage this user is in — staff name a PERSON, never a board
+        number. error names the refusal case: no active marriage, or
+        an active marriage with no divorce request filed."""
+        marriage = db.get_marriage(guild_id, user_id)
+        if marriage is None:
+            return None, None, "That member isn't in an active marriage."
+        req = db.find_pending_family_request(
+            guild_id, "divorce", marriage["husband_id"], marriage["wife_id"])
+        if req is None:
+            return None, None, ("That couple has no divorce request filed — a spouse files one "
+                                "with /divorcerequest first.")
+        return req, marriage, None
+
+    @app_commands.command(name="divorceusers", description="Staff: mediate and complete a filed divorce (pick either spouse)")
+    @app_commands.describe(user="Either spouse of the marriage to divorce")
     @app_commands.check(staff_check)
-    async def divorceusers(self, interaction: discord.Interaction, request_id: int):
+    async def divorceusers(self, interaction: discord.Interaction, user: discord.Member):
         guild = interaction.guild
         guild_id = guild.id
-        req = db.get_family_request(request_id)
-        if req is None or req["guild_id"] != guild_id or req["kind"] != "divorce" or req["status"] != "pending":
+        req, marriage, error = self.resolve_divorce(guild_id, user.id)
+        if error:
             await interaction.response.send_message(
-                embed=ui.result("No open divorce request with that number.", refused=True,
-                                title="⚖️ Divorce mediation"), ephemeral=True)
-            return
-        marriage = db.get_marriage(guild_id, req["user_id"])
-        if marriage is None or family.spouse_of(marriage, req["user_id"]) != req["partner_id"]:
-            db.set_family_request_status(req["id"], "done")
-            await self._refresh_board(guild)
-            await interaction.response.send_message(
-                embed=ui.result("That marriage is already over — request closed.",
-                                title="⚖️ Divorce mediation"), ephemeral=True)
+                embed=ui.result(error, refused=True, title="⚖️ Divorce mediation"), ephemeral=True)
             return
         children = db.get_children_of_couple(guild_id, marriage["husband_id"], marriage["wife_id"])
         if not children:
