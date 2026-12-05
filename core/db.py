@@ -146,6 +146,59 @@ def _connect() -> sqlite3.Connection:
         for col in ("fish_last", "mine_last"):
             if col not in cols:
                 _conn.execute(f"ALTER TABLE users ADD COLUMN {col} REAL NOT NULL DEFAULT 0")
+        # Phase 5: games restriction expiry (cheating penalty)
+        if "restricted_until" not in cols:
+            _conn.execute("ALTER TABLE users ADD COLUMN restricted_until REAL NOT NULL DEFAULT 0")
+        _conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS marriages (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                guild_id   INTEGER NOT NULL,
+                husband_id INTEGER NOT NULL,
+                wife_id    INTEGER NOT NULL,
+                married_at REAL    NOT NULL DEFAULT 0,
+                joint_bank INTEGER,
+                status     TEXT    NOT NULL DEFAULT 'active'
+            )
+            """
+        )
+        _conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS children (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                guild_id   INTEGER NOT NULL,
+                child_id   INTEGER NOT NULL,
+                parent_a   INTEGER NOT NULL,
+                parent_b   INTEGER,
+                created_at REAL    NOT NULL DEFAULT 0
+            )
+            """
+        )
+        _conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS family_requests (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                guild_id   INTEGER NOT NULL,
+                kind       TEXT    NOT NULL,
+                user_id    INTEGER NOT NULL,
+                partner_id INTEGER NOT NULL,
+                status     TEXT    NOT NULL DEFAULT 'pending',
+                created_at REAL    NOT NULL DEFAULT 0
+            )
+            """
+        )
+        _conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS interact_counts (
+                guild_id  INTEGER NOT NULL,
+                actor_id  INTEGER NOT NULL,
+                target_id INTEGER NOT NULL,
+                action    TEXT    NOT NULL,
+                count     INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (guild_id, actor_id, target_id, action)
+            )
+            """
+        )
         _conn.commit()
     return _conn
 
@@ -556,3 +609,195 @@ def execute_trade(guild_id: int, giver_id: int, receiver_id: int,
         except Exception:
             conn.rollback()
             raise
+
+
+# ---------- Phase 5: marriages, children, family requests, interact ----------
+
+def get_marriage(guild_id: int, user_id: int) -> sqlite3.Row | None:
+    """The user's ACTIVE marriage, whichever side of it they're on."""
+    conn = _connect()
+    with _lock:
+        return conn.execute(
+            "SELECT * FROM marriages WHERE guild_id = ? AND status = 'active' "
+            "AND (husband_id = ? OR wife_id = ?) ORDER BY id LIMIT 1",
+            (guild_id, user_id, user_id),
+        ).fetchone()
+
+
+def get_marriage_by_id(marriage_id: int) -> sqlite3.Row | None:
+    conn = _connect()
+    with _lock:
+        return conn.execute("SELECT * FROM marriages WHERE id = ?", (marriage_id,)).fetchone()
+
+
+def create_marriage(guild_id: int, husband_id: int, wife_id: int, married_at: float) -> int:
+    conn = _connect()
+    with _lock:
+        cur = conn.execute(
+            "INSERT INTO marriages (guild_id, husband_id, wife_id, married_at) VALUES (?, ?, ?, ?)",
+            (guild_id, husband_id, wife_id, married_at),
+        )
+        conn.commit()
+        return cur.lastrowid
+
+
+def set_joint_bank(marriage_id: int, value: int | None) -> None:
+    conn = _connect()
+    with _lock:
+        conn.execute("UPDATE marriages SET joint_bank = ? WHERE id = ?", (value, marriage_id))
+        conn.commit()
+
+
+def close_marriage(marriage_id: int) -> None:
+    conn = _connect()
+    with _lock:
+        conn.execute("UPDATE marriages SET status = 'divorced', joint_bank = NULL WHERE id = ?",
+                     (marriage_id,))
+        conn.commit()
+
+
+def add_child(guild_id: int, child_id: int, parent_a: int, parent_b: int | None) -> int:
+    conn = _connect()
+    with _lock:
+        cur = conn.execute(
+            "INSERT INTO children (guild_id, child_id, parent_a, parent_b, created_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (guild_id, child_id, parent_a, parent_b, now()),
+        )
+        conn.commit()
+        return cur.lastrowid
+
+
+def get_parents(guild_id: int, child_id: int) -> sqlite3.Row | None:
+    conn = _connect()
+    with _lock:
+        return conn.execute(
+            "SELECT * FROM children WHERE guild_id = ? AND child_id = ? ORDER BY id LIMIT 1",
+            (guild_id, child_id),
+        ).fetchone()
+
+
+def get_children(guild_id: int, parent_id: int) -> list[sqlite3.Row]:
+    conn = _connect()
+    with _lock:
+        return conn.execute(
+            "SELECT * FROM children WHERE guild_id = ? AND (parent_a = ? OR parent_b = ?) ORDER BY id",
+            (guild_id, parent_id, parent_id),
+        ).fetchall()
+
+
+def get_children_of_couple(guild_id: int, a: int, b: int) -> list[sqlite3.Row]:
+    """Children whose TWO recorded parents are exactly this pair (either
+    order). Single-parent rows (adoptions by one spouse) are not the
+    couple's children and are never touched by a divorce."""
+    conn = _connect()
+    with _lock:
+        return conn.execute(
+            "SELECT * FROM children WHERE guild_id = ? AND "
+            "((parent_a = ? AND parent_b = ?) OR (parent_a = ? AND parent_b = ?)) ORDER BY id",
+            (guild_id, a, b, b, a),
+        ).fetchall()
+
+
+def dissolve_children_of_couple(guild_id: int, a: int, b: int) -> int:
+    """Delete the couple's child links outright. Returns rows removed."""
+    conn = _connect()
+    with _lock:
+        cur = conn.execute(
+            "DELETE FROM children WHERE guild_id = ? AND "
+            "((parent_a = ? AND parent_b = ?) OR (parent_a = ? AND parent_b = ?))",
+            (guild_id, a, b, b, a),
+        )
+        conn.commit()
+        return cur.rowcount
+
+
+def reassign_children_to_parent(guild_id: int, a: int, b: int, keeper_id: int) -> int:
+    """The couple's children stay under ONE parent: parent_a becomes the
+    keeper, parent_b clears. Returns rows updated."""
+    conn = _connect()
+    with _lock:
+        cur = conn.execute(
+            "UPDATE children SET parent_a = ?, parent_b = NULL WHERE guild_id = ? AND "
+            "((parent_a = ? AND parent_b = ?) OR (parent_a = ? AND parent_b = ?))",
+            (keeper_id, guild_id, a, b, b, a),
+        )
+        conn.commit()
+        return cur.rowcount
+
+
+def create_family_request(guild_id: int, kind: str, user_id: int, partner_id: int) -> int:
+    conn = _connect()
+    with _lock:
+        cur = conn.execute(
+            "INSERT INTO family_requests (guild_id, kind, user_id, partner_id, created_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (guild_id, kind, user_id, partner_id, now()),
+        )
+        conn.commit()
+        return cur.lastrowid
+
+
+def get_family_request(request_id: int) -> sqlite3.Row | None:
+    conn = _connect()
+    with _lock:
+        return conn.execute("SELECT * FROM family_requests WHERE id = ?", (request_id,)).fetchone()
+
+
+def set_family_request_status(request_id: int, status: str) -> None:
+    conn = _connect()
+    with _lock:
+        conn.execute("UPDATE family_requests SET status = ? WHERE id = ?", (status, request_id))
+        conn.commit()
+
+
+def pending_family_requests(guild_id: int, limit: int = 50) -> list[sqlite3.Row]:
+    conn = _connect()
+    with _lock:
+        return conn.execute(
+            "SELECT * FROM family_requests WHERE guild_id = ? AND status = 'pending' ORDER BY id LIMIT ?",
+            (guild_id, limit),
+        ).fetchall()
+
+
+def find_pending_family_request(guild_id: int, kind: str, a: int, b: int) -> sqlite3.Row | None:
+    """A pending request of this kind between these two users, either
+    direction — the duplicate guard for the board."""
+    conn = _connect()
+    with _lock:
+        return conn.execute(
+            "SELECT * FROM family_requests WHERE guild_id = ? AND kind = ? AND status = 'pending' "
+            "AND ((user_id = ? AND partner_id = ?) OR (user_id = ? AND partner_id = ?)) LIMIT 1",
+            (guild_id, kind, a, b, b, a),
+        ).fetchone()
+
+
+def bump_interact(guild_id: int, actor_id: int, target_id: int, action: str) -> int:
+    """Record one interact use; returns the new running count for the
+    (actor, target, action) triple."""
+    conn = _connect()
+    with _lock:
+        conn.execute(
+            "INSERT INTO interact_counts (guild_id, actor_id, target_id, action, count) "
+            "VALUES (?, ?, ?, ?, 1) "
+            "ON CONFLICT (guild_id, actor_id, target_id, action) DO UPDATE SET count = count + 1",
+            (guild_id, actor_id, target_id, action),
+        )
+        conn.commit()
+        row = conn.execute(
+            "SELECT count FROM interact_counts WHERE guild_id = ? AND actor_id = ? "
+            "AND target_id = ? AND action = ?",
+            (guild_id, actor_id, target_id, action),
+        ).fetchone()
+        return row["count"]
+
+
+def interact_count(guild_id: int, actor_id: int, target_id: int, action: str) -> int:
+    conn = _connect()
+    with _lock:
+        row = conn.execute(
+            "SELECT count FROM interact_counts WHERE guild_id = ? AND actor_id = ? "
+            "AND target_id = ? AND action = ?",
+            (guild_id, actor_id, target_id, action),
+        ).fetchone()
+        return row["count"] if row else 0

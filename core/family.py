@@ -1,0 +1,228 @@
+"""Phase 5 family rules: bank routing for married couples, marriage /
+adoption requirement checks, the cheating penalty, and the divorce
+execution (penalty, joint-bank split, child links).
+
+Money semantics that the rest of the bot relies on:
+- A married couple can MERGE their personal banks into the marriage's
+  joint_bank. While merged, effective_bank() reads the joint account
+  for BOTH spouses and set_effective_bank() writes it; deposits,
+  withdrawals and every bank check go through these two helpers.
+- Divorce charges the requester first (wallet, then personal bank,
+  then the joint account), THEN splits whatever joint money remains
+  evenly — an odd remainder of 1 goes to the wife.
+"""
+import time
+
+from core import db
+from core.settings import cfg_for
+
+
+def marriage_cfg(guild_id: int) -> dict:
+    return cfg_for(guild_id)["marriage"]
+
+
+def spouse_of(marriage, user_id: int) -> int:
+    return marriage["wife_id"] if marriage["husband_id"] == user_id else marriage["husband_id"]
+
+
+def is_merged(marriage) -> bool:
+    return marriage is not None and marriage["joint_bank"] is not None
+
+
+def effective_bank(guild_id: int, user_id: int) -> int:
+    """The bank balance this user actually controls: the joint account
+    when their marriage is merged, else their personal bank."""
+    marriage = db.get_marriage(guild_id, user_id)
+    if is_merged(marriage):
+        return marriage["joint_bank"]
+    return db.get_user(guild_id, user_id)["bank"]
+
+
+def set_effective_bank(guild_id: int, user_id: int, amount: int) -> None:
+    marriage = db.get_marriage(guild_id, user_id)
+    if is_merged(marriage):
+        db.set_joint_bank(marriage["id"], max(0, amount))
+    else:
+        db.update(guild_id, user_id, bank=max(0, amount))
+
+
+def add_effective_bank(guild_id: int, user_id: int, delta: int) -> int:
+    new_value = max(0, effective_bank(guild_id, user_id) + delta)
+    set_effective_bank(guild_id, user_id, new_value)
+    return new_value
+
+
+# ---------------- restrictions (cheating penalty) ----------------
+
+def restricted_seconds(guild_id: int, user_id: int) -> float:
+    """Seconds left on the user's games restriction (0 = not restricted)."""
+    user = db.get_user(guild_id, user_id)
+    return max(0.0, user["restricted_until"] - time.time())
+
+
+def is_restricted(guild_id: int, user_id: int) -> bool:
+    return restricted_seconds(guild_id, user_id) > 0
+
+
+def fmt_duration(seconds: float) -> str:
+    seconds = int(seconds)
+    days, rem = divmod(seconds, 86400)
+    hours, rem = divmod(rem, 3600)
+    mins = rem // 60
+    parts = []
+    if days:
+        parts.append(f"{days}d")
+    if hours:
+        parts.append(f"{hours}h")
+    if mins or not parts:
+        parts.append(f"{mins}m")
+    return " ".join(parts)
+
+
+def restriction_text(guild_id: int, user_id: int) -> str:
+    return (f"🚫 You're restricted from games for "
+            f"**{fmt_duration(restricted_seconds(guild_id, user_id))}** more "
+            f"— the cheating penalty (marrying while already married).")
+
+
+def apply_cheat_penalty(guild_id: int, user_id: int) -> tuple[int, float]:
+    """Fine + games restriction for trying to marry while married.
+    The fine comes out of the wallet first, then the (effective) bank,
+    taking only what is actually there. The restriction applies either
+    way. Returns (fine_taken, restricted_until)."""
+    cfg = marriage_cfg(guild_id)
+    fine = cfg["cheat_fine"]
+    user = db.get_user(guild_id, user_id)
+    from_wallet = min(fine, user["wallet"])
+    rest = fine - from_wallet
+    from_bank = min(rest, effective_bank(guild_id, user_id)) if rest else 0
+    if from_wallet:
+        db.add_wallet(guild_id, user_id, -from_wallet)
+    if from_bank:
+        add_effective_bank(guild_id, user_id, -from_bank)
+    until = time.time() + cfg["cheat_restrict_days"] * 86400
+    db.update(guild_id, user_id, restricted_until=until)
+    return from_wallet + from_bank, until
+
+
+# ---------------- requirement checks ----------------
+
+def check_marry(guild_id: int, husband_id: int, wife_id: int) -> list[str]:
+    """Unmet marriage requirements as plain sentences (empty = good to
+    go). Already-married is NOT checked here — that is the cheating
+    path, handled by the caller."""
+    cfg = marriage_cfg(guild_id)
+    problems = []
+    husband = db.get_user(guild_id, husband_id)
+    wife = db.get_user(guild_id, wife_id)
+    if husband["level"] < cfg["marry_level"]:
+        problems.append(f"the husband is level **{husband['level']}** — marriage needs level **{cfg['marry_level']}**")
+    if wife["level"] < cfg["marry_level"]:
+        problems.append(f"the wife is level **{wife['level']}** — marriage needs level **{cfg['marry_level']}**")
+    h_bank = effective_bank(guild_id, husband_id)
+    if h_bank < cfg["marry_husband_bank"]:
+        problems.append(f"the husband's bank holds **{h_bank:,}** AHC — marriage needs **{cfg['marry_husband_bank']:,}**")
+    w_bank = effective_bank(guild_id, wife_id)
+    if w_bank < cfg["marry_wife_bank"]:
+        problems.append(f"the wife's bank holds **{w_bank:,}** AHC — marriage needs **{cfg['marry_wife_bank']:,}**")
+    return problems
+
+
+def check_adopt(guild_id: int, adopter_id: int) -> list[str]:
+    cfg = marriage_cfg(guild_id)
+    problems = []
+    user = db.get_user(guild_id, adopter_id)
+    if user["level"] < cfg["adopt_level"]:
+        problems.append(f"you're level **{user['level']}** — adoption needs level **{cfg['adopt_level']}**")
+    bank = effective_bank(guild_id, adopter_id)
+    if bank < cfg["adopt_bank"]:
+        problems.append(f"your bank holds **{bank:,}** AHC — adoption needs **{cfg['adopt_bank']:,}**")
+    return problems
+
+
+def requirements_text(guild_id: int) -> str:
+    cfg = marriage_cfg(guild_id)
+    return (f"**Marriage requirements** — both partners level **{cfg['marry_level']}**; "
+            f"husband's bank **{cfg['marry_husband_bank']:,}** AHC; "
+            f"wife's bank **{cfg['marry_wife_bank']:,}** AHC.")
+
+
+# ---------------- merge + divorce ----------------
+
+def merge_banks(guild_id: int, marriage) -> int:
+    """Move both personal banks into the joint account. Returns the
+    joint total. No-op (returns the current joint) when already merged."""
+    if is_merged(marriage):
+        return marriage["joint_bank"]
+    husband = db.get_user(guild_id, marriage["husband_id"])
+    wife = db.get_user(guild_id, marriage["wife_id"])
+    total = husband["bank"] + wife["bank"]
+    db.update(guild_id, marriage["husband_id"], bank=0)
+    db.update(guild_id, marriage["wife_id"], bank=0)
+    db.set_joint_bank(marriage["id"], total)
+    return total
+
+
+def divorce_ready(marriage, cfg: dict) -> tuple[bool, int]:
+    """(ready, whole days still to wait) against divorce_min_days."""
+    age = time.time() - marriage["married_at"]
+    need = cfg["divorce_min_days"] * 86400
+    if age >= need:
+        return True, 0
+    remaining = need - age
+    return False, int(remaining // 86400) + (1 if remaining % 86400 else 0)
+
+
+def execute_divorce(guild_id: int, marriage, requester_id: int,
+                    children_choice: str, keeper_id: int | None = None) -> dict:
+    """Run the whole divorce money/link sequence in a fixed order:
+    1. the requester pays the penalty — wallet, then personal bank,
+       then the joint account; takes only what exists, never blocks;
+    2. the remaining joint bank splits evenly (odd 1 to the wife);
+    3. the couple's child links dissolve or move under the keeper;
+    4. the marriage closes.
+    children_choice is "dissolve", "keep" (keeper_id set) or "none"
+    (the couple has no children). Returns a summary dict."""
+    cfg = marriage_cfg(guild_id)
+    husband_id, wife_id = marriage["husband_id"], marriage["wife_id"]
+
+    penalty = cfg["divorce_penalty"]
+    user = db.get_user(guild_id, requester_id)
+    from_wallet = min(penalty, user["wallet"])
+    rest = penalty - from_wallet
+    from_bank = min(rest, user["bank"]) if rest else 0
+    rest -= from_bank
+    joint = marriage["joint_bank"]
+    from_joint = min(rest, joint) if rest and joint is not None else 0
+    if from_wallet:
+        db.add_wallet(guild_id, requester_id, -from_wallet)
+    if from_bank:
+        db.update(guild_id, requester_id, bank=user["bank"] - from_bank)
+    if joint is not None:
+        joint -= from_joint
+
+    split = {"husband": 0, "wife": 0}
+    if joint is not None:
+        half = joint // 2
+        split = {"husband": half, "wife": joint - half}  # odd remainder to the wife
+        if split["husband"]:
+            h = db.get_user(guild_id, husband_id)
+            db.update(guild_id, husband_id, bank=h["bank"] + split["husband"])
+        if split["wife"]:
+            w = db.get_user(guild_id, wife_id)
+            db.update(guild_id, wife_id, bank=w["bank"] + split["wife"])
+
+    children_moved = 0
+    if children_choice == "dissolve":
+        children_moved = db.dissolve_children_of_couple(guild_id, husband_id, wife_id)
+    elif children_choice == "keep" and keeper_id is not None:
+        children_moved = db.reassign_children_to_parent(guild_id, husband_id, wife_id, keeper_id)
+
+    db.close_marriage(marriage["id"])
+    return {
+        "penalty_paid": from_wallet + from_bank + from_joint,
+        "penalty_due": penalty,
+        "split": split,
+        "had_joint": marriage["joint_bank"] is not None,
+        "children_moved": children_moved,
+    }
