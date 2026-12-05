@@ -19,7 +19,7 @@ from pathlib import Path
 import discord
 from discord.ext import commands
 
-from core import loot, ui
+from core import family, loot, ui
 from core.config import CONFIG
 from core.prefix import canonical, parse
 from core.settings import items_for
@@ -520,9 +520,14 @@ class Prefix(commands.Cog):
         if cog is None:
             return
         if not message.mentions:
-            return await self._error(message, "Mention your partner: `ahc marryrequest @partner`")
+            return await self._error(message, "Mention your partner: `ahc marryrequest @partner` — "
+                                              "add a gem word (`ruby`, `pearl`, …) to send that ring")
         partner = message.mentions[0]
-        text, refused = await cog.file_marry_request(message.guild, message.author, partner)
+        # A gem word anywhere in the line names the ring tier to send;
+        # no word means the default pick (bought first, then oldest).
+        word = next((a.lower() for a in args if a.lower() in family.RING_TIER_WORDS), None)
+        tier = family.RING_TIER_WORDS[word] if word else None
+        text, refused = await cog.file_marry_request(message.guild, message.author, partner, tier)
         if refused:
             return await self._error(message, text)
         embed = cog.marry_request_embed(message.guild.id, message.author, partner, text, refused)

@@ -44,9 +44,13 @@ phases are live; a phase's commands don't exist in the server until it's approve
   the /setweddingrole spectator role is pinged to watch, big public
   announcement). Trying to marry while already married is cheating:
   blocked, fined (wallet first, then bank), and restricted from games.
-  Proposing takes a **Wedding Ring** from the shop (2,500 AHC): filing
-  sends it to the partner, labeled "Wedding Ring - @proposer" on their
-  profile; it settles there when the wedding completes and returns to
+  Proposing takes a wedding ring from the shop — seven tiers, from
+  the Ivory Moon Pearl Ring (10 AHC) to the Obsidian Crown Diamond
+  Ring (10,000,000 AHC); any tier works, and /marryrequest can name
+  the tier to send (prefix: add the gem word, e.g. `ahc marry @x
+  ruby`). Filing sends the ring to the partner, labeled
+  "<Tier Name> - @proposer" on their profile; it settles there when
+  the wedding completes and returns to
   the proposer when it doesn't (a ringless proposal is refused before
   the cheating check, so it never draws the penalty).
   /mergebank joins a couple's banks (deposits, withdrawals, /balance

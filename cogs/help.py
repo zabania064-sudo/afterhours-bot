@@ -62,7 +62,8 @@ class Help(commands.Cog):
             prefix_examples += ["ahc fish", "ahc mining", "ahc inv", "ahc sell moonfish 2", "ahc sellall",
                                 "ahc trade @user moonfish x2 for 500"]
         if 5 in enabled:
-            prefix_examples += ["ahc marryrequest @partner", "ahc mergebank", "ahc havechild @member",
+            prefix_examples += ["ahc marryrequest @partner", "ahc marryrequest @partner ruby",
+                                "ahc mergebank", "ahc havechild @member",
                                 "ahc adopt @member", "ahc divorcerequest", "ahc familytree",
                                 "ahc disown @member", "ahc sibling @member brother",
                                 "ahc disownsibling @member",
