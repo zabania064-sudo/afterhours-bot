@@ -400,6 +400,14 @@
         "kind": "auto_role",
         "role": "Night VIP",
         "description": "The exclusive Night VIP role. Staff create the role in the server first; buying assigns it instantly."
+      },
+      {
+        "id": "wedding_ring",
+        "name": "Wedding Ring",
+        "category": "Personalization",
+        "price": 2500,
+        "kind": "wedding_ring",
+        "description": "The ring a proposal needs. Buy it, then /marryrequest sends it to your partner — it shows on their profile as Wedding Ring - @you. If the wedding doesn't happen, it comes back to you."
       }
     ]
   },

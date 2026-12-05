@@ -401,6 +401,14 @@ class Shop(commands.Cog):
         if kind == "collectible":
             db.add_user_item(guild.id, member.id, spec["id"])
             return f"✨ **{spec['name']}** added to your profile's collection."
+        if kind == "wedding_ring":
+            # Rings are per-instance (a member can hold several, and a
+            # gifted one carries its giver's name), so they live in the
+            # rings table, not in user_items.
+            db.add_ring(guild.id, member.id)
+            return (f"💍 **{spec['name']}** is yours — it shows in your profile's collection. "
+                    f"Propose with /marryrequest and it goes to your partner, labeled with your "
+                    f"name; if the wedding doesn't happen, it comes back to you.")
         raise RuntimeError(f"unknown item kind {kind}")
 
     # ---------------- staff approval flow ----------------
