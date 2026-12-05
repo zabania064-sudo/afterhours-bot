@@ -14,7 +14,10 @@ from core.config import CONFIG, TOKEN
 # phase is listed in config.json "enabled_phases" are loaded, so a phase's
 # commands don't exist in the server until that phase is approved.
 PHASE_COGS = {
-    1: ["cogs.economy", "cogs.levels", "cogs.admin"],
+    # cogs.prefix rides on phase 1 (its economy commands live there); at
+    # dispatch it checks each target cog is loaded, so its gambling and
+    # gathering commands stay silent until phases 3 / 4 are enabled.
+    1: ["cogs.economy", "cogs.levels", "cogs.admin", "cogs.prefix"],
     2: ["cogs.profile", "cogs.shop"],
     3: ["cogs.gambling", "cogs.leaderboard", "cogs.achievements", "cogs.missions", "cogs.help", "cogs.revive", "cogs.minigames"],
     4: ["cogs.fishing", "cogs.mining", "cogs.inventory", "cogs.trading"],
