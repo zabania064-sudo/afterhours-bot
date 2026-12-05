@@ -176,7 +176,7 @@ def main():
     embed = Economy(None).balance_embed(G, fake_member)
     fields = {f.name: f.value for f in embed.fields}
     check("balance embed shows the wallet", "1,234" in fields["Wallet"], str(fields))
-    check("balance embed titles the member", embed.title == "Tester's balance")
+    check("balance embed titles the member", embed.title == "💰 Tester's balance")
 
     text, already = Economy(None).claim_daily(G, U)
     base = CONFIG["daily"]["base"]
@@ -348,7 +348,7 @@ def main():
     profile_fields = {f.name: f.value for f in Profile(None).profile_embed(FAKE_GUILD, M).fields}
     check("profile renders an owned removed item by id, no crash",
           "moon_charm" in profile_fields["Collectibles"])
-    check("rank embed titles the member", Levels(None).rank_embed(G, M).title == "Embed Tester's rank")
+    check("rank embed titles the member", Levels(None).rank_embed(G, M).title == "⭐ Embed Tester's rank")
     check("richest board title", Leaderboard(None).leaderboard_embed(G, "richest").title == "🏆 Richest members")
     check("level board title", Leaderboard(None).leaderboard_embed(G, "level").title == "🏆 Leaderboard: Highest level")
     check("missions embed builds", Missions(None).missions_embed(G, M.id).title.startswith("🗺️"))
