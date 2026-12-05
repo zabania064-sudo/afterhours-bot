@@ -74,19 +74,31 @@ def _make_union(guild_id: int, a: int, b: int | None, gen: int, seen: set) -> di
 def build_tree(guild_id: int, root_id: int) -> dict:
     """The family around one member: their parents' union on top when
     recorded (the member appears among its children), otherwise the
-    member's own union — or the member alone with their children."""
+    member's own union — or the member alone with their children.
+    Recorded siblings of the member who aren't already in the tree
+    ride along as "side_siblings" — layout() parks their cards beside
+    the member at the member's own generation."""
     seen: set = set()
     parents = db.get_parents(guild_id, root_id)
     if parents is not None:
         a, b = parents["parent_a"], parents["parent_b"]
         seen.update(x for x in (a, b) if x is not None)
-        return _make_union(guild_id, a, b, 0, seen)
-    marriage = db.get_marriage(guild_id, root_id)
-    if marriage is not None:
+        root = _make_union(guild_id, a, b, 0, seen)
+    elif (marriage := db.get_marriage(guild_id, root_id)) is not None:
         seen.update((marriage["husband_id"], marriage["wife_id"]))
-        return _make_union(guild_id, marriage["husband_id"], marriage["wife_id"], 0, seen)
-    seen.add(root_id)
-    return _make_union(guild_id, root_id, None, 0, seen)
+        root = _make_union(guild_id, marriage["husband_id"], marriage["wife_id"], 0, seen)
+    else:
+        seen.add(root_id)
+        root = _make_union(guild_id, root_id, None, 0, seen)
+    inside = persons(root)
+    side = []
+    for row in db.get_siblings(guild_id, root_id):
+        other = db.sibling_other(row, root_id)
+        if other not in inside and other not in side:
+            side.append(other)
+    root["focus"] = root_id
+    root["side_siblings"] = side
+    return root
 
 
 def persons(tree: dict) -> set:
@@ -103,6 +115,7 @@ def persons(tree: dict) -> set:
             walk(child)
 
     walk(tree)
+    out.update(tree.get("side_siblings") or [])
     return out
 
 
@@ -156,6 +169,23 @@ def layout(tree: dict) -> tuple[list, list, int, int]:
         return width
 
     width = place(tree, MARGIN, 0)
+    # Side siblings: a row of plain cards beside the focal member at
+    # the member's own generation, joined by one horizontal bar at
+    # card mid-height (drawn first, so it passes under the cards).
+    side = tree.get("side_siblings") or []
+    focal = next((p for p in placements if p[0] == tree.get("focus")), None)
+    if side and focal is not None:
+        _, fx, fy, fgen, _ = focal
+        mid_y = fy + CARD_H / 2
+        sx = MARGIN + width + H_GAP
+        centers = []
+        for uid in side:
+            cx = sx + CARD_W / 2
+            placements.append((uid, cx, fy, fgen, "single"))
+            centers.append(cx)
+            sx += CARD_W + H_GAP
+        connectors.append(((fx, mid_y), (centers[-1], mid_y)))
+        width = sx - H_GAP - MARGIN
     deepest = max((p[3] for p in placements), default=0)
     height = MARGIN * 2 + (deepest + 1) * CARD_H + deepest * V_GAP
     return placements, connectors, int(width + MARGIN * 2), int(height)

@@ -48,6 +48,10 @@ class Profile(commands.Cog):
             if parents["parent_b"] is not None:
                 ps.append(name_of(parents["parent_b"]))
             fam_parts.append("Parents: " + " & ".join(ps))
+        siblings = db.get_siblings(guild.id, member.id)
+        if siblings:
+            fam_parts.append("Siblings: " + ", ".join(
+                name_of(db.sibling_other(r, member.id)) for r in siblings))
         return {
             "name": member.display_name,
             "level": level,
