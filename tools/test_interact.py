@@ -1,0 +1,156 @@
+"""Phase 5 interact assertion harness: config sanity, counters, target
+guards, GIF failure handling, the no-repeat rule, embed shape, prefix
+wiring.
+
+Standalone:  .venv/bin/python tools/test_interact.py   (needs
+discord.py). Uses a throwaway SQLite DB in a temp dir and a stubbed GIF
+fetcher — no network, never the production data/. Exits non-zero on
+the first failed guarantee.
+"""
+import asyncio
+import sys
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from core import db  # noqa: E402
+
+SCRATCH = tempfile.mkdtemp(prefix="ahc-test-", dir=str(Path.home() / "workspace"))
+db.DB_PATH = Path(SCRATCH) / "test.db"
+
+from core.config import CONFIG  # noqa: E402
+from core.prefix import canonical, is_command  # noqa: E402
+from cogs.interact import Interact  # noqa: E402
+
+G = 333
+PASS = []
+ACTIONS = CONFIG["interact"]["actions"]
+SOLO = {"cry", "blush", "laugh", "dance", "pout", "smug", "facepalm", "sleep"}
+
+
+def check(name, cond, detail=""):
+    if not cond:
+        raise AssertionError(f"FAIL: {name} {detail}")
+    PASS.append(name)
+    print(f"  ok: {name}")
+
+
+def member(uid, name="Tester", bot=False):
+    return SimpleNamespace(id=uid, display_name=name, mention=f"<@{uid}>", bot=bot)
+
+
+def main():
+    print("== config sanity ==")
+    check("28 actions configured", len(ACTIONS) == 28, str(len(ACTIONS)))
+    check("solo set matches the brief",
+          {a for a, s in ACTIONS.items() if s.get("solo")} == SOLO)
+    check("bonk + bully come from waifu.pics",
+          ACTIONS["bonk"]["source"] == "waifu" and ACTIONS["bully"]["source"] == "waifu")
+    check("everything else comes from nekos.best",
+          all(s["source"] == "nekos" for a, s in ACTIONS.items() if a not in ("bonk", "bully")))
+    check("iloveu borrows the kiss pool", ACTIONS["iloveu"]["endpoint"] == "kiss")
+    check("every targeted action has a verb, every solo a solo_text",
+          all(("verb" in s) != ("solo_text" in s) for s in ACTIONS.values()))
+
+    print("== GIF payload parsing ==")
+    check("nekos payload", Interact.extract_url("nekos", {"results": [{"url": "https://x/1.gif"}]}) == "https://x/1.gif")
+    check("waifu payload", Interact.extract_url("waifu", {"url": "https://x/2.gif"}) == "https://x/2.gif")
+    check("junk payloads parse to None",
+          Interact.extract_url("nekos", {}) is None and Interact.extract_url("waifu", {"nope": 1}) is None
+          and Interact.extract_url("nekos", {"results": []}) is None)
+
+    print("== counters + embed (stubbed fetcher) ==")
+    cog = Interact(None)
+    urls = iter(["https://gif/1", "https://gif/2", "https://gif/3", "https://gif/4", "https://gif/5"])
+
+    async def fake_fetch(action, spec):
+        return next(urls)
+
+    cog._fetch_gif = fake_fetch
+    A, B, C = member(6001, "Ann"), member(6002, "Bob"), member(6003, "Cat")
+
+    async def run():
+        embed, err = await cog.do_interact(G, A, B, "slap")
+        check("first slap lands", err is None and embed is not None)
+        check("embed carries the GIF", embed.image.url == "https://gif/1")
+        check("caption carries the count",
+              "has slapped" in embed.description and "1 time" in embed.description, embed.description)
+        embed, err = await cog.do_interact(G, A, B, "slap")
+        check("second slap counts 2", "2 times" in embed.description)
+        embed, err = await cog.do_interact(G, A, C, "slap")
+        check("a different target counts separately", "1 time" in embed.description)
+        check("db agrees with the captions",
+              db.interact_count(G, A.id, B.id, "slap") == 2 and db.interact_count(G, A.id, C.id, "slap") == 1)
+        embed, err = await cog.do_interact(G, A, None, "dance")
+        check("solo action needs no target", err is None and embed is not None)
+        check("solo caption uses the solo text", "is dancing" in embed.description, embed.description)
+        embed, err = await cog.do_interact(G, A, None, "dance")
+        check("solo count is per-user", db.interact_count(G, A.id, A.id, "dance") == 2)
+
+    asyncio.run(run())
+
+    print("== target guards ==")
+
+    async def guards():
+        embed, err = await cog.do_interact(G, A, A, "hug")
+        check("can't target yourself", embed is None and "yourself" in err)
+        embed, err = await cog.do_interact(G, A, member(6009, "Robo", bot=True), "hug")
+        check("can't target a bot", embed is None and err is not None)
+        embed, err = await cog.do_interact(G, A, None, "hug")
+        check("targeted actions need a target", embed is None and err is not None)
+        embed, err = await cog.do_interact(G, A, B, "backflip")
+        check("unknown actions refused", embed is None and err is not None)
+        check("refusals never bump a counter", db.interact_count(G, A.id, A.id, "hug") == 0
+              and db.interact_count(G, A.id, B.id, "hug") == 0)
+
+    asyncio.run(guards())
+
+    print("== GIF failure + no-repeat ==")
+
+    async def flaky():
+        cog2 = Interact(None)
+
+        async def dead_fetch(action, spec):
+            return None
+
+        cog2._fetch_gif = dead_fetch
+        embed, err = await cog2.do_interact(G, A, B, "kiss")
+        check("a dead GIF service is a clean refusal, not a crash",
+              embed is None and "hiccup" in err.lower(), str(err))
+        check("failed fetches don't bump", db.interact_count(G, A.id, B.id, "kiss") == 0)
+
+        cog3 = Interact(None)
+        seq = iter(["https://gif/same", "https://gif/same", "https://gif/new"])
+
+        async def repeat_fetch(action, spec):
+            return next(seq)
+
+        cog3._fetch_gif = repeat_fetch
+        embed, _ = await cog3.do_interact(G, A, B, "pat")
+        check("first pat uses the first GIF", embed.image.url == "https://gif/same")
+        embed, _ = await cog3.do_interact(G, A, B, "pat")
+        check("the same GIF twice in a row triggers one refetch", embed.image.url == "https://gif/new",
+              embed.image.url)
+
+    asyncio.run(flaky())
+
+    print("== prefix wiring ==")
+    for action in ACTIONS:
+        check(f"ahc {action} resolves", canonical(action) == action)
+    check("interact lines count as commands (no chat XP)",
+          is_command("ahc kiss @x") and is_command("ahc dance"))
+    check("all 28 slash commands registered on the cog",
+          len(Interact(None).__cog_app_commands__) == 28,
+          str(len(Interact(None).__cog_app_commands__)))
+
+    print(f"\nALL {len(PASS)} CHECKS PASSED")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    finally:
+        import shutil
+        shutil.rmtree(SCRATCH, ignore_errors=True)
