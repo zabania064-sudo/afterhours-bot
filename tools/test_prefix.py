@@ -17,12 +17,24 @@ from core import db  # noqa: E402
 SCRATCH = tempfile.mkdtemp(prefix="ahc-test-", dir=str(Path.home() / "workspace"))
 db.DB_PATH = Path(SCRATCH) / "test.db"
 
+from core import loot  # noqa: E402
 from core.config import CONFIG  # noqa: E402
 from core.prefix import canonical, is_command, parse  # noqa: E402
-from cogs.prefix import parse_bet  # noqa: E402
+from core.settings import items_for  # noqa: E402
+from cogs.prefix import parse_amount, parse_bet  # noqa: E402
 from cogs.gambling import Gambling  # noqa: E402
 from cogs.economy import Economy  # noqa: E402
 from cogs.fishing import Fishing  # noqa: E402
+from cogs.inventory import Inventory  # noqa: E402
+from cogs.trading import Trading, parse_side, parse_trade_spec  # noqa: E402
+from cogs.minigames import ChallengeView, Minigames, QuizView, ReactionView, RiddleView  # noqa: E402
+from cogs.profile import Profile  # noqa: E402
+from cogs.leaderboard import Leaderboard  # noqa: E402
+from cogs.missions import Missions  # noqa: E402
+from cogs.achievements import Achievements  # noqa: E402
+from cogs.levels import Levels  # noqa: E402
+from cogs.help import Help  # noqa: E402
+from cogs.shop import CATEGORIES, Shop  # noqa: E402
 
 G = 111
 PASS = []
@@ -59,6 +71,20 @@ def check_game_math(name, before, after, wager):
           f"delta {aw - bw} != {-wager + (awon - bwon) + (aearn - bearn)}")
 
 
+def member(uid, name="Tester", bot=False):
+    return SimpleNamespace(id=uid, display_name=name, mention=f"<@{uid}>", bot=bot,
+                           display_avatar=SimpleNamespace(url="https://example.com/a.png"), roles=[])
+
+
+FAKE_GUILD = SimpleNamespace(
+    id=G,
+    get_role=lambda role_id: None,
+    get_channel=lambda channel_id: None,
+    me=SimpleNamespace(top_role=SimpleNamespace(position=99)),
+    roles=[],
+)
+
+
 def main():
     print("== parser ==")
     check("basic invocation parses", parse("ahc cf 200") == ("cf", ["200"]))
@@ -70,13 +96,20 @@ def main():
     check("unknown command still parses", parse("ahc frobnicate 3") == ("frobnicate", ["3"]))
     check("canonical resolves aliases", canonical("coinflip") == "cf" and canonical("balance") == "bal"
           and canonical("inventory") == "inv" and canonical("blackjack") == "bj")
+    check("canonical resolves the new set", canonical("slots") == "slots" and canonical("highlow") == "hl"
+          and canonical("tictactoe") == "ttt" and canonical("leaderboard") == "lb"
+          and canonical("achievements") == "ach" and canonical("dep") == "deposit"
+          and canonical("wd") == "withdraw" and canonical("mine") == "mine" and canonical("mining") == "mining")
     check("unknown word has no canonical", canonical("frobnicate") is None)
 
     print("== xp-skip predicate (levels cog gate) ==")
     check("known commands are commands", is_command("ahc cf 200") and is_command("Ahc Bj 50")
           and is_command("ahc daily") and is_command("ahc inv"))
     check("unknown command is chat, not a command", not is_command("ahc frobnicate"))
-    check("out-of-scope slash games are not prefix commands", not is_command("ahc slots 100"))
+    check("the full set counts as commands now", is_command("ahc slots 100") and is_command("ahc hl 100 higher")
+          and is_command("ahc trade @x 5") and is_command("ahc buy moon_charm") and is_command("ahc lb"))
+    check("staff commands stay slash-only", not is_command("ahc settings") and not is_command("ahc setupranks")
+          and not is_command("ahc give 100"))
     check("bare ahc earns its XP like any word", not is_command("ahc"))
 
     print("== bet parsing ==")
@@ -139,8 +172,8 @@ def main():
     print("== balance + claims ==")
     U = 3006
     db.add_wallet(G, U, 1234)
-    member = SimpleNamespace(id=U, display_name="Tester")
-    embed = Economy(None).balance_embed(G, member)
+    fake_member = SimpleNamespace(id=U, display_name="Tester")
+    embed = Economy(None).balance_embed(G, fake_member)
     fields = {f.name: f.value for f in embed.fields}
     check("balance embed shows the wallet", "1,234" in fields["Wallet"], str(fields))
     check("balance embed titles the member", embed.title == "Tester's balance")
@@ -159,6 +192,200 @@ def main():
     text, cooling = Fishing(None).do_fish(G, U)
     check("second cast hits the cooldown", cooling
           and sum(r["qty"] for r in db.get_inventory(G, U)) == 1)
+
+    print("== amount parsing (pay / deposit / withdraw) ==")
+    amount, err = parse_amount(["<@123>", "200"], "`ahc pay @member 200`")
+    check("amount found past the mention token", amount == 200 and err is None)
+    amount, err = parse_amount(["abc"], "`ahc pay @member 200`")
+    check("no amount is an error", amount is None and err is not None)
+
+    print("== slots / dice / highlow helpers ==")
+    U = 4201
+    db.add_wallet(G, U, 10_000)
+    for i in range(3):
+        before = ledger(U)
+        err, eff_bet, text = Gambling(None).play_slots(G, U, 100)
+        check(f"slots spin {i + 1} settles", err is None and text)
+        check_game_math(f"slots {i + 1}", before, ledger(U), 100)
+    U = 4202
+    db.add_wallet(G, U, 10_000)
+    for i, guess in enumerate(("higher", "lower")):
+        before = ledger(U)
+        err, eff_bet, text = Gambling(None).play_highlow(G, U, guess, 100)
+        check(f"highlow {guess} settles", err is None and text)
+        check_game_math(f"highlow {guess}", before, ledger(U), 100)
+    U = 4203
+    db.add_wallet(G, U, 10_000)
+    for i in range(2):
+        before = ledger(U)
+        err, eff_bet, text = Gambling(None).play_dice(G, U, 100)
+        check(f"dice roll {i + 1} settles", err is None and text)
+        check_game_math(f"dice {i + 1}", before, ledger(U), 100)
+    U = 4204
+    db.add_wallet(G, U, 1000)
+    err, eff_bet, text = Gambling(None).play_slots(G, U, MIN_BET - 1)
+    check("slots below-min refused, wallet untouched", err is not None and text is None and wallet(U) == 1000)
+
+    print("== mines start ==")
+    U = 4205
+    db.add_wallet(G, U, 1000)
+    err, eff_bet, view = Gambling(None).start_mines(G, U, 200)
+    check("mines board built, bet held", err is None and view is not None and view.bet == 200
+          and len(view.mines) == 3 and not view.settled and wallet(U) == 800)
+    U = 4206
+    db.add_wallet(G, U, 1000)
+    err, eff_bet, view = Gambling(None).start_mines(G, U, MIN_BET - 1)
+    check("mines below-min refused, wallet untouched", err is not None and view is None and wallet(U) == 1000)
+
+    print("== pay / deposit / withdraw ==")
+    A, B = member(4301, "Payer"), member(4302, "Payee")
+    db.add_wallet(G, A.id, 1000)
+    text, refused = Economy(None).do_pay(G, A, B, 300)
+    check("pay moves the money", not refused and wallet(A.id) == 700 and wallet(B.id) == 300)
+    text, refused = Economy(None).do_pay(G, A, B, 701)
+    check("over-wallet pay refused, nothing moved", refused and wallet(A.id) == 700 and wallet(B.id) == 300)
+    text, refused = Economy(None).do_pay(G, A, A, 10)
+    check("self-pay refused", refused and wallet(A.id) == 700)
+    text, refused = Economy(None).do_pay(G, A, member(4303, "Bot", bot=True), 10)
+    check("bot-pay refused", refused and wallet(A.id) == 700)
+    text, refused = Economy(None).do_deposit(G, A.id, 200)
+    ua = db.get_user(G, A.id)
+    check("deposit moves wallet to bank", not refused and ua["wallet"] == 500 and ua["bank"] == 200)
+    text, refused = Economy(None).do_deposit(G, A.id, 501)
+    check("over-wallet deposit refused", refused and db.get_user(G, A.id)["wallet"] == 500)
+    text, refused = Economy(None).do_withdraw(G, A.id, 50)
+    ua = db.get_user(G, A.id)
+    check("withdraw moves bank to wallet", not refused and ua["wallet"] == 550 and ua["bank"] == 150)
+    text, refused = Economy(None).do_withdraw(G, A.id, 151)
+    check("over-bank withdraw refused", refused and db.get_user(G, A.id)["bank"] == 150)
+
+    print("== sell / sellall helpers ==")
+    U = 4401
+    price = loot.catalog()["moonfish"]["sell_price"]
+    db.add_inventory(G, U, "moonfish", 3)
+    bw, be = wallet(U), db.get_user(G, U)["total_earned"]
+    text, refused = Inventory(None).sell_item(G, U, "moonfish", 2)
+    aw, ae = wallet(U), db.get_user(G, U)["total_earned"]
+    check("sell credits the sale (wallet delta == earned delta)",
+          not refused and db.inventory_qty(G, U, "moonfish") == 1
+          and aw - bw == ae - be and ae - be >= 2 * price,
+          f"dw={aw - bw} de={ae - be} price={price}")
+    text, refused = Inventory(None).sell_item(G, U, "moonfish", 5)
+    check("oversell refused, stock untouched", refused and db.inventory_qty(G, U, "moonfish") == 1)
+    text, refused = Inventory(None).sell_everything(G, U)
+    check("sellall empties the pack", not refused and db.get_inventory(G, U) == [])
+    text, refused = Inventory(None).sell_everything(G, U)
+    check("sellall on an empty pack refused", refused)
+
+    print("== trade spec parsing ==")
+    check("side with items and ahc", parse_side("moonfish x2, 500 ahc") == {"items": {"moonfish": 2}, "ahc": 500})
+    check("bare number side is ahc", parse_side("250") == {"items": {}, "ahc": 250})
+    check("empty side parses empty", parse_side("") == {"items": {}, "ahc": 0})
+    check("unknown item side is malformed", parse_side("junkitem x1") is None)
+    offer, request = parse_trade_spec("moonfish x2, 500 ahc for coal x5")
+    check("full spec splits on 'for'", offer == {"items": {"moonfish": 2}, "ahc": 500}
+          and request == {"items": {"coal": 5}, "ahc": 0})
+    offer, request = parse_trade_spec("250")
+    check("no 'for' means a gift offer", offer == {"items": {}, "ahc": 250}
+          and request == {"items": {}, "ahc": 0})
+    check("double 'for' is malformed", parse_trade_spec("moonfish x1 for coal x1 for stone x1") is None)
+
+    print("== trade offers end to end ==")
+    A, B = member(4101, "Giver"), member(4102, "Taker")
+    db.add_wallet(G, A.id, 1000)
+    db.add_wallet(G, B.id, 500)
+    db.add_inventory(G, A.id, "moonfish", 2)
+    err, view = Trading(None).make_offer(G, A, B, 0, 100, {"moonfish": 1}, {})
+    check("offer builds a view", err is None and view is not None)
+    check("nothing moves at proposal time", db.inventory_qty(G, A.id, "moonfish") == 2
+          and wallet(A.id) == 1000 and wallet(B.id) == 500)
+    ok, why = db.execute_trade(G, A.id, B.id, giver_items=view.offer["items"],
+                               receiver_items=view.request["items"],
+                               giver_ahc=view.offer["ahc"], receiver_ahc=view.request["ahc"])
+    check("accept executes the swap", ok and db.inventory_qty(G, A.id, "moonfish") == 1
+          and db.inventory_qty(G, B.id, "moonfish") == 1
+          and wallet(A.id) == 1100 and wallet(B.id) == 400, why)
+    err, view = Trading(None).make_offer(G, A, A, 0, 0, None, None)
+    check("self-trade refused at offer time", err is not None and view is None)
+    err, view = Trading(None).make_offer(G, A, member(4103, "Bot", bot=True), 0, 0, {"moonfish": 1}, {})
+    check("bot trade refused at offer time", err is not None and view is None)
+    err, view = Trading(None).make_offer(G, A, B, 0, 0, "junkitem x2", None)
+    check("malformed item spec refused", err is not None and view is None)
+    err, view = Trading(None).make_offer(G, A, B, 0, 0, None, None)
+    check("empty trade refused", err is not None and view is None)
+
+    print("== minigame starters ==")
+    games = Minigames(None)
+    U = member(4501, "Player")
+    err, view = games.start_quiz(G, U)
+    check("quiz starts with a view", err is None and isinstance(view, QuizView))
+    err, view = games.start_quiz(G, U)
+    check("quiz cooldown refuses the restart", err is not None and view is None)
+    err, view = games.start_riddle(G, U)
+    check("riddle starts with a view", err is None and isinstance(view, RiddleView))
+    err, view = games.start_reaction(G, U)
+    check("reaction starts with a view", err is None and isinstance(view, ReactionView))
+    err, view = games.challenge_tictactoe(G, U, U)
+    check("tictactoe self-challenge refused", err is not None and view is None)
+    err, view = games.challenge_tictactoe(G, U, member(4502, "Bot", bot=True))
+    check("tictactoe bot-challenge refused", err is not None and view is None)
+    err, view = games.challenge_tictactoe(G, U, member(4503, "Rival"))
+    check("tictactoe challenge builds", err is None and isinstance(view, ChallengeView))
+
+    print("== rep ==")
+    A, B = member(4601, "Fan"), member(4602, "Star")
+    text, refused = Profile(None).give_rep(G, A, B)
+    check("rep lands", not refused and db.get_user(G, B.id)["rep"] == 1)
+    text, refused = Profile(None).give_rep(G, A, B)
+    check("second rep the same day refused", refused and db.get_user(G, B.id)["rep"] == 1)
+    text, refused = Profile(None).give_rep(G, A, A)
+    check("self-rep refused", refused)
+
+    print("== embed builders ==")
+    M = member(4701, "Embed Tester")
+    check("profile embed titles the member", Profile(None).profile_embed(FAKE_GUILD, M).title == "🌙 Embed Tester")
+    check("rank embed titles the member", Levels(None).rank_embed(G, M).title == "Embed Tester's rank")
+    check("richest board title", Leaderboard(None).leaderboard_embed(G, "richest").title == "🏆 Richest members")
+    check("level board title", Leaderboard(None).leaderboard_embed(G, "level").title == "🏆 Leaderboard: Highest level")
+    check("missions embed builds", Missions(None).missions_embed(G, M.id).title.startswith("🗺️"))
+    check("achievements embed builds", "achievements" in Achievements(None).achievements_embed(G, M, M.id).title)
+    help_embed = Help(None).help_embed()
+    prefix_fields = [f for f in help_embed.fields if f.name.startswith("⌨️")]
+    check("help lists the full prefix set", len(prefix_fields) == 1 and "ahc slots" in prefix_fields[0].value
+          and "ahc trade" in prefix_fields[0].value and "ahc buy" in prefix_fields[0].value)
+    check("colors embed builds", Help(None).colors_embed().title.startswith("🎨"))
+    check("shop embed builds", Shop(None).shop_embed(G).title == "🌙 After Hours Shop")
+    check("shop embed filters to one category", len(Shop(None).shop_embed(G, CATEGORIES[0]).fields) == 1)
+
+    print("== shop purchase flow ==")
+    import asyncio
+    U = member(4801, "Buyer")
+    charm_price = items_for(G)["moon_charm"]["price"]
+    db.add_wallet(G, U.id, charm_price + 100)
+    text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, U, "moon_charm", None))
+    check("collectible purchase lands", not refused and view is None
+          and "moon_charm" in db.get_user_items(G, U.id) and wallet(U.id) == 100)
+    role_price = items_for(G)["personal_role"]["price"]
+    db.add_wallet(G, U.id, role_price)
+    text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, U, "personal_role", "Night Owl"))
+    pending = db.pending_requests(G)
+    check("request purchase queues for staff", not refused and view is None
+          and any(r["item_id"] == "personal_role" for r in pending) and wallet(U.id) == 100)
+    U2 = member(4802, "Color Buyer")
+    color_price = items_for(G)["role_color"]["price"]
+    db.add_wallet(G, U2.id, color_price)
+    text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, U2, "role_color", "#DCB45F"))
+    check("role color without a claimable role refused, uncharged",
+          refused and view is None and wallet(U2.id) == color_price)
+    solo_role = SimpleNamespace(id=999, name="Solo Role", managed=False, position=1,
+                                is_default=lambda: False, members=[U2])
+    U2.roles = [solo_role]
+    text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, U2, "role_color", "#DCB45F"))
+    check("claimable role returns the picker, still uncharged",
+          not refused and view is not None and wallet(U2.id) == color_price)
+    U3 = member(4803, "Broke")
+    text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, U3, "moon_charm", None))
+    check("broke buyer refused", refused and view is None and wallet(U3.id) == 0)
 
     print(f"\nALL {len(PASS)} CHECKS PASSED")
 
