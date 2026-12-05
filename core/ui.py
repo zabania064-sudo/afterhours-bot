@@ -3,10 +3,16 @@
 One embed factory for the whole bot: moonlight-violet accent (the
 server's night identity), semantic colors ONLY for success / error /
 warning states, the 🌙 footer on everything, titles as "emoji Title",
-and stat blocks as aligned inline fields with thousands separators.
-Gen Z social-server polish: short lines, emoji doing the talking,
-numbers always grouped (1,500 not 1500).
+stat blocks as aligned inline fields with thousands separators, and
+money as plain grouped numbers with the AHC suffix — the moon lives
+in the footer and the branding, never as a bullet in front of every
+amount. Gen Z social-server polish: a clear title line, short labeled
+lines (label as the field name, value bold), requirements and costs
+one item per line, a next-step or status line where the flow has one,
+and no walls of plain text anywhere a member looks.
 """
+import re
+
 import discord
 
 from core.config import CONFIG
@@ -17,13 +23,13 @@ ERROR = discord.Color(0xED4245)
 WARNING = discord.Color(0xFEE75C)
 FOOTER_TEXT = "🌙 After Hours"
 
-_EMOJI = CONFIG["currency_emoji"]
 _CODE = CONFIG["currency_code"]
 
 
 def money(amount: int) -> str:
-    """The one way money is written anywhere in the bot."""
-    return f"{_EMOJI} **{amount:,}** {_CODE}"
+    """The one way money is written anywhere in the bot: a bold grouped
+    number with the AHC suffix, no glyph in front of it."""
+    return f"**{amount:,}** {_CODE}"
 
 
 def embed(title: str | None = None, description: str | None = None,
@@ -35,13 +41,80 @@ def embed(title: str | None = None, description: str | None = None,
 
 
 def stats(e: discord.Embed, pairs, inline: bool = True) -> discord.Embed:
-    """Add a block of (name, value) stat fields with one alignment."""
+    """Add a block of (name, value) stat fields with one alignment.
+    Inline (the default) lays stats out in a 2-3 across grid so a stat
+    block stays compact instead of stacking down the box."""
     for name, value in pairs:
         e.add_field(name=name, value=value, inline=inline)
     return e
 
 
-def result(text: str, refused: bool = False) -> discord.Embed:
-    """Wrap a plain-text command result in the box: accent for a normal
-    result, error red for a refusal."""
-    return embed(description=text, color=ERROR if refused else ACCENT)
+# The progress engines (core/progress.py) announce earnings as trailing
+# text lines — "🏆 Achievement unlocked: **Name** (+250 AHC)" and the
+# 🗺️ mission twin. In an embed those lines become structured fields:
+# every unlock from ONE action batched into a single field, so an
+# announcement is a designed box, never a plain-text footnote.
+_ACH_LINE = re.compile(r"^🏆 Achievement unlocked: \*\*(.+)\*\* \(\+([0-9,]+) " + _CODE + r"\)$")
+_MIS_LINE = re.compile(r"^🗺️ Mission complete: \*\*(.+)\*\* \(\+([0-9,]+) " + _CODE + r"\)$")
+
+
+def reward_fields(newly=(), completed=()) -> list[tuple[str, str]]:
+    """(name, value) field pairs for earned achievements / missions,
+    one field per kind with every entry from the action batched in."""
+    fields = []
+    if newly:
+        fields.append(("🏆 Achievements unlocked", "\n".join(
+            f"**{a['name']}** (+{a['reward']:,} {_CODE})" for a in newly)))
+    if completed:
+        fields.append(("🗺️ Missions complete", "\n".join(
+            f"**{m['name']}** (+{m['reward']:,} {_CODE})" for m in completed)))
+    return fields
+
+
+def split_rewards(text: str) -> tuple[str, list[tuple[str, str]]]:
+    """Split a helper result text into (body, reward fields): the 🏆/🗺️
+    suffix lines progress.py appends are lifted out of the body and
+    returned as batched embed fields. Lines that don't match the suffix
+    formats stay in the body, untouched."""
+    body, ach, mis = [], [], []
+    for line in (text or "").split("\n"):
+        m = _ACH_LINE.match(line)
+        if m:
+            ach.append({"name": m.group(1), "reward": int(m.group(2).replace(",", ""))})
+            continue
+        m = _MIS_LINE.match(line)
+        if m:
+            mis.append({"name": m.group(1), "reward": int(m.group(2).replace(",", ""))})
+            continue
+        body.append(line)
+    while body and not body[0].strip():
+        body.pop(0)
+    while body and not body[-1].strip():
+        body.pop()
+    return "\n".join(body), reward_fields(ach, mis)
+
+
+def result(text: str, refused: bool = False, title: str | None = None) -> discord.Embed:
+    """A command result as a designed box: the headline text in the
+    description, any 🏆/🗺️ reward lines lifted into batched fields,
+    error red when the action was refused."""
+    body, fields = split_rewards(text)
+    e = embed(title=title, description=body or None,
+              color=ERROR if refused else ACCENT)
+    for name, value in fields:
+        e.add_field(name=name, value=value, inline=False)
+    return e
+
+
+def rewards_embed(newly=(), completed=(), title: str = "🎉 Rewards earned") -> discord.Embed | None:
+    """The standalone rewards announcement box for callers holding the
+    earned lists directly (chat rewards, trade accepts): every unlock
+    from one action batched into a single embed. None when the action
+    earned nothing, so callers can skip sending entirely."""
+    fields = reward_fields(newly, completed)
+    if not fields:
+        return None
+    e = embed(title=title, color=SUCCESS)
+    for name, value in fields:
+        e.add_field(name=name, value=value, inline=False)
+    return e

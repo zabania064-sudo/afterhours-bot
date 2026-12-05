@@ -209,6 +209,19 @@ def requirements_text(guild_id: int) -> str:
             f"before remarrying.")
 
 
+def requirements_lines(guild_id: int) -> list[str]:
+    """The same requirements as one clean line each — the marriage
+    request embed lists them this way; requirements_text() above is
+    the prose form the request text carries."""
+    cfg = marriage_cfg(guild_id)
+    return [
+        f"Both partners: level **{cfg['marry_level']}** or higher",
+        f"Husband's bank: **{cfg['marry_husband_bank']:,}** AHC",
+        f"Wife's bank: **{cfg['marry_wife_bank']:,}** AHC",
+        f"After a divorce, both partners wait **{cfg['divorce_remarry_cooldown_days']} days** before remarrying",
+    ]
+
+
 # ---------------- merge + divorce ----------------
 
 def merge_banks(guild_id: int, marriage) -> int:
