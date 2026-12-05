@@ -217,14 +217,14 @@ class Shop(commands.Cog):
 
     # ---------------- browsing ----------------
 
-    @app_commands.command(name="shop", description="Browse the After Hours shop")
-    @app_commands.choices(category=[app_commands.Choice(name=c, value=c) for c in CATEGORIES])
-    async def shop(self, interaction: discord.Interaction, category: app_commands.Choice[str] | None = None):
-        cats = [category.value] if category else CATEGORIES
+    def shop_embed(self, guild_id: int, category: str | None = None) -> discord.Embed:
+        """The shop listing, shared by /shop and the prefix command.
+        `category` is a category name, or None for the whole shop."""
+        cats = [category] if category else CATEGORIES
         embed = discord.Embed(title="🌙 After Hours Shop", color=discord.Color.gold())
         for cat in cats:
             lines = []
-            for item in cfg_for(interaction.guild_id)["shop"]["items"]:
+            for item in cfg_for(guild_id)["shop"]["items"]:
                 if item["category"] != cat:
                     continue
                 mode = "staff approval" if item["kind"] == "request" or item.get("request") else "instant"
@@ -232,24 +232,30 @@ class Shop(commands.Cog):
             if lines:
                 embed.add_field(name=cat, value="\n\n".join(lines), inline=False)
         embed.set_footer(text="Buy with /buy — some items ask for details, e.g. /buy personal_role details: Night Owl")
+        return embed
+
+    @app_commands.command(name="shop", description="Browse the After Hours shop")
+    @app_commands.choices(category=[app_commands.Choice(name=c, value=c) for c in CATEGORIES])
+    async def shop(self, interaction: discord.Interaction, category: app_commands.Choice[str] | None = None):
+        embed = self.shop_embed(interaction.guild_id, category.value if category else None)
         await interaction.response.send_message(embed=embed)
 
     # ---------------- buying ----------------
 
-    @app_commands.command(name="buy", description="Buy an item from the shop")
-    @app_commands.choices(item=_item_choices())
-    async def buy(self, interaction: discord.Interaction, item: app_commands.Choice[str],
-                  details: str | None = None):
-        spec = items_for(interaction.guild_id)[item.value]
-        guild_id, user_id = interaction.guild_id, interaction.user.id
+    async def purchase(self, guild: discord.Guild, member, item_id: str,
+                       details: str | None) -> tuple[str, bool, discord.ui.View | None]:
+        """The whole buy flow minus the sending, shared by /buy and the
+        prefix command. Returns (text, refused, claim_view): claim_view
+        is set only for the role-color self-claim step — the slash
+        wrapper shows it ephemerally with `text` as the prompt, and
+        nothing has been charged yet at that point."""
+        spec = items_for(guild.id)[item_id]
+        guild_id, user_id = guild.id, member.id
         user = db.get_user(guild_id, user_id)
 
         if user["wallet"] < spec["price"]:
-            await interaction.response.send_message(
-                f"Not enough in your wallet — **{spec['name']}** costs **{spec['price']:,}** {CODE}, "
-                f"you have **{user['wallet']:,}**. (Bank money doesn't count; withdraw first.)",
-                ephemeral=True)
-            return
+            return (f"Not enough in your wallet — **{spec['name']}** costs **{spec['price']:,}** {CODE}, "
+                    f"you have **{user['wallet']:,}**. (Bank money doesn't count; withdraw first.)"), True, None
 
         kind = spec["kind"]
         needs_details = {
@@ -259,74 +265,68 @@ class Shop(commands.Cog):
             "nickname": "the nickname you want",
         }
         if kind in needs_details and not details:
-            await interaction.response.send_message(
-                f"This item needs details: {needs_details[kind]}. "
-                f"Run it again as /buy {spec['id']} details: <your choice>", ephemeral=True)
-            return
+            return (f"This item needs details: {needs_details[kind]}. "
+                    f"Run it again as /buy {spec['id']} details: <your choice>"), True, None
         if kind == "role_color" and not HEX_RE.match(details or ""):
-            await interaction.response.send_message("That doesn't look like a hex color (example: #DCB45F).", ephemeral=True)
-            return
+            return "That doesn't look like a hex color (example: #DCB45F).", True, None
         if kind == "gradient_color":
             hexes = HEX_FIND.findall(details or "")
             if len(hexes) != 2:
-                await interaction.response.send_message(
-                    "A gradient needs exactly two hex colors (example: #008080 #DCB45F).", ephemeral=True)
-                return
+                return "A gradient needs exactly two hex colors (example: #008080 #DCB45F).", True, None
             details = " ".join(h if h.startswith("#") else f"#{h}" for h in hexes)
         if kind == "personal_role" and db.get_personal_role(guild_id, user_id):
-            await interaction.response.send_message("You already own a personal role.", ephemeral=True)
-            return
+            return "You already own a personal role.", True, None
         if kind in ("role_color", "gradient_color") and not db.get_personal_role(guild_id, user_id):
             # Self-claim: if the buyer already wears a role that is ONLY theirs
             # (hand-made or granted outside the shop), let them claim it as
             # their personal role right inside this purchase — no staff needed,
             # so this scales to any server size. Nothing is charged unless
             # they pick a role and the color is applied.
-            member = interaction.user
-            top = interaction.guild.me.top_role.position
+            top = guild.me.top_role.position
             eligible = [r for r in member.roles
                         if not r.is_default() and not r.managed
                         and len(r.members) == 1 and r.position < top][:25]
             if not eligible:
-                await interaction.response.send_message(
-                    "Role colors apply to your personal role — you don't have one registered yet, and none of the "
-                    "roles you wear is exclusively yours to claim. Buy **Personal Role** from the shop first, "
-                    "or ask staff to link a role for you.", ephemeral=True)
-                return
+                return ("Role colors apply to your personal role — you don't have one registered yet, and none of the "
+                        "roles you wear is exclusively yours to claim. Buy **Personal Role** from the shop first, "
+                        "or ask staff to link a role for you."), True, None
             view = RoleClaimView(spec, details, eligible)
-            await interaction.response.send_message(
-                f"You don't have a registered personal role yet — pick which of your roles is yours, "
-                f"and **{spec['name']}** ({spec['price']:,} {CODE}) will apply to it. Nothing is charged until you pick.",
-                view=view, ephemeral=True)
-            return
+            return (f"You don't have a registered personal role yet — pick which of your roles is yours, "
+                    f"and **{spec['name']}** ({spec['price']:,} {CODE}) will apply to it. Nothing is charged until you pick."), False, view
 
         # charge first; refunds happen on staff denial
         db.add_wallet(guild_id, user_id, -spec["price"])
 
         if kind == "request" or spec.get("request"):
             req_id = db.create_request(guild_id, user_id, spec["id"], details or "", spec["price"])
-            await self._notify_staff(interaction, req_id, spec, details)
-            await self._refresh_board(interaction.guild)
-            await interaction.response.send_message(
-                f"Request **#{req_id}** sent to staff: **{spec['name']}** ({spec['price']:,} {CODE} paid). "
-                f"You'll be refunded in full if it's denied.")
-            return
+            await self._notify_staff(guild, member, req_id, spec, details)
+            await self._refresh_board(guild)
+            return (f"Request **#{req_id}** sent to staff: **{spec['name']}** ({spec['price']:,} {CODE} paid). "
+                    f"You'll be refunded in full if it's denied."), False, None
 
         # instant items
         try:
-            result = await self._apply_instant(interaction, spec, details)
+            result = await self._apply_instant(guild, member, spec, details)
         except Exception as exc:  # never keep money for a failed grant
             db.add_wallet(guild_id, user_id, spec["price"])
-            await interaction.response.send_message(f"That purchase failed ({exc}) — you were refunded.", ephemeral=True)
-            return
-        await interaction.response.send_message(result)
+            return f"That purchase failed ({exc}) — you were refunded.", True, None
+        return result, False, None
 
-    async def _apply_instant(self, interaction: discord.Interaction, spec: dict, details: str | None) -> str:
+    @app_commands.command(name="buy", description="Buy an item from the shop")
+    @app_commands.choices(item=_item_choices())
+    async def buy(self, interaction: discord.Interaction, item: app_commands.Choice[str],
+                  details: str | None = None):
+        text, refused, view = await self.purchase(interaction.guild, interaction.user, item.value, details)
+        if view is not None:
+            await interaction.response.send_message(text, view=view, ephemeral=True)
+        else:
+            await interaction.response.send_message(text, ephemeral=refused)
+
+    async def _apply_instant(self, guild: discord.Guild, member, spec: dict, details: str | None) -> str:
         kind = spec["kind"]
-        member = interaction.user
         if kind == "role_color":
-            role_id = db.get_personal_role(interaction.guild_id, member.id)
-            role = interaction.guild.get_role(role_id)
+            role_id = db.get_personal_role(guild.id, member.id)
+            role = guild.get_role(role_id)
             if role is None:
                 raise RuntimeError("your personal role no longer exists")
             color = discord.Color(int(details.lstrip("#"), 16))
@@ -334,8 +334,8 @@ class Shop(commands.Cog):
             await lift_above_ranks(role)
             return f"🎨 Your personal role **{role.name}** is now {details.upper()}."
         if kind == "gradient_color":
-            role_id = db.get_personal_role(interaction.guild_id, member.id)
-            role = interaction.guild.get_role(role_id)
+            role_id = db.get_personal_role(guild.id, member.id)
+            role = guild.get_role(role_id)
             if role is None:
                 raise RuntimeError("your personal role no longer exists")
             hexes = HEX_FIND.findall(details or "")
@@ -347,7 +347,7 @@ class Shop(commands.Cog):
                     f"{hexes[0].upper()} → {hexes[1].upper()} (gradient needs a boosted server — "
                     "if it shows as a solid color, that's Discord's boost gate).")
         if kind == "auto_role":
-            role = discord.utils.get(interaction.guild.roles, name=spec["role"])
+            role = discord.utils.get(guild.roles, name=spec["role"])
             if role is None:
                 raise RuntimeError(f"the role '{spec['role']}' hasn't been created in this server yet")
             if role in member.roles:
@@ -355,21 +355,21 @@ class Shop(commands.Cog):
             await member.add_roles(role)
             return f"✅ **{spec['role']}** is yours. Welcome to the club."
         if kind == "collectible":
-            db.add_user_item(interaction.guild_id, member.id, spec["id"])
+            db.add_user_item(guild.id, member.id, spec["id"])
             return f"✨ **{spec['name']}** added to your profile's collection."
         raise RuntimeError(f"unknown item kind {kind}")
 
     # ---------------- staff approval flow ----------------
 
-    async def _notify_staff(self, interaction: discord.Interaction, req_id: int, spec: dict, details: str | None):
+    async def _notify_staff(self, guild: discord.Guild, member, req_id: int, spec: dict, details: str | None):
         channel_id = CONFIG["shop"].get("staff_channel_id")
         if not channel_id:
             return
-        channel = interaction.guild.get_channel(channel_id)
+        channel = guild.get_channel(channel_id)
         if channel is None:
             return
         await channel.send(
-            f"🛎️ **Shop request #{req_id}** — {interaction.user.mention} bought **{spec['name']}** "
+            f"🛎️ **Shop request #{req_id}** — {member.mention} bought **{spec['name']}** "
             f"({spec['price']:,} {CODE}). Details: {details or '—'}\n"
             f"Approve with /approvepurchase {req_id} or deny with /deny {req_id} (denial refunds the buyer).")
 

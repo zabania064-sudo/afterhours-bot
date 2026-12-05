@@ -50,34 +50,24 @@ class Inventory(commands.Cog):
             embed.set_footer(text=f"Sell value: {total:,} {CODE} • Shop collectibles live on /profile")
         return embed
 
-    @app_commands.command(name="inventory", description="See the fish, ores and goods in your pack")
-    async def inventory(self, interaction: discord.Interaction, member: discord.Member | None = None):
-        member = member or interaction.user
-        await interaction.response.send_message(embed=self.inventory_embed(interaction.guild_id, member))
-
-    @app_commands.command(name="sell", description="Sell fish or ores from your inventory for AHC")
-    @app_commands.choices(item=_item_choices())
-    async def sell(self, interaction: discord.Interaction, item: app_commands.Choice[str], quantity: int = 1):
-        guild_id, user_id = interaction.guild_id, interaction.user.id
-        entry = CATALOG[item.value]
+    def sell_item(self, guild_id: int, user_id: int, item_id: str, quantity: int) -> tuple[str, bool]:
+        """Sell `quantity` of one item. Returns (text, refused), shared
+        by /sell and the prefix command."""
+        entry = CATALOG[item_id]
         if quantity <= 0:
-            await interaction.response.send_message("Quantity has to be at least 1.", ephemeral=True)
-            return
-        if not db.remove_inventory(guild_id, user_id, item.value, quantity):
-            have = db.inventory_qty(guild_id, user_id, item.value)
-            await interaction.response.send_message(
-                f"You only have **{have}** × {entry['emoji']} **{entry['name']}**.", ephemeral=True)
-            return
+            return "Quantity has to be at least 1.", True
+        if not db.remove_inventory(guild_id, user_id, item_id, quantity):
+            have = db.inventory_qty(guild_id, user_id, item_id)
+            return f"You only have **{have}** × {entry['emoji']} **{entry['name']}**.", True
         amount = entry["sell_price"] * quantity
         db.add_wallet(guild_id, user_id, amount, earned=True)
         newly = check_achievements(guild_id, user_id)
-        await interaction.response.send_message(
-            f"Sold {quantity} × {entry['emoji']} **{entry['name']}** for **{amount:,}** {CODE}."
-            + unlock_suffix(newly))
+        return (f"Sold {quantity} × {entry['emoji']} **{entry['name']}** for **{amount:,}** {CODE}."
+                + unlock_suffix(newly)), False
 
-    @app_commands.command(name="sellall", description="Sell everything in your inventory at once")
-    async def sellall(self, interaction: discord.Interaction):
-        guild_id, user_id = interaction.guild_id, interaction.user.id
+    def sell_everything(self, guild_id: int, user_id: int) -> tuple[str, bool]:
+        """Sell the whole pack at once. Returns (text, refused), shared
+        by /sellall and the prefix command."""
         rows = db.get_inventory(guild_id, user_id)
         total, sold = 0, 0
         for row in rows:
@@ -88,13 +78,27 @@ class Inventory(commands.Cog):
                 total += entry["sell_price"] * row["qty"]
                 sold += row["qty"]
         if not sold:
-            await interaction.response.send_message("Your pack is empty — nothing to sell.", ephemeral=True)
-            return
+            return "Your pack is empty — nothing to sell.", True
         db.add_wallet(guild_id, user_id, total, earned=True)
         newly = check_achievements(guild_id, user_id)
-        await interaction.response.send_message(
-            f"Sold **{sold}** item{'s' if sold != 1 else ''} for **{total:,}** {CODE}. Pack's clean."
-            + unlock_suffix(newly))
+        return (f"Sold **{sold}** item{'s' if sold != 1 else ''} for **{total:,}** {CODE}. Pack's clean."
+                + unlock_suffix(newly)), False
+
+    @app_commands.command(name="inventory", description="See the fish, ores and goods in your pack")
+    async def inventory(self, interaction: discord.Interaction, member: discord.Member | None = None):
+        member = member or interaction.user
+        await interaction.response.send_message(embed=self.inventory_embed(interaction.guild_id, member))
+
+    @app_commands.command(name="sell", description="Sell fish or ores from your inventory for AHC")
+    @app_commands.choices(item=_item_choices())
+    async def sell(self, interaction: discord.Interaction, item: app_commands.Choice[str], quantity: int = 1):
+        text, refused = self.sell_item(interaction.guild_id, interaction.user.id, item.value, quantity)
+        await interaction.response.send_message(text, ephemeral=refused)
+
+    @app_commands.command(name="sellall", description="Sell everything in your inventory at once")
+    async def sellall(self, interaction: discord.Interaction):
+        text, refused = self.sell_everything(interaction.guild_id, interaction.user.id)
+        await interaction.response.send_message(text, ephemeral=refused)
 
 
 async def setup(bot: commands.Bot):
