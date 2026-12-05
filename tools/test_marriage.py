@@ -528,8 +528,9 @@ def main():
     t = tree.build_tree(G, F1)
     check("recorded siblings join the tree's persons",
           SB in tree.persons(t) and SB2 in tree.persons(t), str(tree.persons(t)))
-    check("a parentless unmarried group keeps siblings as row siblings",
-          t["row_siblings"] == [SB, SB2], str(t.get("row_siblings")))
+    check("a parentless unmarried group keeps siblings as row units",
+          [u.get("person") for u in t["row_units"]] == [SB, SB2]
+          and t["row_side"] == "right", str(t.get("row_units")))
     placements, connectors, _, _ = tree.layout(t)
     placed = {p[0]: p for p in placements}
     check("the sibling cards share the focal member's row",
@@ -543,7 +544,7 @@ def main():
           all(((placed[u][1], bar[0][0][1]), (placed[u][1], placed[u][2])) in connectors
               for u in (F1, SB, SB2)), str(connectors))
 
-    print("== siblings: no parents but a spouse in the group — siblings drop a generation ==")
+    print("== siblings: no parents, married focal — siblings share the focal's row ==")
     DF, DSP, DC = 7371, 7372, 7373
     DS1, DS1P, DSC, DS2 = 7374, 7375, 7376, 7377
     db.create_marriage(G, DF, DSP, time.time() - 100 * 86400)
@@ -555,37 +556,100 @@ def main():
     t = tree.build_tree(G, DF)
     placements, connectors, _, _ = tree.layout(t)
     placed = {p[0]: p for p in placements}
-    check("a married focal leaves no row siblings",
-          t["row_siblings"] == [], str(t.get("row_siblings")))
-    check("the siblings are child nodes of the focal's union",
-          len(t["children"]) == 3
-          and any(c.get("person") == DS2 for c in t["children"])
-          and any(c.get("a") == DS1 for c in t["children"]), str(t["children"]))
-    check("the focal couple stays on top and the siblings sit a generation down",
-          placed[DF][3] == placed[DSP][3] == 0
-          and placed[DS1][3] == placed[DS1P][3] == placed[DS2][3] == placed[DC][3] == 1
-          and placed[DSC][3] == 2, str(placements))
-    check("no sibling bar is drawn when the group drops",
-          not any(c[0][1] == c[1][1] and c[0][1] < placed[DF][2] for c in connectors),
+    check("a married focal's siblings are row units, never children of the union",
+          len(t["row_units"]) == 2 and len(t["children"]) == 1
+          and any(u.get("person") == DS2 for u in t["row_units"])
+          and any(u.get("a") == DS1 for u in t["row_units"])
+          and t["children"][0].get("person") == DC, str(t.get("row_units")))
+    check("the siblings share the focal couple's generation, children below their own parents",
+          placed[DF][3] == placed[DSP][3] == placed[DS1][3] == placed[DS1P][3] == placed[DS2][3] == 0
+          and placed[DC][3] == 1 and placed[DSC][3] == 1, str(placements))
+    check("siblings park on the side away from the focal's spouse",
+          t["row_side"] == "left"
+          and placed[DS1][1] < placed[DF][1] < placed[DSP][1]
+          and placed[DS2][1] < placed[DF][1], str(placements))
+    bar = [c for c in connectors if c[0][1] == c[1][1] and c[0][1] < placed[DF][2]]
+    check("a sibling bar runs above the row, focal to farthest sibling",
+          any(c[0][0] == placed[DS2][1] and c[1][0] == placed[DF][1] for c in bar),
           str(connectors))
-    check("a drop line from the root bus lands on a dropped sibling",
-          any(c[1][0] == placed[DS2][1] and c[1][1] == placed[DS2][2] and c[0][1] < c[1][1]
-              for c in connectors), str(connectors))
+    check("bar ticks land on the focal and each sibling, never on a spouse",
+          all(((placed[u][1], bar[0][0][1]), (placed[u][1], placed[u][2])) in connectors
+              for u in (DF, DS1, DS2))
+          and ((placed[DSP][1], bar[0][0][1]), (placed[DSP][1], placed[DSP][2])) not in connectors
+          and ((placed[DS1P][1], bar[0][0][1]), (placed[DS1P][1], placed[DS1P][2])) not in connectors,
+          str(connectors))
+    uy = placed[DF][2] + tree.CARD_H / 2
+    check("the union line joins the focal couple's cards",
+          ((placed[DF][1], uy), (placed[DSP][1], uy)) in connectors, str(connectors))
+    check("no parent-child drop lands on a sibling card (the bar tick is the only arrival)",
+          sum(1 for c in connectors if c[1] == (placed[DS2][1], placed[DS2][2])) == 1
+          and sum(1 for c in connectors if c[1] == (placed[DS1][1], placed[DS1][2])) == 1,
+          str(connectors))
+    check("each child drops under its own parents only",
+          any(c[1] == (placed[DC][1], placed[DC][2]) and c[0][1] > placed[DF][2] for c in connectors)
+          and any(c[1] == (placed[DSC][1], placed[DSC][2]) and c[0][1] > placed[DS1][2]
+                  for c in connectors), str(connectors))
     labels = {p[0]: p[5] for p in placements}
-    check("dropped siblings keep their focal-relative labels",
+    check("row siblings keep their focal-relative labels",
           labels[DS1] == "Brother" and labels[DS2] == "Sibling"
           and labels[DC] == "Child" and labels[DSC] == "Relative", str(labels))
-    SF, SS, SSP = 7391, 7392, 7393
+    SF, SS, SSP, SSC = 7391, 7392, 7393, 7394
     db.create_marriage(G, SS, SSP, time.time() - 10 * 86400)
+    db.add_child(G, SSC, SS, SSP)
     db.add_sibling(G, SF, SS, "brother")
     t = tree.build_tree(G, SF)
     placements, connectors, _, _ = tree.layout(t)
     placed = {p[0]: p for p in placements}
-    check("a married sibling alone triggers the drop for a single focal",
-          t["row_siblings"] == []
-          and any(c.get("a") == SS for c in t["children"]), str(t.get("row_siblings")))
-    check("the sibling couple sits a generation below the single focal",
-          placed[SF][3] == 0 and placed[SS][3] == placed[SSP][3] == 1, str(placements))
+    check("a married sibling is a row unit beside a single focal, not its child",
+          len(t["row_units"]) == 1 and t["row_units"][0].get("a") == SS
+          and t["children"] == [], str(t.get("row_units")))
+    check("the sibling couple shares the single focal's generation, on the outer side",
+          placed[SF][3] == 0 and placed[SS][3] == placed[SSP][3] == 0
+          and placed[SS][1] > placed[SF][1], str(placements))
+    check("the sibling's child hangs under the sibling's union, not the focal's",
+          placed[SSC][3] == 1
+          and placed[SSC][1] == (placed[SS][1] + placed[SSP][1]) / 2, str(placements))
+
+    print("== siblings: the live screenshot case — couple + one sibling, nothing below ==")
+    TF, TW, TS = 7451, 7452, 7453
+    db.create_marriage(G, TF, TW, time.time() - 30 * 86400)
+    db.add_sibling(G, TF, TS, "brother")
+    t = tree.build_tree(G, TF)
+    placements, connectors, _, _ = tree.layout(t)
+    placed = {p[0]: p for p in placements}
+    check("the sibling sits beside the husband, away from the wife, all one row",
+          placed[TS][3] == placed[TF][3] == placed[TW][3] == 0
+          and placed[TS][1] < placed[TF][1] < placed[TW][1], str(placements))
+    uy = placed[TF][2] + tree.CARD_H / 2
+    check("the union line joins husband and wife",
+          ((placed[TF][1], uy), (placed[TW][1], uy)) in connectors, str(connectors))
+    check("nothing hangs below the couple's cards",
+          not any(max(c[0][1], c[1][1]) > placed[TF][2] + tree.CARD_H for c in connectors),
+          str(connectors))
+    check("the sibling's only incoming connector is the bar tick",
+          sum(1 for c in connectors if c[1] == (placed[TS][1], placed[TS][2])) == 1,
+          str(connectors))
+
+    print("== siblings: focal is the wife — the sibling sits on her outer side ==")
+    WH, WF, WS2 = 7461, 7462, 7463
+    db.create_marriage(G, WH, WF, time.time() - 60 * 86400)
+    db.add_sibling(G, WF, WS2, "sister")
+    t = tree.build_tree(G, WF)
+    placements, connectors, _, _ = tree.layout(t)
+    placed = {p[0]: p for p in placements}
+    check("the wife's siblings park right, away from her husband",
+          t["row_side"] == "right"
+          and placed[WH][1] < placed[WF][1] < placed[WS2][1]
+          and placed[WH][3] == placed[WF][3] == placed[WS2][3] == 0, str(placements))
+    bar = [c for c in connectors if c[0][1] == c[1][1] and c[0][1] < placed[WF][2]]
+    check("the bar joins the wife to her sibling and never touches the husband",
+          all(((placed[u][1], bar[0][0][1]), (placed[u][1], placed[u][2])) in connectors
+              for u in (WF, WS2))
+          and ((placed[WH][1], bar[0][0][1]), (placed[WH][1], placed[WH][2])) not in connectors,
+          str(connectors))
+    uy = placed[WH][2] + tree.CARD_H / 2
+    check("the union line joins the husband to the focal wife",
+          ((placed[WH][1], uy), (placed[WF][1], uy)) in connectors, str(connectors))
 
     print("== siblings: with parents — the children row, like birth siblings ==")
     PP1, PP2, FC, FS, RS = 7361, 7362, 7363, 7364, 7365
@@ -604,11 +668,14 @@ def main():
           and placed[RS][2] == placed[FC][2], str(placements))
     check("the recorded sibling is a child node of the parents' union",
           any(c.get("person") == RS for c in t["children"]), str(t["children"]))
-    check("no row siblings remain when parents are recorded",
-          t["row_siblings"] == [], str(t.get("row_siblings")))
+    check("no row units remain when parents are recorded",
+          t["row_units"] == [], str(t.get("row_units")))
     check("a drop line from the parents' bus lands on the recorded sibling",
           any(c[1][0] == placed[RS][1] and c[1][1] == placed[RS][2] and c[0][1] < c[1][1]
               for c in connectors), str(connectors))
+    uy = placed[PP1][2] + tree.CARD_H / 2
+    check("the union line joins the parents' cards",
+          ((placed[PP1][1], uy), (placed[PP2][1], uy)) in connectors, str(connectors))
 
     print("== tree labels: everyone is labeled relative to the focal ==")
     GH, GW, PA, PB = 7401, 7402, 7403, 7404
@@ -628,7 +695,8 @@ def main():
     db.add_sibling(G, F, SB, "sister")     # focal asked: the word names SB from F's side
     db.add_sibling(G, SB2, F, "brother")   # SB2 asked: the word names F, not SB2
     t = tree.build_tree(G, F)
-    placements, _, _, _ = tree.layout(t)
+    placements, connectors, _, _ = tree.layout(t)
+    placed = {p[0]: p for p in placements}
     labels = {p[0]: p[5] for p in placements}
     check("the focal is Self and the spouse takes her marriage role",
           labels[F] == "Self" and labels[SP] == "Wife", str(labels))
@@ -647,8 +715,16 @@ def main():
     sb_leaf = next(c for c in t["children"] if c.get("person") == SB)
     check("labels live on the nodes, not just the layout",
           t["labels"][PA] == "Father" and t["labels"][PB] == "Mother"
-          and sb_leaf["label"] == "Sister" and t["row_labels"] == {},
-          str(t.get("row_labels")))
+          and sb_leaf["label"] == "Sister" and t["row_units"] == [],
+          str(t.get("row_units")))
+    f_node = next(c for c in t["children"] if c.get("a") == F)
+    check("with parents recorded, no sibling hangs under the married focal's couple",
+          SB not in tree.persons(f_node) and SB2 not in tree.persons(f_node)
+          and {c.get("person") or c.get("a") for c in f_node["children"]} == {CS, CL},
+          str(f_node))
+    uy = placed[F][2] + tree.CARD_H / 2
+    check("the married focal's union line renders inside the parents' tree",
+          ((placed[F][1], uy), (placed[SP][1], uy)) in connectors, str(connectors))
     check("grandparents follow the same role rule",
           tree.relation_label(G, F, GH, "husband") == "Grandfather"
           and tree.relation_label(G, F, GW, "wife") == "Grandmother"
