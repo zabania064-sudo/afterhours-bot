@@ -1,0 +1,96 @@
+"""Phase 4 inventory: the stackable goods bag (fish, ores) and selling.
+
+This is the quantity-based store that fishing and mining feed. It sits
+beside the Phase 2 shop collectibles (unique items on user_items, shown
+on /profile) and never touches them. Sell prices come from config via
+core.loot.catalog().
+"""
+import discord
+from discord import app_commands
+from discord.ext import commands
+
+from core import db, loot
+from core.config import CONFIG
+from core.progress import check_achievements, unlock_suffix
+
+CODE = CONFIG["currency_code"]
+CATALOG = loot.catalog()
+
+
+def _item_choices():
+    return [app_commands.Choice(name=f"{e['emoji']} {e['name']} — {e['sell_price']:,} {CODE}", value=item_id)
+            for item_id, e in CATALOG.items()]
+
+
+def _line(entry: dict, qty: int) -> str:
+    return (f"{entry['emoji']} **{entry['name']}** ×{qty} — "
+            f"{entry['sell_price'] * qty:,} {CODE} ({entry['sell_price']:,} each)")
+
+
+class Inventory(commands.Cog):
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+
+    @app_commands.command(name="inventory", description="See the fish, ores and goods in your pack")
+    async def inventory(self, interaction: discord.Interaction, member: discord.Member | None = None):
+        member = member or interaction.user
+        rows = db.get_inventory(interaction.guild_id, member.id)
+        embed = discord.Embed(title=f"🎒 {member.display_name}'s inventory", color=discord.Color.teal())
+        if not rows:
+            embed.description = "The pack is empty. /fish or /mining to fill it."
+        else:
+            lines, total = [], 0
+            for row in rows:
+                entry = CATALOG.get(row["item_id"])
+                if entry is None:
+                    continue
+                lines.append(_line(entry, row["qty"]))
+                total += entry["sell_price"] * row["qty"]
+            embed.description = "\n".join(lines)
+            embed.set_footer(text=f"Sell value: {total:,} {CODE} • Shop collectibles live on /profile")
+        await interaction.response.send_message(embed=embed)
+
+    @app_commands.command(name="sell", description="Sell fish or ores from your inventory for AHC")
+    @app_commands.choices(item=_item_choices())
+    async def sell(self, interaction: discord.Interaction, item: app_commands.Choice[str], quantity: int = 1):
+        guild_id, user_id = interaction.guild_id, interaction.user.id
+        entry = CATALOG[item.value]
+        if quantity <= 0:
+            await interaction.response.send_message("Quantity has to be at least 1.", ephemeral=True)
+            return
+        if not db.remove_inventory(guild_id, user_id, item.value, quantity):
+            have = db.inventory_qty(guild_id, user_id, item.value)
+            await interaction.response.send_message(
+                f"You only have **{have}** × {entry['emoji']} **{entry['name']}**.", ephemeral=True)
+            return
+        amount = entry["sell_price"] * quantity
+        db.add_wallet(guild_id, user_id, amount, earned=True)
+        newly = check_achievements(guild_id, user_id)
+        await interaction.response.send_message(
+            f"Sold {quantity} × {entry['emoji']} **{entry['name']}** for **{amount:,}** {CODE}."
+            + unlock_suffix(newly))
+
+    @app_commands.command(name="sellall", description="Sell everything in your inventory at once")
+    async def sellall(self, interaction: discord.Interaction):
+        guild_id, user_id = interaction.guild_id, interaction.user.id
+        rows = db.get_inventory(guild_id, user_id)
+        total, sold = 0, 0
+        for row in rows:
+            entry = CATALOG.get(row["item_id"])
+            if entry is None:
+                continue
+            if db.remove_inventory(guild_id, user_id, row["item_id"], row["qty"]):
+                total += entry["sell_price"] * row["qty"]
+                sold += row["qty"]
+        if not sold:
+            await interaction.response.send_message("Your pack is empty — nothing to sell.", ephemeral=True)
+            return
+        db.add_wallet(guild_id, user_id, total, earned=True)
+        newly = check_achievements(guild_id, user_id)
+        await interaction.response.send_message(
+            f"Sold **{sold}** item{'s' if sold != 1 else ''} for **{total:,}** {CODE}. Pack's clean."
+            + unlock_suffix(newly))
+
+
+async def setup(bot: commands.Bot):
+    await bot.add_cog(Inventory(bot))
