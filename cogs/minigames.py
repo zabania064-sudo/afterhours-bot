@@ -8,6 +8,7 @@ import asyncio
 import random
 import secrets
 import time
+from types import SimpleNamespace
 
 import discord
 from discord import app_commands
@@ -110,20 +111,61 @@ class Minigames(commands.Cog):
     def _stamp(self, guild_id: int, user_id: int, game: str) -> None:
         self._cd[(guild_id, user_id, game)] = time.time()
 
+    @staticmethod
+    def _ctx(guild_id: int, user):
+        """A minimal interaction stand-in for the game views, which only
+        read guild_id and user — the same duck-typing the gambling views
+        use. `user` is the full member object (the views mention them)."""
+        return SimpleNamespace(guild_id=guild_id, user=user)
+
+    @staticmethod
+    def cooldown_text(game: str, left: int) -> str:
+        return f"⏳ You played {game} too recently — try again in **{left // 60}m {left % 60}s**."
+
     async def _cd_reject(self, interaction: discord.Interaction, game: str, left: int):
-        await interaction.response.send_message(
-            f"⏳ You played {game} too recently — try again in **{left // 60}m {left % 60}s**.", ephemeral=True)
+        await interaction.response.send_message(self.cooldown_text(game, left), ephemeral=True)
+
+    # ---- shared starters (slash + prefix commands) ----
+    # Each returns (error, view): the caller sends the view with its
+    # intro text and stores the sent message on view.message.
+
+    def start_quiz(self, guild_id: int, user):
+        left = self._cooldown_left(guild_id, user.id, "quiz", SOLO_COOLDOWN)
+        if left:
+            return self.cooldown_text("quiz", left), None
+        self._stamp(guild_id, user.id, "quiz")
+        question, options, answer = secrets.choice(QUIZ_QUESTIONS)
+        return None, QuizView(self, self._ctx(guild_id, user), question, options, answer)
+
+    def start_riddle(self, guild_id: int, user):
+        left = self._cooldown_left(guild_id, user.id, "riddle", SOLO_COOLDOWN)
+        if left:
+            return self.cooldown_text("riddle", left), None
+        self._stamp(guild_id, user.id, "riddle")
+        riddle_text, answers = secrets.choice(RIDDLES)
+        return None, RiddleView(self, self._ctx(guild_id, user), riddle_text, answers)
+
+    def start_reaction(self, guild_id: int, user):
+        left = self._cooldown_left(guild_id, user.id, "reaction", SOLO_COOLDOWN)
+        if left:
+            return self.cooldown_text("reaction", left), None
+        self._stamp(guild_id, user.id, "reaction")
+        return None, ReactionView(self, self._ctx(guild_id, user))
+
+    def challenge_tictactoe(self, guild_id: int, challenger, opponent):
+        if opponent.id == challenger.id:
+            return "You can't play against yourself.", None
+        if opponent.bot:
+            return "Bots don't play. Challenge a human.", None
+        return None, ChallengeView(self, self._ctx(guild_id, challenger), opponent)
 
     # ---------- quiz ----------
 
     @app_commands.command(name="quiz", description="Answer a trivia question under a time limit for AHC")
     async def quiz(self, interaction: discord.Interaction):
-        left = self._cooldown_left(interaction.guild_id, interaction.user.id, "quiz", SOLO_COOLDOWN)
-        if left:
-            return await self._cd_reject(interaction, "quiz", left)
-        self._stamp(interaction.guild_id, interaction.user.id, "quiz")
-        question, options, answer = secrets.choice(QUIZ_QUESTIONS)
-        view = QuizView(self, interaction, question, options, answer)
+        err, view = self.start_quiz(interaction.guild_id, interaction.user)
+        if err:
+            return await interaction.response.send_message(err, ephemeral=True)
         await interaction.response.send_message(view.text(), view=view)
         view.message = await interaction.original_response()
 
@@ -131,12 +173,9 @@ class Minigames(commands.Cog):
 
     @app_commands.command(name="riddle", description="Solve a randomized riddle for AHC")
     async def riddle(self, interaction: discord.Interaction):
-        left = self._cooldown_left(interaction.guild_id, interaction.user.id, "riddle", SOLO_COOLDOWN)
-        if left:
-            return await self._cd_reject(interaction, "riddle", left)
-        self._stamp(interaction.guild_id, interaction.user.id, "riddle")
-        riddle_text, answers = secrets.choice(RIDDLES)
-        view = RiddleView(self, interaction, riddle_text, answers)
+        err, view = self.start_riddle(interaction.guild_id, interaction.user)
+        if err:
+            return await interaction.response.send_message(err, ephemeral=True)
         await interaction.response.send_message(view.text(), view=view)
         view.message = await interaction.original_response()
 
@@ -144,11 +183,9 @@ class Minigames(commands.Cog):
 
     @app_commands.command(name="reaction", description="Test your reaction speed — click the instant it turns green")
     async def reaction(self, interaction: discord.Interaction):
-        left = self._cooldown_left(interaction.guild_id, interaction.user.id, "reaction", SOLO_COOLDOWN)
-        if left:
-            return await self._cd_reject(interaction, "reaction", left)
-        self._stamp(interaction.guild_id, interaction.user.id, "reaction")
-        view = ReactionView(self, interaction)
+        err, view = self.start_reaction(interaction.guild_id, interaction.user)
+        if err:
+            return await interaction.response.send_message(err, ephemeral=True)
         await interaction.response.send_message("🎯 **Reaction test** — click the button the instant it turns green...", view=view)
         view.message = await interaction.original_response()
         view.start()
@@ -157,11 +194,9 @@ class Minigames(commands.Cog):
 
     @app_commands.command(name="tictactoe", description="Challenge another member to tic-tac-toe")
     async def tictactoe(self, interaction: discord.Interaction, opponent: discord.Member):
-        if opponent.id == interaction.user.id:
-            return await interaction.response.send_message("You can't play against yourself.", ephemeral=True)
-        if opponent.bot:
-            return await interaction.response.send_message("Bots don't play. Challenge a human.", ephemeral=True)
-        view = ChallengeView(self, interaction, opponent)
+        err, view = self.challenge_tictactoe(interaction.guild_id, interaction.user, opponent)
+        if err:
+            return await interaction.response.send_message(err, ephemeral=True)
         await interaction.response.send_message(
             f"🎮 {interaction.user.mention} challenges {opponent.mention} to **tic-tac-toe**! "
             f"Winner takes **{TICTACTOE_PRIZE:,}** {CODE}.", view=view)
