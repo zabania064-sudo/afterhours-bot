@@ -10,7 +10,7 @@ from core.config import CONFIG
 SECTIONS = [
     (1, "💰 Economy", ["/balance", "/daily", "/weekly", "/work", "/deposit", "/withdraw", "/pay"]),
     (1, "⭐ Leveling", ["/rank"]),
-    (2, "🛒 Shop & Profile", ["/shop", "/buy", "/profile", "/rep"]),
+    (2, "🛒 Shop & Profile", ["/shop", "/buy", "/catalogue", "/profile", "/rep"]),
     (3, "🎲 Gambling", ["/coinflip", "/slots", "/dice", "/highlow", "/blackjack", "/roulette", "/mine"]),
     (3, "🏆 Progress", ["/leaderboard", "/achievements", "/missions"]),
     (3, "🎨 Colors", ["/colors"]),
@@ -52,7 +52,7 @@ class Help(commands.Cog):
             prefix_examples += ["ahc bal", "ahc daily", "ahc weekly", "ahc work", "ahc rank",
                                 "ahc pay @user 200", "ahc deposit 200", "ahc withdraw 200"]
         if 2 in enabled:
-            prefix_examples += ["ahc shop", "ahc buy night_vip", "ahc profile", "ahc rep @user"]
+            prefix_examples += ["ahc shop", "ahc buy night_vip", "ahc catalogue", "ahc profile", "ahc rep @user"]
         if 3 in enabled:
             prefix_examples += ["ahc cf 200 heads", "ahc bj 200", "ahc roulette 200 red", "ahc slots 200",
                                 "ahc dice 200", "ahc hl 200 higher", "ahc mine 200",

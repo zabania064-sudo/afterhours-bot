@@ -19,10 +19,10 @@ from pathlib import Path
 import discord
 from discord.ext import commands
 
-from core import family, loot, ui
+from core import family, items, loot, ui
 from core.config import CONFIG
 from core.prefix import canonical, parse
-from core.settings import items_for
+from cogs.catalogue import CatalogueView, parse_query
 from cogs.minigames import TICTACTOE_PRIZE
 from cogs.shop import CATEGORIES
 from cogs.trading import parse_trade_spec
@@ -498,7 +498,10 @@ class Prefix(commands.Cog):
         if not args:
             return await self._error(message, "Buy what? `ahc buy <item>` — see `ahc shop`.")
         item_id = args[0].lower()
-        if item_id not in items_for(message.guild.id):
+        if items.get(item_id) is None:
+            # Resolution goes through the item registry (the same list
+            # /catalogue shows): a known id reaches purchase(), which
+            # buys it or refuses with how it's actually obtained.
             return await self._error(message, f"No item called `{item_id}` — see `ahc shop`.")
         details = " ".join(args[1:]) or None
         text, refused, view = await shop.purchase(message.guild, message.author, item_id, details)
@@ -512,6 +515,17 @@ class Prefix(commands.Cog):
         if refused:
             return await self._error(message, text)
         await self._result(message, text, title="🛒 Purchase")
+
+    async def cmd_catalogue(self, message: discord.Message, args: list[str]):
+        cog = self.bot.get_cog("Catalogue")
+        if cog is None:
+            return
+        category, search = parse_query(args)
+        entries = items.search(search, category)
+        if not entries:
+            return await self._error(message, "No items match that — try `ahc catalogue` on its own.")
+        view = CatalogueView(entries, message.author.id, cog.heading_for(category, search))
+        await message.reply(embed=view.embed(), view=view, mention_author=False)
 
     # ---- phase 5: marriage & family ----
 

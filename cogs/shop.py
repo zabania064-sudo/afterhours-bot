@@ -11,6 +11,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from core import db, ui
+from core import items as registry
 from core.config import CONFIG
 from core.settings import cfg_for, items_for
 from core.staff import purchase_check, staff_check
@@ -23,7 +24,11 @@ HEX_FIND = re.compile(r"#?[0-9a-fA-F]{6}\b")
 
 
 def _item_choices():
-    return [app_commands.Choice(name=i["name"], value=i["id"]) for i in CONFIG["shop"]["items"]]
+    # "Name (id)": the label teaches the catalogue id, the value IS the
+    # id, so picking a choice and typing the id from /catalogue land in
+    # exactly the same place.
+    return [app_commands.Choice(name=f"{i['name']} ({i['id']})", value=i["id"])
+            for i in CONFIG["shop"]["items"]]
 
 
 class RequestsView(discord.ui.View):
@@ -289,6 +294,12 @@ class Shop(commands.Cog):
         wrapper shows it ephemerally with `text` as the prompt, and
         nothing has been charged yet at that point."""
         items = items_for(guild.id)
+        entry = registry.get(item_id)
+        if entry is not None and entry["buy_price"] is None:
+            # A real item the catalogue lists but the shop doesn't sell
+            # (a fish, an ore): refuse with how it's actually obtained
+            # instead of pretending it doesn't exist.
+            return registry.buy_refusal(entry), True, None
         if item_id not in items:
             return "That item isn't in the shop anymore.", True, None
         spec = items[item_id]
