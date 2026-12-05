@@ -65,6 +65,8 @@ COMMANDS = {
     "familytree": "familytree",
     "tree": "familytree",
     "mergebank": "mergebank",
+    "disown": "disown",
+    "sibling": "sibling",
     # phase 5 — interact actions (canonical name == the word)
     "kiss": "kiss",
     "hug": "hug",

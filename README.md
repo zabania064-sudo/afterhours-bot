@@ -49,8 +49,12 @@ phases are live; a phase's commands don't exist in the server until it's approve
   odd remainder to the wife). /havechild (married couples) and /adopt
   run on consent only — private in-server pings with ephemeral
   Agree/Decline, never DMs. /divorcerequest + staff-mediated
-  /divorceusers settle the penalty (paid by the requester) and the
-  children. /familytree draws the family as a PNG (avatars, pink wife
+  /divorceusers (staff pick either spouse — the bot finds the open
+  request) settle the penalty (paid by the requester) and the
+  children. /disown lets a parent cut a child's links to both parents
+  (their own marriage and children stay), and /sibling bonds two
+  unrelated members as brother or sister by consent (level gate only).
+  /familytree draws the family as a PNG (avatars, pink wife
   cards, blue husband cards). Every number is owner-editable in
   /settings. Plus **28 interact commands** (/kiss, /hug, /slap, /dance…)
   with random anime GIFs (nekos.best; waifu.pics for bonk/bully) and
@@ -76,7 +80,8 @@ phases are live; a phase's commands don't exist in the server until it's approve
     `ahc buy <item> [details…]` (e.g. `ahc buy role_color #DCB45F`)
   - Marriage & interact: `ahc marryrequest @partner`, `ahc mergebank`,
     `ahc havechild @member`, `ahc adopt @member`, `ahc divorcerequest`,
-    `ahc familytree [@user]`, and every interact action
+    `ahc familytree [@user]`, `ahc disown @member`,
+    `ahc sibling @member brother`, and every interact action
     (`ahc kiss @user`, `ahc dance`, …)
   Unknown commands get no reply, and prefix messages earn no chat XP.
   Staff-only commands stay slash-only. One difference: a first-time
