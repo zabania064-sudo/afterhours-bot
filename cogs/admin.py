@@ -49,27 +49,34 @@ class Admin(commands.Cog):
     @app_commands.check(staff_check)
     async def give(self, interaction: discord.Interaction, member: discord.Member, amount: int):
         if amount <= 0:
-            await interaction.response.send_message("Amount must be positive.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result("Amount must be positive.", refused=True), ephemeral=True)
             return
         db.add_wallet(interaction.guild_id, member.id, amount)
-        await interaction.response.send_message(f"Gave **{amount:,}** {CODE} to {member.mention}.")
+        embed = ui.embed(title="🎁 AHC given", color=ui.SUCCESS)
+        ui.stats(embed, [("Amount", ui.money(amount)), ("Member", member.mention)])
+        await interaction.response.send_message(content=member.mention, embed=embed)
 
     @app_commands.command(name="take", description="[Staff] Remove AHC from a member's wallet")
     @app_commands.check(staff_check)
     async def take(self, interaction: discord.Interaction, member: discord.Member, amount: int):
         if amount <= 0:
-            await interaction.response.send_message("Amount must be positive.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result("Amount must be positive.", refused=True), ephemeral=True)
             return
         user = db.get_user(interaction.guild_id, member.id)
         removed = min(amount, user["wallet"])
         db.add_wallet(interaction.guild_id, member.id, -removed)
-        await interaction.response.send_message(f"Removed **{removed:,}** {CODE} from {member.mention}.")
+        embed = ui.embed(title="➖ AHC removed", color=ui.WARNING)
+        ui.stats(embed, [("Amount", ui.money(removed)), ("Member", member.mention)])
+        await interaction.response.send_message(content=member.mention, embed=embed)
 
     @app_commands.command(name="setlevel", description="[Staff] Set a member's level (testing) — grants the rank role")
     @app_commands.check(staff_check)
     async def setlevel(self, interaction: discord.Interaction, member: discord.Member, level: int):
         if level < 0 or level > 100:
-            await interaction.response.send_message("Level must be between 0 and 100.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result("Level must be between 0 and 100.", refused=True), ephemeral=True)
             return
         await interaction.response.defer()
         total_xp = sum(xp_for_next(l) for l in range(level))
@@ -92,7 +99,8 @@ class Admin(commands.Cog):
         msg = f"Set {member.mention} to **Level {level}** ({total_xp:,} XP)."
         if notes:
             msg += " Granted " + ", ".join(notes) + "."
-        await interaction.followup.send(msg)
+        await interaction.followup.send(content=member.mention,
+                                        embed=ui.result(msg, title="⭐ Level set"))
 
     @app_commands.command(name="setupranks", description="[Staff] Create/fix rank roles (colors, order) from the ladder")
     @app_commands.check(staff_check)
@@ -131,21 +139,22 @@ class Admin(commands.Cog):
         if not parked:
             existing.append("(the role order could not be fully forced: drag the rank "
                             "block to the very bottom of the role list in Server Settings)")
-        msg = []
+        embed = ui.embed(
+            title="🎖️ Rank roles",
+            description=("Rank roles sit at the bottom of the role list on purpose: a member's "
+                         "name color comes from their highest COLORED role, so personal roles above "
+                         "this block always win.\n"
+                         "Note: drag the bot's role ABOVE these roles in Server Settings → Roles, "
+                         "or it can't assign them on level-up."))
         if created:
-            msg.append("Created: " + ", ".join(created))
+            embed.add_field(name="Created", value=", ".join(created), inline=False)
         if existing:
-            msg.append("Already existed: " + ", ".join(existing))
+            embed.add_field(name="Already existed", value=", ".join(existing), inline=False)
         if recolored:
-            msg.append(f"Recolored {recolored} role(s) to the ladder colors.")
+            embed.add_field(name="Recolored", value=f"{recolored} role(s) set to the ladder colors.", inline=False)
         if cleaned:
-            msg.append(f"Cleaned up {cleaned} duplicate role(s).")
-        msg.append("Rank roles sit at the bottom of the role list on purpose: a member's "
-                   "name color comes from their highest COLORED role, so personal roles above "
-                   "this block always win.")
-        msg.append("Note: drag the bot's role ABOVE these roles in Server Settings → Roles, "
-                   "or it can't assign them on level-up.")
-        await interaction.followup.send("\n".join(msg))
+            embed.add_field(name="Cleaned up", value=f"{cleaned} duplicate role(s) removed.", inline=False)
+        await interaction.followup.send(embed=embed)
 
     # ---------- live economy settings ----------
 
@@ -184,7 +193,8 @@ class Admin(commands.Cog):
     async def edit(self, interaction: discord.Interaction, setting: app_commands.Choice[str], value: int):
         label, lo, hi = EDITABLE[setting.value]
         if not lo <= value <= hi:
-            await interaction.response.send_message(f"{label} must be between {lo:,} and {hi:,}.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result(f"{label} must be between {lo:,} and {hi:,}.", refused=True), ephemeral=True)
             return
         # keep min/max pairs sane against the effective config
         cfg = cfg_for(interaction.guild_id)
@@ -195,7 +205,8 @@ class Admin(commands.Cog):
                 node = node[part]
             if value > node:
                 await interaction.response.send_message(
-                    f"That would put the minimum above the current maximum ({node:,}). Raise the maximum first.", ephemeral=True)
+                    embed=ui.result(f"That would put the minimum above the current maximum ({node:,}). "
+                                    f"Raise the maximum first.", refused=True), ephemeral=True)
                 return
         if setting.value.endswith(".max"):
             sibling = setting.value[:-4] + ".min"
@@ -204,21 +215,27 @@ class Admin(commands.Cog):
                 node = node[part]
             if value < node:
                 await interaction.response.send_message(
-                    f"That would put the maximum below the current minimum ({node:,}). Lower the minimum first.", ephemeral=True)
+                    embed=ui.result(f"That would put the maximum below the current minimum ({node:,}). "
+                                    f"Lower the minimum first.", refused=True), ephemeral=True)
                 return
         db.set_override(interaction.guild_id, setting.value, str(value))
-        await interaction.response.send_message(f"⚙️ **{label}** is now **{value:,}** for this server.", ephemeral=True)
+        await interaction.response.send_message(
+            embed=ui.result(f"⚙️ **{label}** is now **{value:,}** for this server.", title="⚙️ Setting updated"),
+            ephemeral=True)
 
     @app_commands.command(name="editprice", description="[Staff] Change a shop item's price for this server")
     @app_commands.check(staff_check)
     @app_commands.choices(item=[app_commands.Choice(name=i["name"], value=i["id"]) for i in CONFIG["shop"]["items"]])
     async def editprice(self, interaction: discord.Interaction, item: app_commands.Choice[str], price: int):
         if not 0 <= price <= 100_000_000:
-            await interaction.response.send_message("Price must be between 0 and 100,000,000.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result("Price must be between 0 and 100,000,000.", refused=True), ephemeral=True)
             return
         db.set_override(interaction.guild_id, f"price:{item.value}", str(price))
         name = next(i["name"] for i in CONFIG["shop"]["items"] if i["id"] == item.value)
-        await interaction.response.send_message(f"⚙️ **{name}** now costs **{price:,}** {CODE} in this server.", ephemeral=True)
+        await interaction.response.send_message(
+            embed=ui.result(f"⚙️ **{name}** now costs **{price:,}** {CODE} in this server.", title="⚙️ Price updated"),
+            ephemeral=True)
 
     # ---------- staff roles: who may use AHC's staff commands ----------
 
@@ -227,19 +244,22 @@ class Admin(commands.Cog):
     async def addstaffrole(self, interaction: discord.Interaction, role: discord.Role):
         ids = list(cfg_for(interaction.guild_id).get("staff_role_ids") or [])
         if role.id in ids:
-            await interaction.response.send_message(f"{role.mention} is already a staff role.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result(f"{role.mention} is already a staff role.", refused=True), ephemeral=True)
             return
         ids.append(role.id)
         db.set_override(interaction.guild_id, "staff_role_ids", ",".join(str(i) for i in ids))
         await interaction.response.send_message(
-            f"🛡️ {role.mention} can now use AHC's staff commands in this server.", ephemeral=True)
+            embed=ui.result(f"🛡️ {role.mention} can now use AHC's staff commands in this server.",
+                            title="🛡️ Staff role added"), ephemeral=True)
 
     @app_commands.command(name="removestaffrole", description="[Staff] Remove a role from AHC's staff roles")
     @app_commands.check(staff_check)
     async def removestaffrole(self, interaction: discord.Interaction, role: discord.Role):
         ids = list(cfg_for(interaction.guild_id).get("staff_role_ids") or [])
         if role.id not in ids:
-            await interaction.response.send_message(f"{role.mention} isn't a staff role.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result(f"{role.mention} isn't a staff role.", refused=True), ephemeral=True)
             return
         ids.remove(role.id)
         if ids:
@@ -248,61 +268,75 @@ class Admin(commands.Cog):
         else:
             db.clear_override(interaction.guild_id, "staff_role_ids")
             note = "No staff roles left — staff commands fall back to the Manage Server permission."
-        await interaction.response.send_message(f"🛡️ {role.mention} removed. {note}", ephemeral=True)
+        await interaction.response.send_message(
+            embed=ui.result(f"🛡️ {role.mention} removed. {note}", title="🛡️ Staff role removed"),
+            ephemeral=True)
 
     @app_commands.command(name="addmodrole", description="[Staff] Give a role purchase duty only (/requests, /approvepurchase, /deny)")
     @app_commands.check(staff_check)
     async def addmodrole(self, interaction: discord.Interaction, role: discord.Role):
         ids = list(cfg_for(interaction.guild_id).get("mod_role_ids") or [])
         if role.id in ids:
-            await interaction.response.send_message(f"{role.mention} is already a mod role.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result(f"{role.mention} is already a mod role.", refused=True), ephemeral=True)
             return
         ids.append(role.id)
         db.set_override(interaction.guild_id, "mod_role_ids", ",".join(str(i) for i in ids))
         await interaction.response.send_message(
-            f"🛠️ {role.mention} now has **purchase duty**: /requests, /approvepurchase, /deny — nothing else.", ephemeral=True)
+            embed=ui.result(f"🛠️ {role.mention} now has **purchase duty**: /requests, /approvepurchase, "
+                            f"/deny — nothing else.", title="🛠️ Mod role added"), ephemeral=True)
 
     @app_commands.command(name="removemodrole", description="[Staff] Remove a role's purchase duty")
     @app_commands.check(staff_check)
     async def removemodrole(self, interaction: discord.Interaction, role: discord.Role):
         ids = list(cfg_for(interaction.guild_id).get("mod_role_ids") or [])
         if role.id not in ids:
-            await interaction.response.send_message(f"{role.mention} isn't a mod role.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result(f"{role.mention} isn't a mod role.", refused=True), ephemeral=True)
             return
         ids.remove(role.id)
         if ids:
             db.set_override(interaction.guild_id, "mod_role_ids", ",".join(str(i) for i in ids))
         else:
             db.clear_override(interaction.guild_id, "mod_role_ids")
-        await interaction.response.send_message(f"🛠️ {role.mention} no longer has purchase duty.", ephemeral=True)
+        await interaction.response.send_message(
+            embed=ui.result(f"🛠️ {role.mention} no longer has purchase duty.", title="🛠️ Mod role removed"),
+            ephemeral=True)
 
     @app_commands.command(name="setkeyrole", description="[Staff] Set the Key Role — the ONLY role that can use AHC staff commands")
     @app_commands.check(key_check)
     async def setkeyrole(self, interaction: discord.Interaction, role: discord.Role):
         db.set_override(interaction.guild_id, "key_role_id", str(role.id))
         await interaction.response.send_message(
-            f"🔑 {role.mention} is now the **Key Role**. Only its holders can use or edit AHC's staff commands — "
-            "admin permissions no longer substitute. The server owner can always change or remove the key.", ephemeral=True)
+            embed=ui.result(
+                f"🔑 {role.mention} is now the **Key Role**. Only its holders can use or edit AHC's staff commands — "
+                "admin permissions no longer substitute. The server owner can always change or remove the key.",
+                title="🔑 Key Role set"), ephemeral=True)
 
     @app_commands.command(name="removekeyrole", description="[Staff] Remove the Key Role (staff roles / permissions decide again)")
     @app_commands.check(key_check)
     async def removekeyrole(self, interaction: discord.Interaction):
         if not cfg_for(interaction.guild_id).get("key_role_id"):
-            await interaction.response.send_message("No Key Role is set in this server.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result("No Key Role is set in this server.", refused=True), ephemeral=True)
             return
         db.clear_override(interaction.guild_id, "key_role_id")
         await interaction.response.send_message(
-            "🔓 Key Role removed. Staff commands follow the staff roles again (or Manage Server if none are set).",
+            embed=ui.result("🔓 Key Role removed. Staff commands follow the staff roles again "
+                            "(or Manage Server if none are set).", title="🔓 Key Role removed"),
             ephemeral=True)
 
     @app_commands.command(name="resetsetting", description="[Staff] Reset one edited value back to its default")
     @app_commands.check(staff_check)
     async def resetsetting(self, interaction: discord.Interaction, setting: str):
         if setting not in db.get_overrides(interaction.guild_id):
-            await interaction.response.send_message("That setting hasn't been edited in this server.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result("That setting hasn't been edited in this server.", refused=True), ephemeral=True)
             return
         db.clear_override(interaction.guild_id, setting)
-        await interaction.response.send_message(f"↩️ **{setting}** reset to the default value.", ephemeral=True)
+        await interaction.response.send_message(
+            embed=ui.result(f"↩️ **{setting}** reset to the default value.", title="↩️ Setting reset"),
+            ephemeral=True)
 
     @resetsetting.autocomplete("setting")
     async def _reset_autocomplete(self, interaction: discord.Interaction, current: str):

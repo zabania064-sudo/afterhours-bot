@@ -60,7 +60,9 @@ class RequestsView(discord.ui.View):
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.author_id:
-            await interaction.response.send_message("This is someone else's list — run /requests to open your own.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result("This is someone else's list — run /requests to open your own.", refused=True),
+                ephemeral=True)
             return False
         return True
 
@@ -111,12 +113,14 @@ class RoleClaimView(discord.ui.View):
         role = interaction.guild.get_role(int(interaction.data["values"][0]))
         guild_id, user_id = interaction.guild_id, interaction.user.id
         if role is None or role not in interaction.user.roles or len(role.members) != 1:
-            await interaction.response.edit_message(content="That role can't be claimed anymore — run /buy again.", view=None)
+            await interaction.response.edit_message(
+                embed=ui.result("That role can't be claimed anymore — run /buy again.", refused=True), view=None)
             return
         user = db.get_user(guild_id, user_id)
         if user["wallet"] < self.spec["price"]:
             await interaction.response.edit_message(
-                content=f"Not enough in your wallet anymore — **{self.spec['name']}** costs **{self.spec['price']:,}** {CODE}.", view=None)
+                embed=ui.result(f"Not enough in your wallet anymore — **{self.spec['name']}** costs "
+                                f"**{self.spec['price']:,}** {CODE}.", refused=True), view=None)
             return
         db.add_wallet(guild_id, user_id, -self.spec["price"])
         try:
@@ -132,12 +136,14 @@ class RoleClaimView(discord.ui.View):
             await lift_above_ranks(role)
         except Exception:
             db.add_wallet(guild_id, user_id, self.spec["price"])
-            await interaction.response.edit_message(content="Applying the color failed — you were refunded.", view=None)
+            await interaction.response.edit_message(
+                embed=ui.result("Applying the color failed — you were refunded.", refused=True), view=None)
             return
         self.stop()
         await interaction.response.edit_message(
-            content=f"🎨 **{role.name}** is now your registered personal role, colored **{shown}** "
-                    f"({self.spec['price']:,} {CODE} paid). Future color buys apply to it directly.", view=None)
+            embed=ui.result(f"🎨 **{role.name}** is now your registered personal role, colored **{shown}** "
+                            f"({self.spec['price']:,} {CODE} paid). Future color buys apply to it directly.",
+                            title="🎨 Personal role claimed"), view=None)
 
     async def on_timeout(self):
         self.stop()
@@ -201,8 +207,10 @@ class Shop(commands.Cog):
         db.set_personal_role(interaction.guild_id, member.id, role.id)
         await lift_above_ranks(role)
         await interaction.response.send_message(
-            f"🔗 {role.mention} is now registered as {member.mention}'s personal role — "
-            "Role Color purchases will apply to it. (The role must sit below the bot's role in the role list for recoloring to work.)",
+            embed=ui.result(
+                f"🔗 {role.mention} is now registered as {member.mention}'s personal role — "
+                "Role Color purchases will apply to it. (The role must sit below the bot's role in the role list for recoloring to work.)",
+                title="🔗 Personal role linked"),
             ephemeral=True)
 
     @app_commands.command(name="setstaffchannel", description="[Staff] Set the channel where the shop request board lives")
@@ -212,8 +220,10 @@ class Shop(commands.Cog):
         db.clear_override(interaction.guild_id, "board_message_id")
         await self._refresh_board(interaction.guild)
         await interaction.response.send_message(
-            f"📌 Shop board is live in {channel.mention} — every new request appears there and stays until it's handled. "
-            "New requests also post a notification in that channel.", ephemeral=True)
+            embed=ui.result(
+                f"📌 Shop board is live in {channel.mention} — every new request appears there and stays until it's handled. "
+                "New requests also post a notification in that channel.", title="📌 Shop board"),
+            ephemeral=True)
 
     # ---------------- browsing ----------------
 
@@ -321,9 +331,11 @@ class Shop(commands.Cog):
                   details: str | None = None):
         text, refused, view = await self.purchase(interaction.guild, interaction.user, item.value, details)
         if view is not None:
-            await interaction.response.send_message(text, view=view, ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result(text, title="🎨 Claim your personal role"), view=view, ephemeral=True)
         else:
-            await interaction.response.send_message(text, ephemeral=refused)
+            await interaction.response.send_message(
+                embed=ui.result(text, refused, title="🛒 Purchase"), ephemeral=refused)
 
     async def _apply_instant(self, guild: discord.Guild, member, spec: dict, details: str | None) -> str:
         kind = spec["kind"]
@@ -371,17 +383,26 @@ class Shop(commands.Cog):
         channel = guild.get_channel(channel_id)
         if channel is None:
             return
-        await channel.send(
-            f"🛎️ **Shop request #{req_id}** — {member.mention} bought **{spec['name']}** "
-            f"({spec['price']:,} {CODE}). Details: {details or '—'}\n"
-            f"Approve with /approvepurchase {req_id} or deny with /deny {req_id} (denial refunds the buyer).")
+        embed = ui.embed(title=f"🛎️ Shop request #{req_id}")
+        ui.stats(embed, [
+            ("Buyer", member.mention),
+            ("Item", f"**{spec['name']}**"),
+            ("Price", ui.money(spec["price"])),
+        ])
+        embed.add_field(name="Details", value=details or "—", inline=False)
+        embed.add_field(name="Next step",
+                        value=f"Approve with /approvepurchase {req_id} or deny with /deny {req_id} "
+                              f"(denial refunds the buyer).",
+                        inline=False)
+        await channel.send(content=member.mention, embed=embed)
 
     @app_commands.command(name="requests", description="[Staff] Browse pending shop requests (arrow buttons flip pages)")
     @app_commands.check(purchase_check)
     async def requests(self, interaction: discord.Interaction):
         rows = db.pending_requests(interaction.guild_id, limit=200)
         if not rows:
-            await interaction.response.send_message("No pending requests.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result("No pending requests.", title="🛒 Requests"), ephemeral=True)
             return
         view = RequestsView(rows, interaction.user.id)
         await interaction.response.send_message(embed=view.embed(), view=view, ephemeral=True)
@@ -392,28 +413,36 @@ class Shop(commands.Cog):
         await interaction.response.defer(ephemeral=True)
         req = db.get_request(request_id)
         if req is None or req["guild_id"] != interaction.guild_id or req["status"] != "pending":
-            await interaction.followup.send("No such pending request.")
+            await interaction.followup.send(embed=ui.result("No such pending request.", refused=True))
             return
         spec = ITEMS.get(req["item_id"], {})
         member = interaction.guild.get_member(req["user_id"])
         if member is None:
-            await interaction.followup.send("That member has left the server.")
+            await interaction.followup.send(embed=ui.result("That member has left the server.", refused=True))
             return
         try:
             note = await self._apply_request(interaction, req, spec, member)
         except discord.Forbidden:
             await interaction.followup.send(
-                "I don't have permission to do that — check my role position and permissions, then approve again.",
+                embed=ui.result("I don't have permission to do that — check my role position and "
+                                "permissions, then approve again.", refused=True),
                 ephemeral=True)
             return
         except Exception as exc:
-            await interaction.followup.send(f"Applying it failed ({exc}). The request is still pending.", ephemeral=True)
+            await interaction.followup.send(
+                embed=ui.result(f"Applying it failed ({exc}). The request is still pending.", refused=True),
+                ephemeral=True)
             return
         db.set_request_status(request_id, "approved")
         await self._refresh_board(interaction.guild)
-        await interaction.followup.send(f"✅ Request #{request_id} approved. {note}", ephemeral=True)
+        await interaction.followup.send(
+            embed=ui.embed(title=f"✅ Request #{request_id} approved", description=note, color=ui.SUCCESS),
+            ephemeral=True)
         try:
-            await member.send(f"✅ Your shop request **{spec.get('name', req['item_id'])}** was approved. {note}")
+            await member.send(embed=ui.embed(
+                title="✅ Shop request approved",
+                description=f"Your shop request **{spec.get('name', req['item_id'])}** was approved. {note}",
+                color=ui.SUCCESS))
         except discord.Forbidden:
             pass
 
@@ -441,18 +470,24 @@ class Shop(commands.Cog):
     async def deny(self, interaction: discord.Interaction, request_id: int):
         req = db.get_request(request_id)
         if req is None or req["guild_id"] != interaction.guild_id or req["status"] != "pending":
-            await interaction.response.send_message("No such pending request.", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result("No such pending request.", refused=True), ephemeral=True)
             return
         db.set_request_status(request_id, "denied")
         db.add_wallet(interaction.guild_id, req["user_id"], req["price"])
         await self._refresh_board(interaction.guild)
         await interaction.response.send_message(
-            f"❌ Request #{request_id} denied — **{req['price']:,}** {CODE} refunded to <@{req['user_id']}>.",
+            embed=ui.embed(title=f"❌ Request #{request_id} denied",
+                           description=f"{ui.money(req['price'])} refunded to <@{req['user_id']}>.",
+                           color=ui.ERROR),
             ephemeral=True)
         member = interaction.guild.get_member(req["user_id"])
         if member is not None:
             try:
-                await member.send(f"❌ Your shop request #{request_id} was denied and **{req['price']:,}** {CODE} was refunded to your wallet.")
+                await member.send(embed=ui.embed(
+                    title=f"❌ Shop request #{request_id} denied",
+                    description=f"Your request was denied and {ui.money(req['price'])} was refunded to your wallet.",
+                    color=ui.ERROR))
             except discord.Forbidden:
                 pass
 

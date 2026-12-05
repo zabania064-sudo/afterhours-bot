@@ -16,7 +16,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import db
+from core import db, ui
 from core.config import CONFIG
 from core.settings import cfg_for
 from core.staff import staff_check
@@ -78,14 +78,17 @@ class Revive(commands.Cog):
         role = interaction.guild.get_role(role_id) if role_id else None
         if role is None:
             await interaction.response.send_message(
-                "No revive role is set yet — a staff member can set one with /setreviverole.", ephemeral=True)
+                embed=ui.result("No revive role is set yet — a staff member can set one with /setreviverole.",
+                                refused=True, title="💬 Chat revive"), ephemeral=True)
             return
         cooldown = _cooldown_minutes(guild_id) * 60
         remaining = _last_used(guild_id) + cooldown - time.time()
         if remaining > 0 and not _is_key_or_owner(interaction.guild, interaction.user):
             await interaction.response.send_message(
-                f"🔒 Chat revive is on cooldown — **{_fmt_left(remaining)}** left. "
-                "Nobody can fire it during the lock except the server owner or the Key Role holder.",
+                embed=ui.result(
+                    f"🔒 Chat revive is on cooldown — **{_fmt_left(remaining)}** left. "
+                    "Nobody can fire it during the lock except the server owner or the Key Role holder.",
+                    refused=True, title="💬 Chat revive"),
                 ephemeral=True)
             return
         db.set_override(guild_id, "chatrevive_last_used", str(time.time()))
@@ -130,8 +133,10 @@ class Revive(commands.Cog):
             except discord.HTTPException:
                 pass
         await interaction.response.send_message(
-            f"💬 /chatrevive will now ping {role.mention}. Cooldown is currently "
-            f"**{_cooldown_minutes(interaction.guild_id)} min** (owner / Key Role can change it with /revivecooldown).",
+            embed=ui.result(
+                f"💬 /chatrevive will now ping {role.mention}. Cooldown is currently "
+                f"**{_cooldown_minutes(interaction.guild_id)} min** (owner / Key Role can change it with /revivecooldown).",
+                title="💬 Revive role set"),
             ephemeral=True)
 
     @app_commands.command(name="revivecooldown", description="[Owner/Key] View or set the /chatrevive cooldown in minutes")
@@ -139,16 +144,20 @@ class Revive(commands.Cog):
     async def revivecooldown(self, interaction: discord.Interaction, minutes: int | None = None):
         if minutes is None:
             await interaction.response.send_message(
-                f"💬 Chat revive cooldown is **{_cooldown_minutes(interaction.guild_id)} min**. "
-                "Run /revivecooldown with a number of minutes to change it — only the server "
-                "owner and the Key Role holder can.", ephemeral=True)
+                embed=ui.result(
+                    f"💬 Chat revive cooldown is **{_cooldown_minutes(interaction.guild_id)} min**. "
+                    "Run /revivecooldown with a number of minutes to change it — only the server "
+                    "owner and the Key Role holder can.", title="💬 Revive cooldown"), ephemeral=True)
             return
         if minutes < 1 or minutes > 1440:
-            await interaction.response.send_message("Cooldown must be between 1 and 1440 minutes (24h).", ephemeral=True)
+            await interaction.response.send_message(
+                embed=ui.result("Cooldown must be between 1 and 1440 minutes (24h).", refused=True),
+                ephemeral=True)
             return
         db.set_override(interaction.guild_id, "chatrevive_cooldown_minutes", str(minutes))
         await interaction.response.send_message(
-            f"💬 Chat revive cooldown set to **{minutes} min**. It applies from the next revive.", ephemeral=True)
+            embed=ui.result(f"💬 Chat revive cooldown set to **{minutes} min**. It applies from the next revive.",
+                            title="💬 Revive cooldown"), ephemeral=True)
 
 
 async def setup(bot: commands.Bot):

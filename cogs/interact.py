@@ -53,7 +53,7 @@ class Interact(commands.Cog):
     async def _slash(self, interaction: discord.Interaction, action: str, target):
         embed, error = await self.do_interact(interaction.guild_id, interaction.user, target, action)
         if error is not None:
-            await interaction.response.send_message(error, ephemeral=True)
+            await interaction.response.send_message(embed=ui.result(error, refused=True), ephemeral=True)
         else:
             await interaction.response.send_message(embed=embed)
 
