@@ -37,6 +37,19 @@ class Help(commands.Cog):
         for phase, title, cmds in SECTIONS:
             if phase in enabled:
                 embed.add_field(name=title, value=" ".join(f"`{c}`" for c in cmds), inline=False)
+        # Prefix commands ("ahc cf 200") mirror the slash ones — list
+        # only the groups whose phase is on, like the sections above.
+        prefix_examples = []
+        if 1 in enabled:
+            prefix_examples += ["ahc bal", "ahc daily", "ahc weekly", "ahc work"]
+        if 3 in enabled:
+            prefix_examples += ["ahc cf 200 heads", "ahc bj 200", "ahc roulette 200 red"]
+        if 4 in enabled:
+            prefix_examples += ["ahc fish", "ahc mining", "ahc inv"]
+        if prefix_examples:
+            embed.add_field(name="⌨️ Prefix commands (no slash needed)",
+                            value="Type them straight in chat: " + " · ".join(f"`{c}`" for c in prefix_examples),
+                            inline=False)
         embed.set_footer(text="Staff commands only work for staff roles (or the Key Role, when one is set).")
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
