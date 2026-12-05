@@ -536,6 +536,57 @@ def main():
     check("a sibling already in the tree by birth isn't duplicated as a side card",
           sum(1 for p in placements if p[0] == FS) == 1, str(placements))
 
+    print("== tree labels: everyone is labeled relative to the focal ==")
+    GH, GW, PA, PB = 7401, 7402, 7403, 7404
+    F, BS, SP = 7405, 7406, 7407
+    CS, CW, CL, GC2 = 7408, 7409, 7410, 7413
+    SB, SB2 = 7411, 7412
+    db.create_marriage(G, GH, GW, time.time() - 900 * 86400)
+    db.add_child(G, PA, GH, GW)
+    db.create_marriage(G, PA, PB, time.time() - 600 * 86400)
+    db.add_child(G, F, PA, PB)
+    db.add_child(G, BS, PA, PB)
+    db.create_marriage(G, F, SP, time.time() - 300 * 86400)
+    db.add_child(G, CS, F, SP)
+    db.add_child(G, CL, F, SP)
+    db.create_marriage(G, CS, CW, time.time() - 100 * 86400)
+    db.add_child(G, GC2, CS, CW)
+    db.add_sibling(G, F, SB, "sister")     # focal asked: the word names SB from F's side
+    db.add_sibling(G, SB2, F, "brother")   # SB2 asked: the word names F, not SB2
+    t = tree.build_tree(G, F)
+    placements, _, _, _ = tree.layout(t)
+    labels = {p[0]: p[5] for p in placements}
+    check("the focal is Self and the spouse takes her marriage role",
+          labels[F] == "Self" and labels[SP] == "Wife", str(labels))
+    check("parents are Father and Mother from their recorded roles",
+          labels[PA] == "Father" and labels[PB] == "Mother", str(labels))
+    check("a child recorded as a husband in his own marriage is Son",
+          labels[CS] == "Son", str(labels))
+    check("a child with no recorded role stays Child", labels[CL] == "Child", str(labels))
+    check("a birth sibling with no bond is Sibling", labels[BS] == "Sibling", str(labels))
+    check("a side sibling takes the stored word when the focal asked",
+          labels[SB] == "Sister", str(labels))
+    check("a side sibling falls back to Sibling when they asked the focal",
+          labels[SB2] == "Sibling", str(labels))
+    check("a grandchild is Grandchild and every card carries a label",
+          labels[GC2] == "Grandchild" and all(labels.values()), str(labels))
+    check("labels live on the nodes, not just the layout",
+          t["labels"][PA] == "Father" and t["labels"][PB] == "Mother"
+          and t["side_labels"][SB] == "Sister", str(t.get("side_labels")))
+    check("grandparents follow the same role rule",
+          tree.relation_label(G, F, GH, "husband") == "Grandfather"
+          and tree.relation_label(G, F, GW, "wife") == "Grandmother"
+          and tree.relation_label(G, F, GH) == "Grandparent")
+    PA2, F2 = 7421, 7422
+    db.add_child(G, F2, PA2, None)
+    t2 = tree.build_tree(G, F2)
+    labels2 = {p[0]: p[5] for p in tree.layout(t2)[0]}
+    check("a lone parent with no recorded role is Parent",
+          labels2[PA2] == "Parent" and labels2[F2] == "Self", str(labels2))
+    png = tree.render_png(t, {u: f"User {u}" for u in tree.persons(t)}, {})
+    check("a labeled tree still renders a valid PNG",
+          png[:8] == b"\x89PNG\r\n\x1a\n" and len(png) > 2000, f"bytes={len(png)}")
+
     print("== prefix wiring: disown + sibling ==")
     check("ahc disown resolves", canonical("disown") == "disown")
     check("ahc sibling resolves", canonical("sibling") == "sibling")
