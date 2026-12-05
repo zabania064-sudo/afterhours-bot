@@ -10,7 +10,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import db
+from core import db, ui
 from core.config import CONFIG
 from core.settings import cfg_for, items_for
 from core.staff import purchase_check, staff_check
@@ -46,7 +46,7 @@ class RequestsView(discord.ui.View):
     def embed(self) -> discord.Embed:
         start = self.page * self.PER_PAGE
         chunk = self.rows[start:start + self.PER_PAGE]
-        embed = discord.Embed(title="🛒 Pending shop requests", color=discord.Color.gold())
+        embed = ui.embed(title="🛒 Pending shop requests")
         lines = []
         for req in chunk:
             name = ITEMS.get(req["item_id"], {}).get("name", req["item_id"])
@@ -153,7 +153,7 @@ class Shop(commands.Cog):
 
     def _board_embed(self, guild_id: int) -> discord.Embed:
         pending = db.pending_requests(guild_id, limit=50)
-        embed = discord.Embed(title="🛒 Shop Requests — Pending Board", color=discord.Color.gold())
+        embed = ui.embed(title="🛒 Shop Requests — Pending Board")
         if not pending:
             embed.description = "No pending requests. New purchases that need staff action will appear here."
         else:
@@ -221,7 +221,7 @@ class Shop(commands.Cog):
         """The shop listing, shared by /shop and the prefix command.
         `category` is a category name, or None for the whole shop."""
         cats = [category] if category else CATEGORIES
-        embed = discord.Embed(title="🌙 After Hours Shop", color=discord.Color.gold())
+        embed = ui.embed(title="🌙 After Hours Shop")
         for cat in cats:
             lines = []
             for item in cfg_for(guild_id)["shop"]["items"]:

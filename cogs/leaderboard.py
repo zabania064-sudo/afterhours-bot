@@ -4,7 +4,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import db
+from core import db, ui
 from core.config import CONFIG
 
 CFG = CONFIG
@@ -47,7 +47,7 @@ class Leaderboard(commands.Cog):
             lines = [f"{i}. <@{r['user_id']}> — **{r[value]:,}** {unit}".rstrip()
                      for i, r in enumerate(rows, 1)]
             title = f"🏆 Leaderboard: {name}"
-        return discord.Embed(title=title, description="\n".join(lines) or "No data yet.", color=discord.Color.gold())
+        return ui.embed(title=title, description="\n".join(lines) or "No data yet.")
 
     @app_commands.command(name="leaderboard", description="Server leaderboards")
     @app_commands.choices(category=[

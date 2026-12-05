@@ -7,7 +7,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import db, family
+from core import db, family, ui
 from core.config import CONFIG
 from core.progress import bump_missions, check_achievements, mission_suffix, unlock_suffix
 from core.settings import cfg_for
@@ -35,10 +35,12 @@ class Economy(commands.Cog):
         user = db.get_user(guild_id, member.id)
         bank = family.effective_bank(guild_id, member.id)
         merged = family.is_merged(db.get_marriage(guild_id, member.id))
-        embed = discord.Embed(title=f"{member.display_name}'s balance", color=discord.Color.gold())
-        embed.add_field(name="Wallet", value=fmt(user["wallet"]), inline=True)
-        embed.add_field(name="Joint bank" if merged else "Bank", value=fmt(bank), inline=True)
-        embed.add_field(name="Net worth", value=fmt(user["wallet"] + bank), inline=True)
+        embed = ui.embed(title=f"💰 {member.display_name}'s balance")
+        ui.stats(embed, [
+            ("Wallet", fmt(user["wallet"])),
+            ("Joint bank" if merged else "Bank", fmt(bank)),
+            ("Net worth", fmt(user["wallet"] + bank)),
+        ])
         return embed
 
     def claim_daily(self, guild_id: int, user_id: int) -> tuple[str, bool]:
@@ -131,27 +133,27 @@ class Economy(commands.Cog):
     @app_commands.command(name="daily", description="Claim your daily reward (streaks earn bonuses)")
     async def daily(self, interaction: discord.Interaction):
         text, already = self.claim_daily(interaction.guild_id, interaction.user.id)
-        await interaction.response.send_message(text, ephemeral=already)
+        await interaction.response.send_message(embed=ui.result(text, already), ephemeral=already)
 
     @app_commands.command(name="weekly", description="Claim your weekly reward")
     async def weekly(self, interaction: discord.Interaction):
         text, already = self.claim_weekly(interaction.guild_id, interaction.user.id)
-        await interaction.response.send_message(text, ephemeral=already)
+        await interaction.response.send_message(embed=ui.result(text, already), ephemeral=already)
 
     @app_commands.command(name="work", description="Work a random night job for AHC")
     async def work(self, interaction: discord.Interaction):
         text, tired = self.do_work(interaction.guild_id, interaction.user.id)
-        await interaction.response.send_message(text, ephemeral=tired)
+        await interaction.response.send_message(embed=ui.result(text, tired), ephemeral=tired)
 
     @app_commands.command(name="deposit", description="Move AHC from your wallet to your bank")
     async def deposit(self, interaction: discord.Interaction, amount: int):
         text, refused = self.do_deposit(interaction.guild_id, interaction.user.id, amount)
-        await interaction.response.send_message(text, ephemeral=refused)
+        await interaction.response.send_message(embed=ui.result(text, refused), ephemeral=refused)
 
     @app_commands.command(name="withdraw", description="Move AHC from your bank to your wallet")
     async def withdraw(self, interaction: discord.Interaction, amount: int):
         text, refused = self.do_withdraw(interaction.guild_id, interaction.user.id, amount)
-        await interaction.response.send_message(text, ephemeral=refused)
+        await interaction.response.send_message(embed=ui.result(text, refused), ephemeral=refused)
 
     @app_commands.command(name="pay", description="Send AHC from your wallet to another member")
     async def pay(self, interaction: discord.Interaction, member: discord.Member, amount: int):

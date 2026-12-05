@@ -6,7 +6,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import db
+from core import db, ui
 from core.config import CONFIG
 from core.prefix import is_command
 from core.progress import bump_missions, check_achievements, mission_suffix, unlock_suffix
@@ -135,7 +135,7 @@ class Levels(commands.Cog):
         bar_filled = int(10 * into / needed) if needed else 10
         bar = "█" * bar_filled + "░" * (10 - bar_filled)
         rank = rank_for_level(level) or "Unranked"
-        embed = discord.Embed(title=f"{member.display_name}'s rank", color=discord.Color.blurple())
+        embed = ui.embed(title=f"⭐ {member.display_name}'s rank")
         embed.add_field(name="Level", value=str(level), inline=True)
         embed.add_field(name="Rank", value=rank, inline=True)
         embed.add_field(name="XP", value=f"{into:,} / {needed:,}\n{bar}", inline=True)

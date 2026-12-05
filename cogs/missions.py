@@ -5,7 +5,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import db
+from core import db, ui
 from core.config import CONFIG
 from core.progress import daily_missions, today
 
@@ -25,8 +25,8 @@ class Missions(commands.Cog):
         """Today's mission board, shared by /missions and the prefix command."""
         day = today()
         rows = db.get_mission_rows(guild_id, user_id, day)
-        embed = discord.Embed(title=f"🗺️ Today's missions ({day})", color=discord.Color.blurple(),
-                              description="Rewards land automatically the moment you finish one.")
+        embed = ui.embed(title=f"🗺️ Today's missions ({day})",
+                         description="Rewards land automatically the moment you finish one.")
         for mission in daily_missions(day):
             row = rows.get(mission["id"])
             progress = row["progress"] if row else 0

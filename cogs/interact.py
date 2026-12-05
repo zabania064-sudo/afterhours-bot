@@ -12,7 +12,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import db
+from core import db, ui
 from core.config import CONFIG
 
 ACTIONS = CONFIG["interact"]["actions"]
@@ -118,7 +118,7 @@ class Interact(commands.Cog):
             count = db.bump_interact(guild_id, actor.id, target.id, action)
             caption = (f"{emoji} {actor.mention} has {spec['verb']} {target.mention} "
                        f"**{count} time{'s' if count != 1 else ''}**!")
-        embed = discord.Embed(description=caption, color=discord.Color.blurple())
+        embed = ui.embed(description=caption)
         embed.set_image(url=url)
         return embed, None
 

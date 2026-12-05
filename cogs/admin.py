@@ -4,7 +4,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import db
+from core import db, ui
 from core.config import CONFIG
 from core.settings import EDITABLE, cfg_for
 from core.staff import key_check, staff_check
@@ -163,7 +163,7 @@ class Admin(commands.Cog):
             lines.append(f"**{label}**: {node:,}{mark}")
         prices = [f"**{i['name']}**: {i['price']:,} {CODE}" + (" *(edited)*" if f"price:{i['id']}" in overrides else "")
                   for i in cfg["shop"]["items"]]
-        embed = discord.Embed(title="⚙️ Economy settings (this server)", color=discord.Color.blurple())
+        embed = ui.embed(title="⚙️ Economy settings (this server)")
         embed.add_field(name="Values", value="\n".join(lines), inline=False)
         embed.add_field(name="Shop prices", value="\n".join(prices), inline=False)
         key_role = cfg.get("key_role_id")

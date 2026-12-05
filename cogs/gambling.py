@@ -10,7 +10,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import db
+from core import db, ui
 from core.config import CONFIG
 from core.family import is_restricted, restriction_text
 from core.progress import bump_missions, check_achievements, mission_suffix, unlock_suffix
@@ -243,16 +243,15 @@ class Gambling(commands.Cog):
         err, bet, result, msg = self.flip_coin(interaction.guild_id, interaction.user.id, choice.value, bet)
         if err:
             return await self._reject(interaction, err)
-        flip_embed = discord.Embed(
+        flip_embed = ui.embed(
             title="🪙 Flipping...",
             description=f"{interaction.user.mention} called **{choice.value}** for **{bet:,}** {CODE}...",
-            color=discord.Color.gold(),
         )
         flip_file = discord.File(ASSETS / "coin_flip.gif", filename="coin_flip.gif")
         flip_embed.set_image(url="attachment://coin_flip.gif")
         await interaction.response.send_message(embed=flip_embed, file=flip_file)
         await asyncio.sleep(1.4)
-        result_embed = discord.Embed(title="🪙 Coinflip", description=msg, color=discord.Color.gold())
+        result_embed = ui.embed(title="🪙 Coinflip", description=msg)
         result_file = discord.File(ASSETS / f"coin_{result}.png", filename=f"coin_{result}.png")
         result_embed.set_image(url=f"attachment://coin_{result}.png")
         await interaction.edit_original_response(embed=result_embed, attachments=[result_file])

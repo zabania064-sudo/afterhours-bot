@@ -5,7 +5,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import db, family
+from core import db, family, ui
 from core.config import CONFIG
 from cogs.levels import level_progress, rank_for_level
 
@@ -24,7 +24,7 @@ class Profile(commands.Cog):
         user = db.get_user(guild.id, member.id)
         level, into, needed = level_progress(user["xp"])
         rank = rank_for_level(level) or "Unranked"
-        embed = discord.Embed(title=f"🌙 {member.display_name}", color=discord.Color.dark_purple())
+        embed = ui.embed(title=f"🌙 {member.display_name}")
         embed.set_thumbnail(url=member.display_avatar.url)
         bank = family.effective_bank(guild.id, member.id)
         merged = family.is_merged(db.get_marriage(guild.id, member.id))
@@ -77,7 +77,7 @@ class Profile(commands.Cog):
     @app_commands.command(name="rep", description="Give a reputation point to a member (once per day)")
     async def rep(self, interaction: discord.Interaction, member: discord.Member):
         text, refused = self.give_rep(interaction.guild_id, interaction.user, member)
-        await interaction.response.send_message(text, ephemeral=refused)
+        await interaction.response.send_message(embed=ui.result(text, refused), ephemeral=refused)
 
 
 async def setup(bot: commands.Bot):

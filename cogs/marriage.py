@@ -26,7 +26,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import db, family, tree
+from core import db, family, tree, ui
 from core.config import CONFIG
 from core.settings import cfg_for
 from core.staff import is_staff, staff_check
@@ -225,7 +225,7 @@ class CeremonyView(discord.ui.View):
                          f"💒 Married on **{_date(time.time())}**\n"
                          f"💞 Use /mergebank to join your banks, /havechild when you're ready, "
                          f"and /familytree to watch the family grow."),
-            color=discord.Color.gold())
+            color=ui.SUCCESS)
         if interaction.channel is not None:
             await interaction.channel.send(embed=embed)
 
@@ -316,7 +316,7 @@ class Marriage(commands.Cog):
             title="💒 Family Requests — Staff Board",
             description=("Marriage and divorce requests land here. Run the ceremony with "
                          "**/marryusers**, mediate a divorce with **/divorceusers**."),
-            color=discord.Color.blurple())
+            color=ui.ACCENT)
         pending = db.pending_family_requests(guild_id)
         if not pending:
             embed.add_field(name="Queue", value="No family requests waiting.", inline=False)
@@ -475,7 +475,7 @@ class Marriage(commands.Cog):
             title=f"👶 Welcome to the family, {child.display_name}!",
             description=(f"🎉 {invoker.mention} and {spouse.mention} are now the proud parents "
                          f"of {child.mention}!\n\nSee the whole tree with /familytree."),
-            color=discord.Color.green())
+            color=ui.SUCCESS)
         await channel.send(embed=embed)
 
     async def begin_adopt(self, channel, adopter, child) -> str | None:
@@ -516,7 +516,7 @@ class Marriage(commands.Cog):
         embed = discord.Embed(
             title=f"👶 Welcome to the family, {child.display_name}!",
             description=f"🎉 {who} adopted {child.mention}!\n\nSee the whole tree with /familytree.",
-            color=discord.Color.green())
+            color=ui.SUCCESS)
         await channel.send(embed=embed)
 
     async def file_divorce_request(self, guild: discord.Guild, requester):
@@ -764,7 +764,7 @@ class Marriage(commands.Cog):
         embed = discord.Embed(
             title=f"🌳 The family of {member.display_name}",
             description="Pink cards are wives, blue cards are husbands. /profile shows the same family in text.",
-            color=discord.Color.blurple())
+            color=ui.ACCENT)
         embed.set_image(url="attachment://family-tree.png")
         return embed, file
 

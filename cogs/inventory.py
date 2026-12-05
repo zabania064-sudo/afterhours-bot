@@ -9,7 +9,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import db, loot
+from core import db, loot, ui
 from core.config import CONFIG
 from core.progress import check_achievements, unlock_suffix
 
@@ -35,7 +35,7 @@ class Inventory(commands.Cog):
         """The pack as an embed, shared by /inventory and the prefix
         command. `member` only needs .id and .display_name."""
         rows = db.get_inventory(guild_id, member.id)
-        embed = discord.Embed(title=f"🎒 {member.display_name}'s inventory", color=discord.Color.teal())
+        embed = ui.embed(title=f"🎒 {member.display_name}'s inventory")
         if not rows:
             embed.description = "The pack is empty. /fish or /mining to fill it."
         else:
@@ -93,12 +93,12 @@ class Inventory(commands.Cog):
     @app_commands.choices(item=_item_choices())
     async def sell(self, interaction: discord.Interaction, item: app_commands.Choice[str], quantity: int = 1):
         text, refused = self.sell_item(interaction.guild_id, interaction.user.id, item.value, quantity)
-        await interaction.response.send_message(text, ephemeral=refused)
+        await interaction.response.send_message(embed=ui.result(text, refused), ephemeral=refused)
 
     @app_commands.command(name="sellall", description="Sell everything in your inventory at once")
     async def sellall(self, interaction: discord.Interaction):
         text, refused = self.sell_everything(interaction.guild_id, interaction.user.id)
-        await interaction.response.send_message(text, ephemeral=refused)
+        await interaction.response.send_message(embed=ui.result(text, refused), ephemeral=refused)
 
 
 async def setup(bot: commands.Bot):

@@ -11,7 +11,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import db, loot
+from core import db, loot, ui
 from core.progress import bump_missions, check_achievements, mission_suffix, unlock_suffix
 from core.settings import cfg_for
 from cogs.levels import level_progress
@@ -58,7 +58,7 @@ class Fishing(commands.Cog):
     @app_commands.command(name="fish", description="Cast a line and catch something sellable")
     async def fish(self, interaction: discord.Interaction):
         text, cooling = self.do_fish(interaction.guild_id, interaction.user.id)
-        await interaction.response.send_message(text, ephemeral=cooling)
+        await interaction.response.send_message(embed=ui.result(text, cooling), ephemeral=cooling)
 
 
 async def setup(bot: commands.Bot):

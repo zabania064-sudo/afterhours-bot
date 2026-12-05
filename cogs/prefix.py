@@ -19,7 +19,7 @@ from pathlib import Path
 import discord
 from discord.ext import commands
 
-from core import loot
+from core import loot, ui
 from core.config import CONFIG
 from core.prefix import canonical, parse
 from core.settings import items_for
@@ -67,7 +67,10 @@ class Prefix(commands.Cog):
         self.bot = bot
 
     async def _error(self, message: discord.Message, text: str):
-        await message.reply(text, mention_author=False)
+        await message.reply(embed=ui.result(text, refused=True), mention_author=False)
+
+    async def _result(self, message: discord.Message, text: str, refused: bool = False):
+        await message.reply(embed=ui.result(text, refused), mention_author=False)
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message):
@@ -99,15 +102,14 @@ class Prefix(commands.Cog):
         err, bet, result, text = gambling.flip_coin(message.guild.id, message.author.id, side, bet)
         if err:
             return await self._error(message, err)
-        flip_embed = discord.Embed(
+        flip_embed = ui.embed(
             title="🪙 Flipping...",
-            description=f"{message.author.mention} called **{side}** for **{bet:,}** {CODE}...",
-            color=discord.Color.gold())
+            description=f"{message.author.mention} called **{side}** for **{bet:,}** {CODE}...")
         flip_file = discord.File(ASSETS / "coin_flip.gif", filename="coin_flip.gif")
         flip_embed.set_image(url="attachment://coin_flip.gif")
         sent = await message.reply(embed=flip_embed, file=flip_file, mention_author=False)
         await asyncio.sleep(1.4)
-        result_embed = discord.Embed(title="🪙 Coinflip", description=text, color=discord.Color.gold())
+        result_embed = ui.embed(title="🪙 Coinflip", description=text)
         result_file = discord.File(ASSETS / f"coin_{result}.png", filename=f"coin_{result}.png")
         result_embed.set_image(url=f"attachment://coin_{result}.png")
         await sent.edit(embed=result_embed, attachments=[result_file])
@@ -228,21 +230,21 @@ class Prefix(commands.Cog):
         if economy is None:
             return
         text, _ = economy.claim_daily(message.guild.id, message.author.id)
-        await message.reply(text, mention_author=False)
+        await self._result(message, text)
 
     async def cmd_weekly(self, message: discord.Message, args: list[str]):
         economy = self.bot.get_cog("Economy")
         if economy is None:
             return
         text, _ = economy.claim_weekly(message.guild.id, message.author.id)
-        await message.reply(text, mention_author=False)
+        await self._result(message, text)
 
     async def cmd_work(self, message: discord.Message, args: list[str]):
         economy = self.bot.get_cog("Economy")
         if economy is None:
             return
         text, _ = economy.do_work(message.guild.id, message.author.id)
-        await message.reply(text, mention_author=False)
+        await self._result(message, text)
 
     async def cmd_pay(self, message: discord.Message, args: list[str]):
         economy = self.bot.get_cog("Economy")
@@ -268,7 +270,7 @@ class Prefix(commands.Cog):
         text, refused = economy.do_deposit(message.guild.id, message.author.id, amount)
         if refused:
             return await self._error(message, text)
-        await message.reply(text, mention_author=False)
+        await self._result(message, text)
 
     async def cmd_withdraw(self, message: discord.Message, args: list[str]):
         economy = self.bot.get_cog("Economy")
@@ -280,7 +282,7 @@ class Prefix(commands.Cog):
         text, refused = economy.do_withdraw(message.guild.id, message.author.id, amount)
         if refused:
             return await self._error(message, text)
-        await message.reply(text, mention_author=False)
+        await self._result(message, text)
 
     async def cmd_rank(self, message: discord.Message, args: list[str]):
         levels = self.bot.get_cog("Levels")
@@ -296,14 +298,14 @@ class Prefix(commands.Cog):
         if fishing is None:
             return
         text, _ = fishing.do_fish(message.guild.id, message.author.id)
-        await message.reply(text, mention_author=False)
+        await self._result(message, text)
 
     async def cmd_mining(self, message: discord.Message, args: list[str]):
         mining = self.bot.get_cog("Mining")
         if mining is None:
             return
         text, _ = mining.do_mining(message.guild.id, message.author.id)
-        await message.reply(text, mention_author=False)
+        await self._result(message, text)
 
     async def cmd_inv(self, message: discord.Message, args: list[str]):
         inventory = self.bot.get_cog("Inventory")
@@ -331,7 +333,7 @@ class Prefix(commands.Cog):
         text, refused = inventory.sell_item(message.guild.id, message.author.id, item_id, quantity)
         if refused:
             return await self._error(message, text)
-        await message.reply(text, mention_author=False)
+        await self._result(message, text)
 
     async def cmd_sellall(self, message: discord.Message, args: list[str]):
         inventory = self.bot.get_cog("Inventory")
@@ -340,7 +342,7 @@ class Prefix(commands.Cog):
         text, refused = inventory.sell_everything(message.guild.id, message.author.id)
         if refused:
             return await self._error(message, text)
-        await message.reply(text, mention_author=False)
+        await self._result(message, text)
 
     async def cmd_trade(self, message: discord.Message, args: list[str]):
         trading = self.bot.get_cog("Trading")

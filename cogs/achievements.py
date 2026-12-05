@@ -3,7 +3,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import db
+from core import db, ui
 from core.config import CONFIG
 from core.progress import check_achievements, stat_value
 
@@ -21,9 +21,8 @@ class Achievements(commands.Cog):
             check_achievements(guild_id, member.id)  # viewing can unlock
         user = db.get_user(guild_id, member.id)
         unlocked = db.get_unlocked(guild_id, member.id)
-        embed = discord.Embed(
-            title=f"🏆 {member.display_name}'s achievements — {len(unlocked)}/{len(CONFIG['achievements'])}",
-            color=discord.Color.gold())
+        embed = ui.embed(
+            title=f"🏆 {member.display_name}'s achievements — {len(unlocked)}/{len(CONFIG['achievements'])}")
         for ach in CONFIG["achievements"]:
             if ach["id"] in unlocked:
                 embed.add_field(name=f"{ach['icon']} {ach['name']} ✅",

@@ -4,6 +4,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from core import ui
 from core.config import CONFIG
 
 SECTIONS = [
@@ -38,8 +39,8 @@ class Help(commands.Cog):
     def help_embed(self) -> discord.Embed:
         """The full command index, shared by /help and the prefix command."""
         enabled = set(CONFIG["enabled_phases"])
-        embed = discord.Embed(title="🌙 After Hours — commands", color=discord.Color.blurple(),
-                              description="Earn AHC by chatting, working and playing. Spend them in /shop.")
+        embed = ui.embed(title="🌙 After Hours — commands",
+                         description="Earn AHC by chatting, working and playing. Spend them in /shop.")
         for phase, title, cmds in SECTIONS:
             if phase in enabled:
                 embed.add_field(name=title, value=" ".join(f"`{c}`" for c in cmds), inline=False)
@@ -67,14 +68,14 @@ class Help(commands.Cog):
             embed.add_field(name="⌨️ Prefix commands (no slash needed)",
                             value="Type them straight in chat: " + " · ".join(f"`{c}`" for c in prefix_examples),
                             inline=False)
-        embed.set_footer(text="Staff commands only work for staff roles (or the Key Role, when one is set).")
+        embed.set_footer(text="🌙 After Hours • Staff commands only work for staff roles (or the Key Role, when one is set).")
         return embed
 
     def colors_embed(self) -> discord.Embed:
         """The preset color palette, shared by /colors and the prefix command."""
-        embed = discord.Embed(title="🎨 Role color presets", color=discord.Color.teal(),
-                              description="Tap a hex to copy it, then use it with **/buy role_color** "
-                                            "(or two of them with **/buy gradient_color**).")
+        embed = ui.embed(title="🎨 Role color presets",
+                         description="Tap a hex to copy it, then use it with **/buy role_color** "
+                                       "(or two of them with **/buy gradient_color**).")
         presets = CONFIG["color_presets"]
         for i in range(0, len(presets), 8):
             chunk = presets[i:i + 8]
