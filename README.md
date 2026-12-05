@@ -87,6 +87,7 @@ phases are live; a phase's commands don't exist in the server until it's approve
   - Info & shop: `ahc profile [@user]`, `ahc rep @user`,
     `ahc lb [richest|level|earned|active|won|rep]`, `ahc missions`,
     `ahc ach`, `ahc colors`, `ahc help`, `ahc shop [category]`,
+    `ahc catalogue [category|search]`,
     `ahc buy <item> [details…]` (e.g. `ahc buy role_color #DCB45F`)
   - Marriage & interact: `ahc marryrequest @partner`, `ahc mergebank`,
     `ahc havechild @member`, `ahc adopt @member`, `ahc divorcerequest`,
@@ -110,6 +111,20 @@ phases are live; a phase's commands don't exist in the server until it's approve
   session (`core/http.py`), settings/config caching with write
   invalidation, hot-path DB indexes, and SQL-sorted boards
   (`tools/bench_opt.py` measures the message-path hot spots).
+- **Item catalogue (2026-12-05):** `core/items.py` is the single item
+  registry — it aggregates the shop catalog, the seven ring tiers, the
+  fishing catches and the mining ores from `config.json` into one
+  normalized list (id, name, category, buy/sell price, source), so no
+  surface keeps its own copy of an item. **/catalogue** (prefix
+  `ahc catalogue [category|search]`) browses it in a paged embed with
+  category and search filters; every entry shows its item id in
+  backticks for copying, its price or sell value, and how it's obtained
+  ("Not sold — catch with /fish" for loot). /buy's choices read
+  "Name (id)" and both /buy and `ahc buy` resolve ids through the
+  registry, so buying by the exact catalogue id works, and a non-sold
+  id refuses with how the item is actually obtained. The registry is
+  the foundation the planned RPG will read — a new item kind lands in
+  config + the registry and every surface sees it.
 
 ## Setup
 

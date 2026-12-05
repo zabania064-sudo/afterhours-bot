@@ -17,7 +17,8 @@ from core import db  # noqa: E402
 SCRATCH = tempfile.mkdtemp(prefix="ahc-test-", dir=str(Path.home() / "workspace"))
 db.DB_PATH = Path(SCRATCH) / "test.db"
 
-from core import loot, ui  # noqa: E402
+from core import family, loot, ui  # noqa: E402
+from core import items as registry  # noqa: E402
 from core.config import CONFIG  # noqa: E402
 from core.prefix import canonical, is_command, parse  # noqa: E402
 from core.progress import mission_suffix, unlock_suffix  # noqa: E402
@@ -35,7 +36,8 @@ from cogs.missions import Missions  # noqa: E402
 from cogs.achievements import Achievements  # noqa: E402
 from cogs.levels import Levels  # noqa: E402
 from cogs.help import Help  # noqa: E402
-from cogs.shop import CATEGORIES, Shop  # noqa: E402
+from cogs.shop import CATEGORIES, Shop, _item_choices  # noqa: E402
+from cogs.catalogue import CatalogueView, parse_query  # noqa: E402
 
 G = 111
 PASS = []
@@ -427,6 +429,89 @@ def main():
     U3 = member(4803, "Broke")
     text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, U3, "personal_role", "Night Owl"))
     check("broke buyer refused", refused and view is None and wallet(U3.id) == 0)
+
+    print("== item catalogue: the registry ==")
+    reg = registry.registry()
+    check("registry aggregates shop + catches + ores, nothing duplicated",
+          len(reg) == len(CONFIG["shop"]["items"]) + len(CONFIG["fishing"]["catches"])
+          + len(CONFIG["mining"]["ores"]))
+    check("shop entry carries its buy price and no sell price",
+          reg["personal_role"]["buy_price"] == 5000 and reg["personal_role"]["sell_price"] is None
+          and reg["personal_role"]["category"] == "Shop" and reg["personal_role"]["source"] == "Shop")
+    check("all seven ring tiers sit in the Rings bucket at ladder prices",
+          all(reg[t]["category"] == "Rings" and reg[t]["source"] == "Rings" for t in family.RING_TIER_IDS)
+          and reg["ring_red_ruby"]["buy_price"] == 1000
+          and reg["ring_obsidian_diamond"]["buy_price"] == 10000000)
+    check("loot entries are not sold and carry their sell values",
+          reg["moonfish"]["buy_price"] is None and reg["moonfish"]["sell_price"] == 700
+          and reg["moonfish"]["category"] == "Fishing"
+          and reg["diamond"]["buy_price"] is None and reg["diamond"]["sell_price"] == 1500
+          and reg["diamond"]["category"] == "Mining")
+    check("registry prices ARE the config prices (one source, no copies)",
+          all(reg[i["id"]]["buy_price"] == i["price"] for i in CONFIG["shop"]["items"])
+          and all(reg[c["id"]]["sell_price"] == c["sell_price"] for c in CONFIG["fishing"]["catches"]))
+    check("search matches names and ids, case-insensitively",
+          {e["id"] for e in registry.search("RUBY")} == {"ring_red_ruby", "ruby"}
+          and [e["id"] for e in registry.search("moonfish")] == ["moonfish"])
+    check("category filter returns one bucket only",
+          len(registry.search(category="Fishing")) == len(CONFIG["fishing"]["catches"])
+          and len(registry.search("ring", category="Rings")) == 7
+          and all(e["category"] == "Rings" for e in registry.search("ring", category="Rings")))
+    check("a search with no match is an empty list", registry.search("zzzz") == [])
+
+    print("== item catalogue: browsing ==")
+    check("prefix query splits a category word from the search text",
+          parse_query(["rings"]) == ("Rings", None)
+          and parse_query(["fishing", "moon"]) == ("Fishing", "moon")
+          and parse_query(["ruby"]) == (None, "ruby")
+          and parse_query(["all", "ring"]) == (None, "ring")
+          and parse_query([]) == (None, None))
+    fish_view = CatalogueView(registry.search(category="Fishing"), 4242, "Fishing")
+    fish_embed = fish_view.embed()
+    check("catalogue embed shows copyable ids and the not-sold line",
+          fish_embed.title == "📖 Item catalogue" and "`sardine`" in fish_embed.description
+          and "Not sold — catch with /fish" in fish_embed.description
+          and "sells for **15**" in fish_embed.description)
+    check("catalogue pages like the requests browser",
+          fish_view.max_page == 1 and fish_embed.footer.text.startswith("Page 1 of 2"))
+    fish_view.page = 1
+    page2 = fish_view.embed()
+    check("the second catalogue page turns to the rare catches",
+          page2.footer.text.startswith("Page 2 of 2")
+          and page2.description != fish_embed.description
+          and "`moonfish`" in page2.description and "sells for **700**" in page2.description)
+    full_view = CatalogueView(registry.all_items(), 4242, "All items")
+    check("the full catalogue spans every bucket, shop first",
+          full_view.max_page == (len(registry.all_items()) - 1) // CatalogueView.PER_PAGE
+          and "`personal_role`" in full_view.embed().description
+          and "`ring_ivory_pearl`" in full_view.embed().description
+          and "`moonfish`" not in full_view.embed().description)
+    help_embed2 = Help(None).help_embed()
+    shop_field = next(f.value for f in help_embed2.fields if f.name.startswith("🛒"))
+    prefix_field2 = next(f.value for f in help_embed2.fields if f.name.startswith("⌨️"))
+    check("help lists /catalogue with the shop commands and its prefix form",
+          "/catalogue" in shop_field and "ahc catalogue" in prefix_field2)
+    check("ahc catalogue resolves and counts as a command (no chat XP)",
+          canonical("catalogue") == "catalogue" and canonical("catalog") == "catalogue"
+          and is_command("ahc catalogue rings"))
+
+    print("== buy by catalogue id ==")
+    choices = {c.value: c.name for c in _item_choices()}
+    check("buy choices show Name (id) and carry the id as the value",
+          choices["night_vip"] == "Night VIP (night_vip)"
+          and choices["ring_red_ruby"] == "Red Bloom Ruby Ring (ring_red_ruby)")
+    U4 = member(4804, "Catalogue Buyer")
+    db.add_wallet(G, U4.id, 5000)
+    text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, U4, "moonfish", None))
+    check("buying a fish by id refuses with how it's caught, uncharged",
+          refused and view is None and "/fish" in text and "700" in text and wallet(U4.id) == 5000)
+    text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, U4, "diamond", None))
+    check("buying an ore by id refuses with how it's mined, uncharged",
+          refused and view is None and "/mining" in text and "1,500" in text and wallet(U4.id) == 5000)
+    text, refused, view = asyncio.run(Shop(None).purchase(FAKE_GUILD, U4, "ring_red_ruby", None))
+    check("buying a ring by its catalogue id lands that ring",
+          not refused and view is None and db.count_rings(G, U4.id, "ring_red_ruby") == 1
+          and wallet(U4.id) == 4000)
 
     print("== design pass: aliases, money, reward boxes ==")
     check("ahc marry resolves to marryrequest", canonical("marry") == "marryrequest")
