@@ -693,6 +693,20 @@ class Marriage(commands.Cog):
         return (f"**{parent.display_name}** has disowned **{child.display_name}** — "
                 f"they're no longer part of the family."), False
 
+    def do_disown_sibling(self, guild_id: int, actor, other) -> tuple[str, bool]:
+        """(text, refused): either side of a sibling bond can end it,
+        unilaterally — consent was for forming the bond, not breaking
+        it (same logic as do_disown)."""
+        if other.id == actor.id:
+            return "You can't disown yourself.", True
+        if getattr(other, "bot", False):
+            return "Bots aren't part of a family.", True
+        if db.get_sibling_link(guild_id, actor.id, other.id) is None:
+            return f"**{other.display_name}** isn't your recorded sibling.", True
+        db.remove_sibling(guild_id, actor.id, other.id)
+        return (f"**{actor.display_name}** has disowned **{other.display_name}** — "
+                f"they're no longer recorded as siblings."), False
+
     async def begin_sibling(self, channel, asker, target, relation) -> str | None:
         """Validate synchronously; on success spawn the consent ask.
         Returns a refusal string, or None when the flow is running."""
@@ -945,6 +959,17 @@ class Marriage(commands.Cog):
             await interaction.response.send_message(
                 embed=ui.result("💌 Sibling request sent — they get the say.", title="🤝 Siblings"),
                 ephemeral=True)
+
+    @app_commands.command(name="disownsibling", description="End a sibling bond (either sibling can do this)")
+    @app_commands.describe(user="Your recorded sibling")
+    async def disownsibling(self, interaction: discord.Interaction, user: discord.Member):
+        text, refused = self.do_disown_sibling(interaction.guild_id, interaction.user, user)
+        if refused:
+            await interaction.response.send_message(
+                embed=ui.result(text, refused=True, title="✂️ Disown sibling"), ephemeral=True)
+            return
+        embed = ui.embed(title="✂️ Sibling disowned", description=text)
+        await interaction.response.send_message(content=user.mention, embed=embed)
 
     @app_commands.command(name="divorcerequest", description="File for divorce (a mod mediates; costs the requester)")
     async def divorcerequest(self, interaction: discord.Interaction):

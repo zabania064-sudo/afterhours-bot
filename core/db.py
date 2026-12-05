@@ -908,6 +908,20 @@ def sibling_other(row, user_id: int) -> int:
     return row["user_b"] if row["user_a"] == user_id else row["user_a"]
 
 
+def remove_sibling(guild_id: int, a: int, b: int) -> int:
+    """Disown sibling: delete the pair's bond, either direction.
+    Returns rows removed (0 when they weren't siblings)."""
+    conn = _connect()
+    with _lock:
+        cur = conn.execute(
+            "DELETE FROM siblings WHERE guild_id = ? AND "
+            "((user_a = ? AND user_b = ?) OR (user_a = ? AND user_b = ?))",
+            (guild_id, a, b, b, a),
+        )
+        conn.commit()
+        return cur.rowcount
+
+
 def create_family_request(guild_id: int, kind: str, user_id: int, partner_id: int) -> int:
     conn = _connect()
     with _lock:
