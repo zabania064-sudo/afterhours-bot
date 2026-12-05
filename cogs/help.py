@@ -21,7 +21,7 @@ SECTIONS = [
     (4, "🤝 Trading", ["/trade"]),
     (5, "💒 Marriage & Family", ["/marryrequest", "/marryusers", "/mergebank", "/havechild", "/adopt",
                                  "/divorcerequest", "/divorceusers", "/familytree", "/setweddingrole",
-                                 "/disown", "/sibling"]),
+                                 "/disown", "/sibling", "/penaltyreset"]),
     (5, "💞 Interact", ["/kiss", "/hug", "/cuddle", "/iloveu", "/handhold", "/feed", "/pat", "/slap",
                         "/punch", "/kick", "/bonk", "/bite", "/bully", "/yeet", "/poke", "/tickle",
                         "/highfive", "/wave", "/wink", "/stare", "/cry", "/blush", "/laugh", "/dance",

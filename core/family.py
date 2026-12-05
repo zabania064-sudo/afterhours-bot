@@ -65,24 +65,59 @@ def is_restricted(guild_id: int, user_id: int) -> bool:
 
 
 def fmt_duration(seconds: float) -> str:
+    """Human length from total seconds: "1d", "2h 15m", "45s". Seconds
+    only show when nothing bigger does, so day-scale lengths stay terse."""
     seconds = int(seconds)
     days, rem = divmod(seconds, 86400)
     hours, rem = divmod(rem, 3600)
-    mins = rem // 60
+    mins, secs = divmod(rem, 60)
     parts = []
     if days:
         parts.append(f"{days}d")
     if hours:
         parts.append(f"{hours}h")
-    if mins or not parts:
+    if mins:
         parts.append(f"{mins}m")
-    return " ".join(parts)
+    if secs and not parts:
+        parts.append(f"{secs}s")
+    return " ".join(parts) or "0s"
+
+
+_DURATION_UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
+
+
+def parse_duration(text) -> int | None:
+    """Parse a staff-typed duration into total seconds: "30s", "15m",
+    "2h", "1d"; a bare number means seconds. None for anything else
+    (empty, negative, decimal, unknown unit)."""
+    if text is None:
+        return None
+    s = str(text).strip().lower()
+    if not s:
+        return None
+    mult = 1
+    if s[-1] in _DURATION_UNITS:
+        mult = _DURATION_UNITS[s[-1]]
+        s = s[:-1]
+    if not s.isdigit():
+        return None
+    return int(s) * mult
 
 
 def restriction_text(guild_id: int, user_id: int) -> str:
     return (f"🚫 You're restricted from games for "
             f"**{fmt_duration(restricted_seconds(guild_id, user_id))}** more "
             f"— the cheating penalty (marrying while already married).")
+
+
+def clear_restriction(guild_id: int, user_id: int) -> float:
+    """Staff reset of the cheating games restriction: clears the timer
+    ONLY — the fine is never refunded. Returns how many seconds were
+    remaining, 0 when there was no active restriction."""
+    remaining = restricted_seconds(guild_id, user_id)
+    if remaining > 0:
+        db.update(guild_id, user_id, restricted_until=0)
+    return remaining
 
 
 def apply_cheat_penalty(guild_id: int, user_id: int) -> tuple[int, float]:
@@ -100,7 +135,7 @@ def apply_cheat_penalty(guild_id: int, user_id: int) -> tuple[int, float]:
         db.add_wallet(guild_id, user_id, -from_wallet)
     if from_bank:
         add_effective_bank(guild_id, user_id, -from_bank)
-    until = time.time() + cfg["cheat_restrict_days"] * 86400
+    until = time.time() + cfg["cheat_restrict_seconds"]
     db.update(guild_id, user_id, restricted_until=until)
     return from_wallet + from_bank, until
 

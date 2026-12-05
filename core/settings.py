@@ -36,7 +36,7 @@ EDITABLE = {
     "marriage.divorce_penalty": ("Divorce penalty paid by the requester (AHC)", 0, 100000000),
     "marriage.divorce_min_days": ("Divorce: days a marriage must last first", 0, 365),
     "marriage.cheat_fine": ("Cheating fine (AHC)", 0, 100000000),
-    "marriage.cheat_restrict_days": ("Cheating: days restricted from games", 0, 365),
+    "marriage.cheat_restrict_seconds": ("Cheating: games restriction length (30s / 15m / 2h / 1d)", 0, 31536000),
 }
 
 

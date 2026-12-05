@@ -774,7 +774,7 @@
       "divorce_remarry_cooldown_days": 7,
     "sibling_level": 10,
       "cheat_fine": 50000,
-      "cheat_restrict_days": 1,
+      "cheat_restrict_seconds": 86400,
       "ceremony_timeout_seconds": 300,
       "consent_timeout_seconds": 300
     },

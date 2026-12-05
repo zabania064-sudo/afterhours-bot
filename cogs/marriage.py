@@ -343,24 +343,49 @@ class Marriage(commands.Cog):
 
     # ---------- staff board ----------
 
-    def _board_embed(self, guild_id: int) -> discord.Embed:
-        cfg = family.marriage_cfg(guild_id)
+    # The board's table columns: (header, width). Names ride as plain
+    # text — a monospace table can't hold clickable mentions.
+    _BOARD_COLUMNS = [("ID", 6), ("Couple", 32), ("Type", 8), ("Filed", 10)]
+
+    async def _display_names(self, guild: discord.Guild, user_ids) -> dict:
+        """user_id → display name for board tables. Falls back to the
+        raw id when a member can't be resolved."""
+        names = {}
+        for uid in dict.fromkeys(user_ids):
+            member = guild.get_member(uid)
+            if member is None:
+                try:
+                    member = await guild.fetch_member(uid)
+                except (discord.NotFound, discord.HTTPException):
+                    member = None
+            names[uid] = member.display_name if member is not None else f"User {uid}"
+        return names
+
+    def _board_embed(self, guild_id: int, pending=None, names=None) -> discord.Embed:
         embed = ui.embed(
             title="💒 Family Requests — Staff Board",
             description=("Marriage and divorce requests land here. Run the ceremony with "
                          "**/marryusers**, mediate a divorce with **/divorceusers**."))
-        pending = db.pending_family_requests(guild_id)
+        if pending is None:
+            pending = db.pending_family_requests(guild_id, limit=200)
+        names = names or {}
         if not pending:
             embed.add_field(name="Queue", value="No family requests waiting.", inline=False)
             return embed
-        lines = []
+        rows = []
         for r in pending:
-            if r["kind"] == "marriage":
-                lines.append(f"**#{r['id']}** 💍 Marriage — <@{r['user_id']}> + <@{r['partner_id']}>")
-            else:
-                lines.append(f"**#{r['id']}** 💔 Divorce — <@{r['user_id']}> wants out "
-                             f"(penalty {cfg['divorce_penalty']:,} {CODE} on completion)")
-        embed.add_field(name="Pending", value="\n".join(lines), inline=False)
+            a = names.get(r["user_id"], f"User {r['user_id']}")
+            b = names.get(r["partner_id"], f"User {r['partner_id']}")
+            rows.append((f"#{r['id']}", f"{a} + {b}",
+                         "Marriage" if r["kind"] == "marriage" else "Divorce",
+                         _date(r["created_at"]) if r["created_at"] else "—"))
+        block, hidden = ui.table(self._BOARD_COLUMNS, rows)
+        # The table rides in the description, not a field — a field
+        # value caps at 1024 chars and a full table outgrows it.
+        embed.description += "\n\n" + block
+        if hidden:
+            embed.description += f"\n+{hidden} more pending."
+        embed.set_footer(text="Handle with /marryusers (ceremonies) or /divorceusers <user> (divorces). This board updates itself.")
         return embed
 
     async def _refresh_board(self, guild: discord.Guild):
@@ -372,7 +397,10 @@ class Marriage(commands.Cog):
             return
         overrides = db.get_overrides(guild.id)
         message_id = overrides.get(BOARD_KEY)
-        embed = self._board_embed(guild.id)
+        pending = db.pending_family_requests(guild.id, limit=200)
+        ids = [r["user_id"] for r in pending] + [r["partner_id"] for r in pending]
+        names = await self._display_names(guild, ids)
+        embed = self._board_embed(guild.id, pending, names)
         try:
             if message_id and message_id.isdigit():
                 message = await channel.fetch_message(int(message_id))
@@ -395,9 +423,9 @@ class Marriage(commands.Cog):
         parts = []
         for user in cheaters:
             taken, until = family.apply_cheat_penalty(guild_id, user.id)
-            hours = cfg["cheat_restrict_days"] * 24
             parts.append(f"{user.mention} — fine of **{taken:,} {CODE}** taken "
-                         f"(wallet first, then bank) and restricted from games for **{hours}h**")
+                         f"(wallet first, then bank) and restricted from games for "
+                         f"**{family.fmt_duration(cfg['cheat_restrict_seconds'])}**")
         return ("🚫 **Marriage blocked — cheating attempt.** Someone here is already married.\n"
                 + "\n".join(parts))
 
@@ -989,6 +1017,20 @@ class Marriage(commands.Cog):
         await interaction.response.send_message(
             embed=ui.result(f"💒 Wedding spectator role set to {role.mention}.", title="💒 Wedding role"),
             ephemeral=True)
+
+    @app_commands.command(name="penaltyreset", description="Staff: clear a member's cheating games restriction")
+    @app_commands.describe(user="The member whose games restriction to clear")
+    @app_commands.check(staff_check)
+    async def penaltyreset(self, interaction: discord.Interaction, user: discord.Member):
+        remaining = family.clear_restriction(interaction.guild_id, user.id)
+        if remaining > 0:
+            text = (f"🚫 {user.mention}'s games restriction is cleared — "
+                    f"**{family.fmt_duration(remaining)}** was left on it. "
+                    f"The cheating fine is not refunded.")
+        else:
+            text = f"{user.mention} has no active games restriction to reset."
+        await interaction.response.send_message(
+            embed=ui.result(text, title="🚫 Penalty reset"), ephemeral=True)
 
     @app_commands.command(name="familytree", description="Draw your family tree as an image")
     @app_commands.describe(member="Whose family to draw (default: you)")

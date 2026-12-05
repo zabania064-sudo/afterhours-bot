@@ -4,7 +4,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import db, ui
+from core import db, family, ui
 from core.config import CONFIG
 from core.settings import EDITABLE, cfg_for
 from core.staff import key_check, staff_check
@@ -169,7 +169,10 @@ class Admin(commands.Cog):
             for part in key.split("."):
                 node = node[part]
             mark = " *(edited)*" if key in overrides else ""
-            lines.append(f"**{label}**: {node:,}{mark}")
+            if key == "marriage.cheat_restrict_seconds":
+                lines.append(f"**{label}**: {family.fmt_duration(node)} ({node:,}s){mark}")
+            else:
+                lines.append(f"**{label}**: {node:,}{mark}")
         prices = [f"**{i['name']}**: {i['price']:,} {CODE}" + (" *(edited)*" if f"price:{i['id']}" in overrides else "")
                   for i in cfg["shop"]["items"]]
         embed = ui.embed(title="⚙️ Economy settings (this server)")
@@ -190,9 +193,25 @@ class Admin(commands.Cog):
     @app_commands.command(name="edit", description="[Staff] Edit an economy value for this server (cooldowns, rewards, bet limits)")
     @app_commands.check(staff_check)
     @app_commands.choices(setting=[app_commands.Choice(name=label, value=key) for key, (label, _l, _h) in EDITABLE.items()])
-    async def edit(self, interaction: discord.Interaction, setting: app_commands.Choice[str], value: int):
+    @app_commands.describe(value="New value (the cheating restriction also takes a duration: 30s / 15m / 2h / 1d)")
+    async def edit(self, interaction: discord.Interaction, setting: app_commands.Choice[str], value: str):
         label, lo, hi = EDITABLE[setting.value]
-        if not lo <= value <= hi:
+        is_duration = setting.value == "marriage.cheat_restrict_seconds"
+        if is_duration:
+            parsed = family.parse_duration(value)
+            if parsed is None:
+                await interaction.response.send_message(
+                    embed=ui.result(f"{label} needs a duration like **30s**, **15m**, **2h** or **1d** "
+                                    f"(a bare number means seconds).", refused=True), ephemeral=True)
+                return
+        else:
+            try:
+                parsed = int(str(value).strip())
+            except ValueError:
+                await interaction.response.send_message(
+                    embed=ui.result(f"{label} must be a whole number.", refused=True), ephemeral=True)
+                return
+        if not lo <= parsed <= hi:
             await interaction.response.send_message(
                 embed=ui.result(f"{label} must be between {lo:,} and {hi:,}.", refused=True), ephemeral=True)
             return
@@ -203,7 +222,7 @@ class Admin(commands.Cog):
             node = cfg
             for part in sibling.split("."):
                 node = node[part]
-            if value > node:
+            if parsed > node:
                 await interaction.response.send_message(
                     embed=ui.result(f"That would put the minimum above the current maximum ({node:,}). "
                                     f"Raise the maximum first.", refused=True), ephemeral=True)
@@ -213,14 +232,15 @@ class Admin(commands.Cog):
             node = cfg
             for part in sibling.split("."):
                 node = node[part]
-            if value < node:
+            if parsed < node:
                 await interaction.response.send_message(
                     embed=ui.result(f"That would put the maximum below the current minimum ({node:,}). "
                                     f"Lower the minimum first.", refused=True), ephemeral=True)
                 return
-        db.set_override(interaction.guild_id, setting.value, str(value))
+        db.set_override(interaction.guild_id, setting.value, str(parsed))
+        shown = f"{family.fmt_duration(parsed)} ({parsed:,} seconds)" if is_duration else f"{parsed:,}"
         await interaction.response.send_message(
-            embed=ui.result(f"⚙️ **{label}** is now **{value:,}** for this server.", title="⚙️ Setting updated"),
+            embed=ui.result(f"⚙️ **{label}** is now **{shown}** for this server.", title="⚙️ Setting updated"),
             ephemeral=True)
 
     @app_commands.command(name="editprice", description="[Staff] Change a shop item's price for this server")
