@@ -1,0 +1,51 @@
+"""Prefix command parsing ("ahc cf 200"), shared by the prefix cog and
+the levels cog (which must not pay chat XP for command invocations).
+
+Pure text in, pure data out — no Discord objects, so the parser is
+unit-testable and both cogs agree on exactly what counts as a command.
+"""
+
+PREFIX = "ahc"
+
+# Every accepted word -> the canonical command name. Canonical names and
+# their long forms both work ("cf" and "coinflip"); dispatch lives in
+# cogs/prefix.py, keyed by the canonical name.
+COMMANDS = {
+    "cf": "cf",
+    "coinflip": "cf",
+    "bj": "bj",
+    "blackjack": "bj",
+    "roulette": "roulette",
+    "bal": "bal",
+    "balance": "bal",
+    "daily": "daily",
+    "weekly": "weekly",
+    "work": "work",
+    "fish": "fish",
+    "mining": "mining",
+    "inv": "inv",
+    "inventory": "inv",
+}
+
+
+def parse(content: str) -> tuple[str, list[str]] | None:
+    """Split a message into (command word, args), or None when the
+    message is not a prefix invocation at all. The word is lowercased
+    but NOT resolved to a canonical name — an unknown word still parses
+    (the prefix cog stays silent for it; it just isn't a command)."""
+    parts = content.strip().split()
+    if len(parts) < 2 or parts[0].lower() != PREFIX:
+        return None
+    return parts[1].lower(), parts[2:]
+
+
+def canonical(word: str) -> str | None:
+    """The canonical command name for a word, or None if unknown."""
+    return COMMANDS.get(word)
+
+
+def is_command(content: str) -> bool:
+    """True when the message invokes a KNOWN prefix command — the
+    levels cog uses this to keep command spam out of the chat rewards."""
+    parsed = parse(content)
+    return parsed is not None and parsed[0] in COMMANDS

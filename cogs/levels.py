@@ -8,6 +8,7 @@ from discord.ext import commands
 
 from core import db
 from core.config import CONFIG
+from core.prefix import is_command
 from core.progress import bump_missions, check_achievements, mission_suffix, unlock_suffix
 from core.settings import cfg_for
 
@@ -52,6 +53,10 @@ class Levels(commands.Cog):
         if message.author.bot or message.guild is None:
             return
         if message.content.startswith("/"):
+            return
+        # Prefix commands ("ahc cf 200") are invocations, not chat —
+        # they earn no chat AHC, no XP and no message count.
+        if is_command(message.content):
             return
         content = message.content.strip()
         if len(content) < CFG["chat_reward"]["min_message_length"]:
