@@ -157,18 +157,45 @@ class Shop(commands.Cog):
     # bot keeps edited with the current pending list, so requests never get
     # buried under chat flood ----------
 
-    def _board_embed(self, guild_id: int) -> discord.Embed:
-        pending = db.pending_requests(guild_id, limit=50)
+    # The board's table columns: (header, width, align). Names ride as
+    # plain text — a monospace table can't hold clickable mentions.
+    _BOARD_COLUMNS = [("ID", 6), ("Buyer", 16), ("Item", 18),
+                      ("Price", 12, "r"), ("Details", 24)]
+
+    async def _display_names(self, guild: discord.Guild, user_ids) -> dict:
+        """user_id → display name for board tables. Falls back to the
+        raw id when a member can't be resolved."""
+        names = {}
+        for uid in dict.fromkeys(user_ids):
+            member = guild.get_member(uid)
+            if member is None:
+                try:
+                    member = await guild.fetch_member(uid)
+                except (discord.NotFound, discord.HTTPException):
+                    member = None
+            names[uid] = member.display_name if member is not None else f"User {uid}"
+        return names
+
+    def _board_embed(self, guild_id: int, pending=None, names=None) -> discord.Embed:
+        if pending is None:
+            pending = db.pending_requests(guild_id, limit=200)
+        names = names or {}
         embed = ui.embed(title="🛒 Shop Requests — Pending Board")
         if not pending:
             embed.description = "No pending requests. New purchases that need staff action will appear here."
         else:
-            lines = []
+            rows = []
             for req in pending:
-                name = ITEMS.get(req["item_id"], {}).get("name", req["item_id"])
-                detail = f" — *{req['details']}*" if req["details"] else ""
-                lines.append(f"**#{req['id']}** <@{req['user_id']}> — **{name}** ({req['price']:,} {CODE}){detail}")
-            embed.description = "\n".join(lines)[:4000]
+                item = ITEMS.get(req["item_id"], {}).get("name", req["item_id"])
+                rows.append((f"#{req['id']}",
+                             names.get(req["user_id"], f"User {req['user_id']}"),
+                             item,
+                             f"{req['price']:,} {CODE}",
+                             req["details"] or "—"))
+            block, hidden = ui.table(self._BOARD_COLUMNS, rows)
+            embed.description = block
+            if hidden:
+                embed.description += f"\n+{hidden} more pending — the full list is in /requests."
         embed.set_footer(text="Handle with /approvepurchase <id> or /deny <id> (denials refund in full). This board updates itself.")
         return embed
 
@@ -179,7 +206,9 @@ class Shop(commands.Cog):
         channel = guild.get_channel(int(channel_id))
         if channel is None:
             return
-        embed = self._board_embed(guild.id)
+        pending = db.pending_requests(guild.id, limit=200)
+        names = await self._display_names(guild, [r["user_id"] for r in pending])
+        embed = self._board_embed(guild.id, pending, names)
         message_id = db.get_overrides(guild.id).get("board_message_id")
         message = None
         if message_id:

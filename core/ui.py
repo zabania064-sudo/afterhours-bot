@@ -49,6 +49,42 @@ def stats(e: discord.Embed, pairs, inline: bool = True) -> discord.Embed:
     return e
 
 
+def table(columns, rows, limit: int = 25, char_budget: int = 3500):
+    """Render a fixed-width monospace table as a Discord code block —
+    the staff-board format. `columns` is a list of (header, width) or
+    (header, width, align) with align "l" (default) or "r"; `rows` is a
+    list of value tuples in the same order. Values are flattened
+    (newlines and backticks stripped) and cut with an ellipsis when
+    they outgrow their column, so every row stays the same width.
+    At most `limit` rows are shown and the block never grows past
+    `char_budget` characters. Returns (block, hidden): the code block
+    text and the number of rows left out — the caller adds its own
+    "+N more" line so nothing silently vanishes."""
+    cols = []
+    for col in columns:
+        align = col[2] if len(col) > 2 else "l"
+        cols.append((str(col[0]), int(col[1]), align))
+
+    def fmt(value, width, align):
+        s = str(value).replace("`", "'").replace("\n", " ").replace("\r", " ")
+        if len(s) > width:
+            s = (s[:width - 1] + "…") if width >= 1 else ""
+        return s.rjust(width) if align == "r" else s.ljust(width)
+
+    body = "\n".join(["  ".join(fmt(h, w, a) for h, w, a in cols),
+                      "  ".join("-" * w for _, w, _ in cols)])
+    shown = 0
+    for row in rows:
+        if shown >= limit:
+            break
+        line = "  ".join(fmt(v, w, a) for v, (_, w, a) in zip(row, cols))
+        if len(body) + len(line) + 1 + len("```\n") + len("\n```") > char_budget:
+            break
+        body += "\n" + line
+        shown += 1
+    return "```\n" + body + "\n```", len(rows) - shown
+
+
 # The progress engines (core/progress.py) announce earnings as trailing
 # text lines — "🏆 Achievement unlocked: **Name** (+250 AHC)" and the
 # 🗺️ mission twin. In an embed those lines become structured fields:
