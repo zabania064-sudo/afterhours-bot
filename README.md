@@ -127,10 +127,10 @@ phases are live; a phase's commands don't exist in the server until it's approve
   **catalogue number** — its position in the listing (Shop, Rings,
   Fishing, Mining, Tools; config order inside each), stable across restarts.
   **/catalogue** (prefix `ahc catalogue [category|search]`) browses it
-  in a paged embed with category and search filters; every entry shows
-  its #number and its item id in backticks for copying, its price or
-  sell value, and how it's obtained ("Not sold — catch with /fish" for
-  loot). /buy's autocomplete reads "Name (#n)", and both /buy and
+  in a paged embed with category and search filters; each page is one
+  monospace table (the staff-board format) — #number, name, price (or
+  "sells X" for loot) and a one-word Get column (Shop / Rings / Tools /
+  Fish / Mine). /buy's autocomplete reads "Name (#n)", and both /buy and
   `ahc buy` resolve a #number, an exact id, an exact name or a unique
   partial name through the registry — an ambiguous partial lists the
   matches with their numbers and charges nothing, and a non-sold item

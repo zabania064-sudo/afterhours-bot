@@ -3,18 +3,16 @@
 The entries come straight from core/items.py — the single registry that
 aggregates the shop catalog, the ring tiers, the fishing catches and
 the mining ores — so the catalogue can never drift from what /buy, /sell
-and the future RPG read. Every entry carries a catalogue number and
-shows its item_id in backticks: feed either (or the plain name) into
-/buy or `ahc buy` and the purchase lands on the same item.
+and the future RPG read. Each page renders as one monospace table (the
+staff-board format): the catalogue number leads every row and is the
+buy key on this surface — feed it (or the plain name, or the item_id)
+into /buy or `ahc buy` and the purchase lands on the same item.
 """
 import discord
 from discord import app_commands
 from discord.ext import commands
 
 from core import items, ui
-from core.config import CONFIG
-
-CODE = CONFIG["currency_code"]
 
 
 def parse_query(args: list[str]) -> tuple[str | None, str | None]:
@@ -31,16 +29,25 @@ def parse_query(args: list[str]) -> tuple[str | None, str | None]:
     return category, search
 
 
-def _entry_lines(entry: dict) -> str:
-    """One catalogue entry as two lines: catalogue number + name +
-    money on the first, the copyable id + how to get it on the second."""
-    emoji = f"{entry['emoji']} " if entry["emoji"] else ""
+# The catalogue table (ui.table, the staff-board format): the number
+# leads, the price column carries the buy price or "sells X" for loot,
+# and Get is the one-word source. Column widths fit the longest name
+# and price in the registry today; longer values truncate with an
+# ellipsis, like the boards.
+_COLUMNS = [("#", 4), ("Item", 27), ("Price", 11, "r"), ("Get", 5)]
+_GET = {"Shop": "Shop", "Rings": "Rings", "Tools": "Tools",
+        "Fishing": "Fish", "Mining": "Mine"}
+
+
+def _row(entry: dict) -> tuple[str, str, str, str]:
+    """One catalogue entry as a table row: #number, name, price
+    (the buy price, or "sells X" when it isn't sold), and the short
+    source word."""
     if entry["buy_price"] is not None:
-        money = f"**{entry['buy_price']:,}** {CODE}"
+        price = f"{entry['buy_price']:,}"
     else:
-        money = f"not sold · sells for **{entry['sell_price']:,}** {CODE}"
-    return (f"**#{entry['number']}** {emoji}**{entry['name']}** — {money}\n"
-            f"`{entry['id']}` · {items.obtain_text(entry)}")
+        price = f"sells {entry['sell_price']:,}"
+    return (f"#{entry['number']}", entry["name"], price, _GET[entry["source"]])
 
 
 class CatalogueView(discord.ui.View):
@@ -64,13 +71,12 @@ class CatalogueView(discord.ui.View):
     def embed(self) -> discord.Embed:
         start = self.page * self.PER_PAGE
         chunk = self.entries[start:start + self.PER_PAGE]
+        block, _hidden = ui.table(_COLUMNS, [_row(e) for e in chunk])
         embed = ui.embed(title="📖 Item catalogue",
-                         description="\n".join(_entry_lines(e) for e in chunk))
-        embed.add_field(name="Showing", value=self.heading, inline=True)
-        embed.add_field(name="Items", value=f"**{len(self.entries)}**", inline=True)
+                         description=f"{self.heading} · **{len(self.entries)}** items\n{block}")
         embed.set_footer(text=f"Page {self.page + 1} of {self.max_page + 1} • "
                               f"Buy with /buy — a name, an id or the #number all work. "
-                              f"Fish and ores aren't sold, their line says how to get them")
+                              f"Fish and ores aren't sold — the Get column says how to get them")
         self.prev_button.disabled = self.page <= 0
         self.next_button.disabled = self.page >= self.max_page
         return embed
