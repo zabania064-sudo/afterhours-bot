@@ -623,6 +623,33 @@ def main():
           len(lines3) == 27 and "+5 more pending" in board3.description,
           f"lines={len(lines3)}")
 
+    print("== disown sibling: either side ends the bond, guards hold ==")
+    check("disownsibling command is registered", Marriage.disownsibling.name == "disownsibling")
+    DS1, DS2, DS3 = 8101, 8102, 8103
+    text, refused = cog.do_disown_sibling(G, member(DS1, "First"), member(DS2, "Second"))
+    check("ending a bond that doesn't exist is refused",
+          refused and "isn't your recorded sibling" in text, text)
+    text, refused = cog.do_disown_sibling(G, member(DS1, "First"), member(DS1, "First"))
+    check("self-disown-sibling is refused", refused and "yourself" in text, text)
+    text, refused = cog.do_disown_sibling(G, member(DS1, "First"), member(8105, "Bot", bot=True))
+    check("bots can't be disowned as siblings", refused and "Bots" in text, text)
+    db.add_sibling(G, DS1, DS2, "brother")
+    db.add_sibling(G, DS1, DS3, "sister")
+    text, refused = cog.do_disown_sibling(G, member(DS2, "Second"), member(DS1, "First"))
+    check("the target side can end the bond too", not refused, text)
+    check("the bond is gone from the DB",
+          db.get_sibling_link(G, DS1, DS2) is None and db.get_siblings(G, DS2) == [])
+    check("the actor's other bonds are untouched",
+          len(db.get_siblings(G, DS1)) == 1
+          and db.sibling_other(db.get_siblings(G, DS1)[0], DS1) == DS3)
+    text, refused = cog.do_disown_sibling(G, member(DS1, "First"), member(DS2, "Second"))
+    check("ending the same bond twice is refused", refused, text)
+    check("remove_sibling reports its rowcount",
+          db.remove_sibling(G, DS3, DS1) == 1 and db.remove_sibling(G, DS3, DS1) == 0)
+    check("ahc disownsibling resolves", canonical("disownsibling") == "disownsibling")
+    check("the disownsibling prefix line counts as a command",
+          is_command("ahc disownsibling @x"))
+
     print(f"\nALL {len(PASS)} CHECKS PASSED")
 
 
