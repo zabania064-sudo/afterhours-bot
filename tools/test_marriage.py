@@ -26,7 +26,7 @@ from core.config import CONFIG  # noqa: E402
 from core.prefix import canonical, is_command  # noqa: E402
 from cogs.economy import Economy  # noqa: E402
 from cogs.gambling import Gambling  # noqa: E402
-from cogs.marriage import ConsentView, Marriage  # noqa: E402
+from cogs.marriage import ConsentView, Marriage, _date  # noqa: E402
 from cogs.minigames import Minigames  # noqa: E402
 
 G = 222
@@ -316,7 +316,7 @@ def main():
     check("marriage numbers live in config",
           MC["marry_level"] == 10 and MC["marry_husband_bank"] == 15000 and MC["marry_wife_bank"] == 5000
           and MC["adopt_level"] == 15 and MC["adopt_bank"] == 20000 and MC["divorce_penalty"] == 20000
-          and MC["divorce_min_days"] == 7 and MC["cheat_fine"] == 50000 and MC["cheat_restrict_days"] == 1)
+          and MC["divorce_min_days"] == 7 and MC["cheat_fine"] == 50000 and MC["cheat_restrict_seconds"] == 86400)
 
     print("== design pass: request filings are structured embeds ==")
     cog = Marriage(None)
@@ -541,6 +541,87 @@ def main():
     check("ahc sibling resolves", canonical("sibling") == "sibling")
     check("the new prefix lines count as commands",
           is_command("ahc disown @x") and is_command("ahc sibling @x brother"))
+
+    print("== cheat restriction duration: parser, seconds enforcement, formats ==")
+    check("duration parser: suffixed units",
+          family.parse_duration("30s") == 30 and family.parse_duration("15m") == 900
+          and family.parse_duration("2h") == 7200 and family.parse_duration("1d") == 86400)
+    check("duration parser: bare number means seconds, case/space tolerant",
+          family.parse_duration("90") == 90 and family.parse_duration(" 15M ") == 900)
+    check("duration parser: invalid input refused",
+          family.parse_duration("abc") is None and family.parse_duration("10x") is None
+          and family.parse_duration("") is None and family.parse_duration("-5m") is None
+          and family.parse_duration("1.5h") is None and family.parse_duration(None) is None)
+    check("duration formats read humanly from seconds",
+          family.fmt_duration(45) == "45s" and family.fmt_duration(8100) == "2h 15m"
+          and family.fmt_duration(9000) == "2h 30m" and family.fmt_duration(86400) == "1d")
+    DG = 555001
+    db.set_override(DG, "marriage.cheat_restrict_seconds", "90")
+    CHEAT = 8801
+    db.get_user(DG, CHEAT)
+    _taken, until = family.apply_cheat_penalty(DG, CHEAT)
+    left = family.restricted_seconds(DG, CHEAT)
+    check("seconds-scale duration is what enforcement applies",
+          0 < left <= 90 and 0 < until - time.time() <= 90 and family.is_restricted(DG, CHEAT),
+          f"left={left}")
+    db.clear_override(DG, "marriage.cheat_restrict_seconds")
+
+    print("== /penaltyreset: clears the timer only, never the fine ==")
+    check("penaltyreset command is registered", Marriage.penaltyreset.name == "penaltyreset")
+    from core.staff import staff_check as _staff_check
+    check("penaltyreset is staff-gated", _staff_check in Marriage.penaltyreset.checks)
+    db.update(DG, CHEAT, wallet=1234)
+    remaining = family.clear_restriction(DG, CHEAT)
+    check("active restriction cleared, remaining time reported",
+          remaining > 0 and not family.is_restricted(DG, CHEAT)
+          and family.restricted_seconds(DG, CHEAT) == 0, f"remaining={remaining}")
+    check("clearing the restriction does not touch the wallet",
+          db.get_user(DG, CHEAT)["wallet"] == 1234)
+    check("no active restriction: clear is a no-op returning 0",
+          family.clear_restriction(DG, CHEAT) == 0)
+
+    print("== family board: pending requests as a table ==")
+
+    def board_lines(desc):
+        return desc.split("```")[1].strip("\n").split("\n")
+
+    BG = 987651
+    empty = Marriage(None)._board_embed(BG)
+    check("family board empty state stays the clean queue message",
+          len(empty.fields) == 1 and empty.fields[0].name == "Queue"
+          and empty.fields[0].value == "No family requests waiting.")
+    r1 = db.create_family_request(BG, "marriage", 101, 102)
+    r2 = db.create_family_request(BG, "divorce", 103, 101)
+    names = {101: "Alice", 102: "Bob", 103: "Carol"}
+    board = Marriage(None)._board_embed(BG, names=names)
+    lines = board_lines(board.description)
+    rows = {r["id"]: r for r in db.pending_family_requests(BG)}
+    check("family board renders a code-block table",
+          "```" in board.description and lines[0].startswith("ID") and "Couple" in lines[0]
+          and "Filed" in lines[0] and set(lines[1]) <= {"-", " "})
+    check("family board rows are all one width (aligned columns)",
+          len({len(line) for line in lines}) == 1, str([len(line) for line in lines]))
+    line1 = next(line for line in lines if line.startswith(f"#{r1}"))
+    line2 = next(line for line in lines if line.startswith(f"#{r2}"))
+    check("family board shows couples, types and filed dates",
+          "Alice + Bob" in line1 and "Marriage" in line1 and _date(rows[r1]["created_at"]) in line1
+          and "Carol + Alice" in line2 and "Divorce" in line2)
+    check("family board footer carries the handling commands",
+          "/marryusers" in board.footer.text and "/divorceusers" in board.footer.text)
+    long_names = {201: "A" * 40, 202: "B" * 40}
+    db.create_family_request(BG, "marriage", 201, 202)
+    board2 = Marriage(None)._board_embed(BG, names={**names, **long_names})
+    lines2 = board_lines(board2.description)
+    check("family board truncates long names with an ellipsis, rows stay aligned",
+          "…" in board2.description and len({len(line) for line in lines2}) == 1)
+    BG2 = 987652
+    for i in range(30):
+        db.create_family_request(BG2, "marriage", 1000 + i, 2000 + i)
+    board3 = Marriage(None)._board_embed(BG2)
+    lines3 = board_lines(board3.description)
+    check("family board caps at 25 rows and reports the overflow",
+          len(lines3) == 27 and "+5 more pending" in board3.description,
+          f"lines={len(lines3)}")
 
     print(f"\nALL {len(PASS)} CHECKS PASSED")
 

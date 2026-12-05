@@ -478,6 +478,54 @@ def main():
     check("trade outcome rides as a Status field",
           done_box is not None and done_box.fields[-1].name == "Status")
 
+    print("== ui.table: the shared monospace table renderer ==")
+    block, hidden = ui.table([("A", 5), ("B", 6, "r")], [("x", "42"), ("longvalue", "1234567")])
+    tlines = block.strip("`").strip("\n").split("\n")
+    check("table rows are all one width (aligned columns)",
+          len({len(line) for line in tlines}) == 1 and hidden == 0, str([len(line) for line in tlines]))
+    check("table truncates overlong values with an ellipsis", "…" in block and "longvalue" not in block)
+    check("table right-aligns numeric columns", tlines[2].endswith("42"))
+    block30, hidden30 = ui.table([("A", 5)], [(f"r{i}",) for i in range(30)])
+    check("table caps at 25 rows and counts the hidden rest",
+          hidden30 == 5 and len(block30.strip("`").strip("\n").split("\n")) == 27)
+
+    print("== shop board: pending requests as a table ==")
+
+    def shop_lines(desc):
+        return desc.split("```")[1].strip("\n").split("\n")
+
+    SG, SG2, SG3 = 777001, 777002, 777003
+    empty_board = Shop(None)._board_embed(SG3)
+    check("shop board empty state stays the clean message",
+          empty_board.description.startswith("No pending requests."))
+    db.create_request(SG, 201, "nickname", "Gigganigga", 1500)
+    db.create_request(SG, 202, "nickname", "", 1500)
+    db.create_request(SG, 203, "role_color", "x" * 60, 750)
+    shop_names = {201: "Der Geist", 202: "Theo", 203: "A buyer with a very long display name"}
+    board = Shop(None)._board_embed(SG, names=shop_names)
+    slines = shop_lines(board.description)
+    check("shop board renders a code-block table with the five columns",
+          "```" in board.description and all(h in slines[0] for h in ("ID", "Buyer", "Item", "Price", "Details"))
+          and set(slines[1]) <= {"-", " "})
+    check("shop board rows are all one width (aligned columns)",
+          len({len(line) for line in slines}) == 1, str([len(line) for line in slines]))
+    check("shop board shows buyer, item, price and details as plain text",
+          "Der Geist" in board.description and "Custom Nickname" in board.description
+          and "1,500 AHC" in board.description and "Gigganigga" in board.description
+          and "<@" not in board.description)
+    check("shop board truncates long names/details, rows stay aligned",
+          "…" in board.description and "x" * 60 not in board.description)
+    check("shop board footer keeps the handling + refund lines",
+          "/approvepurchase" in board.footer.text and "/deny" in board.footer.text
+          and "refund in full" in board.footer.text)
+    for i in range(30):
+        db.create_request(SG2, 3000 + i, "nickname", "", 1500)
+    board_full = Shop(None)._board_embed(SG2)
+    check("shop board caps at 25 rows and reports the overflow",
+          len(shop_lines(board_full.description)) == 27
+          and "+5 more pending" in board_full.description
+          and "/requests" in board_full.description)
+
     print(f"\nALL {len(PASS)} CHECKS PASSED")
 
 
