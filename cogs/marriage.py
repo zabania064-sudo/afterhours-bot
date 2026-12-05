@@ -332,7 +332,7 @@ class Marriage(commands.Cog):
         return embed
 
     async def _refresh_board(self, guild: discord.Guild):
-        channel_id = cfg_for(guild.id)["staff_channel_id"]
+        channel_id = cfg_for(guild.id)["shop"]["staff_channel_id"]
         if not channel_id:
             return
         channel = guild.get_channel(int(channel_id))
@@ -384,6 +384,18 @@ class Marriage(commands.Cog):
             cheaters.append(b)
         return cheaters, False
 
+    def _cooldown_refusal(self, guild_id: int, husband, wife) -> str | None:
+        """The /marryusers remarriage-cooldown gate: a refusal naming
+        whoever is still waiting out a divorce cooldown, or None."""
+        lines = []
+        for person in (husband, wife):
+            block = family.remarry_block_text(guild_id, person.id)
+            if block:
+                lines.append(f"• **{person.display_name}** is {block}")
+        if not lines:
+            return None
+        return ("Can't marry them yet — remarriage cooldown:\n" + "\n".join(lines))
+
     # ---------- shared flows (slash + prefix) ----------
 
     async def file_marry_request(self, guild: discord.Guild, requester, partner):
@@ -398,6 +410,11 @@ class Marriage(commands.Cog):
             return "You two are already married — to each other. 💍", True
         if cheaters:
             return self._cheating_note(guild_id, cheaters), False
+        for person in (requester, partner):
+            block = family.remarry_block_text(guild_id, person.id)
+            if block:
+                return (f"⏳ {person.mention} is {block}. "
+                        f"Divorced partners can only remarry once the wait is over."), True
         if db.find_pending_family_request(guild_id, "marriage", requester.id, partner.id):
             return "There's already a marriage request open for you two — a mod will pick it up.", True
         req_id = db.create_family_request(guild_id, "marriage", requester.id, partner.id)
@@ -405,7 +422,7 @@ class Marriage(commands.Cog):
         text = (f"💍 **Marriage request #{req_id} filed** — {requester.mention} + {partner.mention}\n"
                 f"{family.requirements_text(guild_id)}\n"
                 f"A mod will pick it up and run the ceremony with /marryusers.")
-        if cfg_for(guild_id)["staff_channel_id"]:
+        if cfg_for(guild_id)["shop"]["staff_channel_id"]:
             await self._refresh_board(guild)
         else:
             text += "\n(No staff channel is set, so this request is posted here — a mod can set one with /setstaffchannel.)"
@@ -539,7 +556,7 @@ class Marriage(commands.Cog):
                 f"⚖️ **Cost: {cfg['divorce_penalty']:,} {CODE}**, paid by the requester when a mod "
                 f"completes it (wallet first, then bank). A merged bank splits evenly. "
                 f"A mod will pick this up and mediate what happens to the children.")
-        if cfg_for(guild_id)["staff_channel_id"]:
+        if cfg_for(guild_id)["shop"]["staff_channel_id"]:
             await self._refresh_board(guild)
         else:
             text += "\n(No staff channel is set, so this request is posted here.)"
@@ -625,6 +642,10 @@ class Marriage(commands.Cog):
             return
         if cheaters:
             await interaction.response.send_message(self._cheating_note(guild_id, cheaters))
+            return
+        cooldown = self._cooldown_refusal(guild_id, husband, wife)
+        if cooldown:
+            await interaction.response.send_message(cooldown, ephemeral=True)
             return
         problems = family.check_marry(guild_id, husband.id, wife.id)
         if problems:

@@ -158,10 +158,16 @@ def _connect() -> sqlite3.Connection:
                 wife_id    INTEGER NOT NULL,
                 married_at REAL    NOT NULL DEFAULT 0,
                 joint_bank INTEGER,
-                status     TEXT    NOT NULL DEFAULT 'active'
+                status     TEXT    NOT NULL DEFAULT 'active',
+                divorced_at REAL   NOT NULL DEFAULT 0
             )
             """
         )
+        # Remarriage cooldown: when the marriage ended in divorce
+        # (stamped by close_marriage; 0 while active / for old rows).
+        mcols = {r["name"] for r in _conn.execute("PRAGMA table_info(marriages)").fetchall()}
+        if "divorced_at" not in mcols:
+            _conn.execute("ALTER TABLE marriages ADD COLUMN divorced_at REAL NOT NULL DEFAULT 0")
         _conn.execute(
             """
             CREATE TABLE IF NOT EXISTS children (
@@ -663,11 +669,28 @@ def set_joint_bank(marriage_id: int, value: int | None) -> None:
 
 
 def close_marriage(marriage_id: int) -> None:
+    """Close a marriage as divorced, stamping WHEN — the remarriage
+    cooldown runs from divorced_at. Only the divorce flow calls this,
+    so only divorces start a cooldown."""
     conn = _connect()
     with _lock:
-        conn.execute("UPDATE marriages SET status = 'divorced', joint_bank = NULL WHERE id = ?",
-                     (marriage_id,))
+        conn.execute("UPDATE marriages SET status = 'divorced', joint_bank = NULL, "
+                     "divorced_at = ? WHERE id = ?",
+                     (now(), marriage_id))
         conn.commit()
+
+
+def last_divorced_at(guild_id: int, user_id: int) -> float:
+    """When this user's most recent marriage ended in divorce
+    (0.0 = never divorced in this guild)."""
+    conn = _connect()
+    with _lock:
+        row = conn.execute(
+            "SELECT MAX(divorced_at) AS d FROM marriages WHERE guild_id = ? "
+            "AND status = 'divorced' AND (husband_id = ? OR wife_id = ?)",
+            (guild_id, user_id, user_id),
+        ).fetchone()
+    return float(row["d"] or 0.0)
 
 
 def add_child(guild_id: int, child_id: int, parent_a: int, parent_b: int | None) -> int:

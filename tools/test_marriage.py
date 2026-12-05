@@ -26,7 +26,7 @@ from core.config import CONFIG  # noqa: E402
 from core.prefix import canonical, is_command  # noqa: E402
 from cogs.economy import Economy  # noqa: E402
 from cogs.gambling import Gambling  # noqa: E402
-from cogs.marriage import ConsentView  # noqa: E402
+from cogs.marriage import ConsentView, Marriage  # noqa: E402
 from cogs.minigames import Minigames  # noqa: E402
 
 G = 222
@@ -185,6 +185,58 @@ def main():
     row = db.get_parents(G, K4)
     check("keep moves the child under the chosen parent",
           row is not None and row["parent_a"] == W5 and row["parent_b"] is None, str(dict(row) if row else None))
+
+    print("== remarriage cooldown ==")
+    check("cooldown default is 7 days", MC["divorce_remarry_cooldown_days"] == 7)
+    stamp = db.last_divorced_at(G, H3)
+    check("divorce stamps divorced_at for both ex-spouses",
+          stamp > 0 and abs(stamp - time.time()) < 120 and db.last_divorced_at(G, W3) > 0,
+          f"stamp={stamp}")
+    closed = db.find_marriage_between(G, H3, W3)
+    check("the closed marriage row carries the stamp",
+          closed["status"] == "divorced" and closed["divorced_at"] > 0)
+    check("never-married users have no divorce on record", db.last_divorced_at(G, 5999) == 0.0)
+    left_h = family.remarry_cooldown_left(G, H3)
+    left_w = family.remarry_cooldown_left(G, W3)
+    check("both ex-spouses are on cooldown right after the divorce",
+          6 * 86400 < left_h <= 7 * 86400 and 6 * 86400 < left_w <= 7 * 86400,
+          f"h={left_h} w={left_w}")
+    check("cooldown text explains the wait", "cooldown" in (family.remarry_block_text(G, H3) or ""))
+    check("never-married users are never on cooldown",
+          family.remarry_cooldown_left(G, 5999) == 0 and family.remarry_block_text(G, 5999) is None)
+    mid_left = family.remarry_cooldown_left(G, H3, at=time.time() + 3 * 86400)
+    check("cooldown burns down with time", 3 * 86400 < mid_left <= 4 * 86400, f"mid={mid_left}")
+    check("cooldown is over a week after the divorce",
+          family.remarry_cooldown_left(G, H3, at=time.time() + 8 * 86400) == 0)
+
+    print("== remarriage cooldown: entry points ==")
+    cog = Marriage(None)
+    fake_guild = SimpleNamespace(id=G)
+    text, refused = asyncio.run(cog.file_marry_request(
+        fake_guild, member(H3, "ExHusband"), member(5090, "NewPartner")))
+    check("marryrequest refuses the just-divorced filer",
+          refused and "cooldown" in text and f"<@{H3}>" in text, text)
+    text, refused = asyncio.run(cog.file_marry_request(
+        fake_guild, member(5091, "FreshFace"), member(W3, "ExWife")))
+    check("marryrequest refuses when the PARTNER is on cooldown",
+          refused and "cooldown" in text and f"<@{W3}>" in text, text)
+    refusal = cog._cooldown_refusal(G, member(H3, "ExHusband"), member(W3, "ExWife"))
+    check("marryusers gate names both people on cooldown",
+          refusal is not None and "ExHusband" in refusal and "ExWife" in refusal, str(refusal))
+
+    conn = db._connect()  # age every divorce in the guild past the cooldown
+    conn.execute("UPDATE marriages SET divorced_at = ? WHERE guild_id = ? AND status = 'divorced'",
+                 (time.time() - 8 * 86400, G))
+    conn.commit()
+    check("cooldown gone once the wait has passed",
+          family.remarry_cooldown_left(G, H3) == 0 and family.remarry_cooldown_left(G, W3) == 0)
+    check("marryusers gate opens after the cooldown",
+          cog._cooldown_refusal(G, member(H3, "ExHusband"), member(W3, "ExWife")) is None)
+    text, refused = asyncio.run(cog.file_marry_request(
+        fake_guild, member(H3, "ExHusband"), member(5092, "NewPartner")))
+    check("marryrequest files again after the cooldown", not refused and "filed" in text, text)
+    filed = db.find_pending_family_request(G, "marriage", H3, 5092)
+    db.set_family_request_status(filed["id"], "done")  # keep the queue clean for later sections
 
     print("== adoption requirements + child candidate ==")
     A1 = 5051

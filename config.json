@@ -771,6 +771,7 @@
       "adopt_bank": 20000,
       "divorce_penalty": 20000,
       "divorce_min_days": 7,
+      "divorce_remarry_cooldown_days": 7,
       "cheat_fine": 50000,
       "cheat_restrict_days": 1,
       "ceremony_timeout_seconds": 300,

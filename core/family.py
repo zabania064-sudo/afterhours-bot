@@ -105,6 +105,32 @@ def apply_cheat_penalty(guild_id: int, user_id: int) -> tuple[int, float]:
     return from_wallet + from_bank, until
 
 
+# ---------------- remarriage cooldown (after a divorce) ----------------
+
+def remarry_cooldown_left(guild_id: int, user_id: int, at: float | None = None) -> float:
+    """Seconds until this user may marry again after a divorce
+    (0 = free to marry). Runs from the divorced_at stamp on their most
+    recent divorced marriage; never-married users are never on it."""
+    days = marriage_cfg(guild_id)["divorce_remarry_cooldown_days"]
+    if days <= 0:
+        return 0.0
+    divorced_at = db.last_divorced_at(guild_id, user_id)
+    if not divorced_at:
+        return 0.0
+    now_ts = time.time() if at is None else at
+    return max(0.0, divorced_at + days * 86400 - now_ts)
+
+
+def remarry_block_text(guild_id: int, user_id: int) -> str | None:
+    """Why this user can't marry right now (cooldown only), or None."""
+    left = remarry_cooldown_left(guild_id, user_id)
+    if left <= 0:
+        return None
+    days = marriage_cfg(guild_id)["divorce_remarry_cooldown_days"]
+    return (f"on a remarriage cooldown — **{fmt_duration(left)}** left of the "
+            f"**{days}** day wait after a divorce")
+
+
 # ---------------- requirement checks ----------------
 
 def check_marry(guild_id: int, husband_id: int, wife_id: int) -> list[str]:
@@ -178,7 +204,9 @@ def requirements_text(guild_id: int) -> str:
     cfg = marriage_cfg(guild_id)
     return (f"**Marriage requirements** — both partners level **{cfg['marry_level']}**; "
             f"husband's bank **{cfg['marry_husband_bank']:,}** AHC; "
-            f"wife's bank **{cfg['marry_wife_bank']:,}** AHC.")
+            f"wife's bank **{cfg['marry_wife_bank']:,}** AHC. "
+            f"After a divorce, both partners wait **{cfg['divorce_remarry_cooldown_days']} days** "
+            f"before remarrying.")
 
 
 # ---------------- merge + divorce ----------------
