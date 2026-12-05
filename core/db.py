@@ -193,6 +193,18 @@ def _connect() -> sqlite3.Connection:
         )
         _conn.execute(
             """
+            CREATE TABLE IF NOT EXISTS siblings (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                guild_id   INTEGER NOT NULL,
+                user_a     INTEGER NOT NULL,
+                user_b     INTEGER NOT NULL,
+                relation   TEXT    NOT NULL,
+                created_at REAL    NOT NULL DEFAULT 0
+            )
+            """
+        )
+        _conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS family_requests (
                 id         INTEGER PRIMARY KEY AUTOINCREMENT,
                 guild_id   INTEGER NOT NULL,
@@ -228,6 +240,7 @@ def _connect() -> sqlite3.Connection:
             "CREATE INDEX IF NOT EXISTS idx_children_parents ON children (guild_id, parent_a, parent_b)",
             "CREATE INDEX IF NOT EXISTS idx_marriages_husband ON marriages (guild_id, husband_id, status)",
             "CREATE INDEX IF NOT EXISTS idx_marriages_wife ON marriages (guild_id, wife_id, status)",
+            "CREATE INDEX IF NOT EXISTS idx_siblings_pair ON siblings (guild_id, user_a, user_b)",
         ):
             _conn.execute(stmt)
         _conn.commit()
@@ -835,6 +848,64 @@ def reassign_children_to_parent(guild_id: int, a: int, b: int, keeper_id: int) -
         )
         conn.commit()
         return cur.rowcount
+
+
+def remove_child_links(guild_id: int, child_id: int) -> int:
+    """Disown: delete the child's own parents row — the upward links to
+    BOTH recorded parents — so the child leaves the family entirely.
+    Rows where the child is a PARENT (their own children) are untouched.
+    Returns rows removed."""
+    conn = _connect()
+    with _lock:
+        cur = conn.execute(
+            "DELETE FROM children WHERE guild_id = ? AND child_id = ?",
+            (guild_id, child_id),
+        )
+        conn.commit()
+        return cur.rowcount
+
+
+# ---------- siblings ----------
+
+def add_sibling(guild_id: int, asker_id: int, target_id: int, relation: str) -> int:
+    """Record a sibling bond: user_a is the asker, user_b the target,
+    and `relation` is the word the asker chose FOR the target ("my
+    brother" / "my sister")."""
+    conn = _connect()
+    with _lock:
+        cur = conn.execute(
+            "INSERT INTO siblings (guild_id, user_a, user_b, relation, created_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (guild_id, asker_id, target_id, relation, now()),
+        )
+        conn.commit()
+        return cur.lastrowid
+
+
+def get_sibling_link(guild_id: int, a: int, b: int) -> sqlite3.Row | None:
+    """The sibling bond between these two users, either direction."""
+    conn = _connect()
+    with _lock:
+        return conn.execute(
+            "SELECT * FROM siblings WHERE guild_id = ? AND "
+            "((user_a = ? AND user_b = ?) OR (user_a = ? AND user_b = ?)) ORDER BY id LIMIT 1",
+            (guild_id, a, b, b, a),
+        ).fetchone()
+
+
+def get_siblings(guild_id: int, user_id: int) -> list[sqlite3.Row]:
+    """Every sibling bond this user is part of, oldest first."""
+    conn = _connect()
+    with _lock:
+        return conn.execute(
+            "SELECT * FROM siblings WHERE guild_id = ? AND (user_a = ? OR user_b = ?) ORDER BY id",
+            (guild_id, user_id, user_id),
+        ).fetchall()
+
+
+def sibling_other(row, user_id: int) -> int:
+    """The other side of a siblings row."""
+    return row["user_b"] if row["user_a"] == user_id else row["user_a"]
 
 
 def create_family_request(guild_id: int, kind: str, user_id: int, partner_id: int) -> int:
