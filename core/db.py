@@ -125,11 +125,27 @@ def _connect() -> sqlite3.Connection:
             )
             """
         )
+        _conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS inventory (
+                guild_id INTEGER NOT NULL,
+                user_id  INTEGER NOT NULL,
+                item_id  TEXT    NOT NULL,
+                qty      INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (guild_id, user_id, item_id)
+            )
+            """
+        )
         # Phase 3 stat columns (added after the original schema shipped)
         cols = {r["name"] for r in _conn.execute("PRAGMA table_info(users)").fetchall()}
-        for col in ("games_played", "games_won", "biggest_win", "missions_done"):
+        for col in ("games_played", "games_won", "biggest_win", "missions_done",
+                    "fish_caught", "ores_mined", "trades_done"):
             if col not in cols:
                 _conn.execute(f"ALTER TABLE users ADD COLUMN {col} INTEGER NOT NULL DEFAULT 0")
+        # Phase 4 cooldown timestamps (REAL, like work_last)
+        for col in ("fish_last", "mine_last"):
+            if col not in cols:
+                _conn.execute(f"ALTER TABLE users ADD COLUMN {col} REAL NOT NULL DEFAULT 0")
         _conn.commit()
     return _conn
 
@@ -391,3 +407,152 @@ def complete_mission(guild_id: int, user_id: int, day: str, mission_id: str) -> 
             (guild_id, user_id, day, mission_id),
         )
         conn.commit()
+
+
+# ---------- Phase 4: stackable inventory + atomic trades ----------
+
+def _inv_add(conn, guild_id: int, user_id: int, item_id: str, qty: int) -> None:
+    conn.execute(
+        "INSERT INTO inventory (guild_id, user_id, item_id, qty) VALUES (?, ?, ?, ?) "
+        "ON CONFLICT (guild_id, user_id, item_id) DO UPDATE SET qty = qty + excluded.qty",
+        (guild_id, user_id, item_id, qty),
+    )
+
+
+def _inv_sub(conn, guild_id: int, user_id: int, item_id: str, qty: int) -> None:
+    conn.execute(
+        "UPDATE inventory SET qty = qty - ? WHERE guild_id = ? AND user_id = ? AND item_id = ?",
+        (qty, guild_id, user_id, item_id),
+    )
+    conn.execute(
+        "DELETE FROM inventory WHERE guild_id = ? AND user_id = ? AND item_id = ? AND qty <= 0",
+        (guild_id, user_id, item_id),
+    )
+
+
+def _inv_qty(conn, guild_id: int, user_id: int, item_id: str) -> int:
+    row = conn.execute(
+        "SELECT qty FROM inventory WHERE guild_id = ? AND user_id = ? AND item_id = ?",
+        (guild_id, user_id, item_id),
+    ).fetchone()
+    return row["qty"] if row else 0
+
+
+def add_inventory(guild_id: int, user_id: int, item_id: str, qty: int = 1) -> None:
+    if qty <= 0:
+        return
+    conn = _connect()
+    with _lock:
+        _inv_add(conn, guild_id, user_id, item_id, qty)
+        conn.commit()
+
+
+def remove_inventory(guild_id: int, user_id: int, item_id: str, qty: int = 1) -> bool:
+    """Take qty of an item out of a user's inventory. Returns False (and
+    takes nothing) when they hold less than qty."""
+    if qty <= 0:
+        return False
+    conn = _connect()
+    with _lock:
+        if _inv_qty(conn, guild_id, user_id, item_id) < qty:
+            return False
+        _inv_sub(conn, guild_id, user_id, item_id, qty)
+        conn.commit()
+        return True
+
+
+def inventory_qty(guild_id: int, user_id: int, item_id: str) -> int:
+    conn = _connect()
+    with _lock:
+        return _inv_qty(conn, guild_id, user_id, item_id)
+
+
+def get_inventory(guild_id: int, user_id: int) -> list[sqlite3.Row]:
+    conn = _connect()
+    with _lock:
+        return conn.execute(
+            "SELECT item_id, qty FROM inventory WHERE guild_id = ? AND user_id = ? AND qty > 0 "
+            "ORDER BY item_id",
+            (guild_id, user_id),
+        ).fetchall()
+
+
+def execute_trade(guild_id: int, giver_id: int, receiver_id: int,
+                  giver_items: dict | None = None, receiver_items: dict | None = None,
+                  giver_ahc: int = 0, receiver_ahc: int = 0) -> tuple[bool, str]:
+    """Move both sides of a trade in ONE transaction, or nothing at all.
+
+    Everything is re-validated inside the transaction (wallets and item
+    stacks may have changed since the offer was made), so an accepted
+    trade can never duplicate items or drive a balance negative.
+    Returns (True, "") on success, (False, reason) when refused.
+    """
+    giver_items = dict(giver_items or {})
+    receiver_items = dict(receiver_items or {})
+    if giver_id == receiver_id:
+        return False, "You can't trade with yourself."
+    if giver_ahc < 0 or receiver_ahc < 0:
+        return False, "Trade amounts can't be negative."
+    if any(qty <= 0 for qty in giver_items.values()) or any(qty <= 0 for qty in receiver_items.values()):
+        return False, "Item quantities must be positive."
+    if not giver_items and not receiver_items and giver_ahc == 0 and receiver_ahc == 0:
+        return False, "That trade is empty — offer something."
+    conn = _connect()
+    with _lock:
+        for uid in (giver_id, receiver_id):
+            conn.execute(
+                "INSERT OR IGNORE INTO users (guild_id, user_id) VALUES (?, ?)",
+                (guild_id, uid),
+            )
+        conn.commit()
+        try:
+            wallets = {
+                uid: conn.execute(
+                    "SELECT wallet FROM users WHERE guild_id = ? AND user_id = ?",
+                    (guild_id, uid),
+                ).fetchone()["wallet"]
+                for uid in (giver_id, receiver_id)
+            }
+            if wallets[giver_id] < giver_ahc:
+                return False, "The offer no longer holds: the giver doesn't have that much AHC."
+            if wallets[receiver_id] < receiver_ahc:
+                return False, "The offer no longer holds: the other side doesn't have that much AHC."
+            for item_id, qty in giver_items.items():
+                if _inv_qty(conn, guild_id, giver_id, item_id) < qty:
+                    return False, f"The offer no longer holds: the giver is short on {item_id}."
+            for item_id, qty in receiver_items.items():
+                if _inv_qty(conn, guild_id, receiver_id, item_id) < qty:
+                    return False, f"The offer no longer holds: the other side is short on {item_id}."
+            if giver_ahc:
+                conn.execute(
+                    "UPDATE users SET wallet = wallet - ? WHERE guild_id = ? AND user_id = ?",
+                    (giver_ahc, guild_id, giver_id),
+                )
+                conn.execute(
+                    "UPDATE users SET wallet = wallet + ? WHERE guild_id = ? AND user_id = ?",
+                    (giver_ahc, guild_id, receiver_id),
+                )
+            if receiver_ahc:
+                conn.execute(
+                    "UPDATE users SET wallet = wallet - ? WHERE guild_id = ? AND user_id = ?",
+                    (receiver_ahc, guild_id, receiver_id),
+                )
+                conn.execute(
+                    "UPDATE users SET wallet = wallet + ? WHERE guild_id = ? AND user_id = ?",
+                    (receiver_ahc, guild_id, giver_id),
+                )
+            for item_id, qty in giver_items.items():
+                _inv_sub(conn, guild_id, giver_id, item_id, qty)
+                _inv_add(conn, guild_id, receiver_id, item_id, qty)
+            for item_id, qty in receiver_items.items():
+                _inv_sub(conn, guild_id, receiver_id, item_id, qty)
+                _inv_add(conn, guild_id, giver_id, item_id, qty)
+            conn.execute(
+                "UPDATE users SET trades_done = trades_done + 1 WHERE guild_id = ? AND user_id IN (?, ?)",
+                (guild_id, giver_id, receiver_id),
+            )
+            conn.commit()
+            return True, ""
+        except Exception:
+            conn.rollback()
+            raise
