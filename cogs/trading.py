@@ -1,0 +1,175 @@
+"""Phase 4 trading: member-to-member offers with an accept/decline step.
+
+The proposer names both sides up front (items and/or AHC). Nothing moves
+when the offer is posted — on Accept, core.db.execute_trade re-validates
+both wallets and both item stacks and moves everything in ONE
+transaction, so a stale or double-clicked accept can't duplicate goods
+or push a balance negative. Only stackable inventory goods (fish, ores)
+and wallet AHC can be traded; shop collectibles stay soulbound.
+"""
+import discord
+from discord import app_commands
+from discord.ext import commands
+
+from core import db, loot
+from core.config import CONFIG
+from core.progress import check_achievements, unlock_suffix
+
+CODE = CONFIG["currency_code"]
+CATALOG = loot.catalog()
+TRADE_TIMEOUT = 120  # seconds the other side has to answer
+
+
+def parse_items(spec: str | None) -> dict[str, int] | None:
+    """Parse 'moonfish x2, coal x5' into {item_id: qty}. None = malformed."""
+    out: dict[str, int] = {}
+    if not spec:
+        return out
+    for part in spec.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        bits = part.split()
+        if len(bits) > 2:
+            return None
+        item_id = bits[0].lower()
+        qty = 1
+        if len(bits) == 2:
+            raw = bits[1].lower().lstrip("x")
+            if not raw.isdigit():
+                return None
+            qty = int(raw)
+        if item_id not in CATALOG or qty <= 0:
+            return None
+        out[item_id] = out.get(item_id, 0) + qty
+    return out
+
+
+def _side(items: dict[str, int], ahc: int) -> str:
+    parts = []
+    for item_id, qty in items.items():
+        entry = CATALOG[item_id]
+        parts.append(f"{entry['emoji']} **{entry['name']}** ×{qty}")
+    if ahc:
+        parts.append(f"**{ahc:,}** {CODE}")
+    return ", ".join(parts) if parts else "nothing"
+
+
+class TradeView(discord.ui.View):
+    def __init__(self, guild_id: int, proposer, target, offer: dict, request: dict):
+        super().__init__(timeout=TRADE_TIMEOUT)
+        self.guild_id = guild_id
+        self.proposer = proposer
+        self.target = target
+        self.offer = offer      # {"items": {...}, "ahc": int} — what the proposer gives
+        self.request = request  # {"items": {...}, "ahc": int} — what the target gives
+        self.settled = False
+        self.message: discord.Message | None = None
+
+    def text(self, result: str = "") -> str:
+        base = (f"🤝 **Trade offer** — {self.proposer.mention} ⇄ {self.target.mention}\n"
+                f"{self.proposer.display_name} gives: {_side(self.offer['items'], self.offer['ahc'])}\n"
+                f"{self.target.display_name} gives: {_side(self.request['items'], self.request['ahc'])}")
+        return base + (f"\n\n{result}" if result else "")
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.target.id:
+            await interaction.response.send_message("Only the member this trade is offered to can answer it.", ephemeral=True)
+            return False
+        return True
+
+    @discord.ui.button(label="Accept trade", style=discord.ButtonStyle.success)
+    async def accept(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if self.settled:
+            return
+        self.settled = True
+        for child in self.children:
+            child.disabled = True
+        self.stop()
+        ok, why = db.execute_trade(
+            self.guild_id, self.proposer.id, self.target.id,
+            giver_items=self.offer["items"], receiver_items=self.request["items"],
+            giver_ahc=self.offer["ahc"], receiver_ahc=self.request["ahc"])
+        if not ok:
+            await interaction.response.edit_message(content=self.text(f"❌ Trade failed — {why} Nothing moved."), view=self)
+            return
+        newly = (check_achievements(self.guild_id, self.proposer.id)
+                 + check_achievements(self.guild_id, self.target.id))
+        await interaction.response.edit_message(
+            content=self.text("✅ **Trade complete.** Everything swapped hands.")
+            + unlock_suffix(newly), view=self)
+
+    @discord.ui.button(label="Decline", style=discord.ButtonStyle.danger)
+    async def decline(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if self.settled:
+            return
+        self.settled = True
+        for child in self.children:
+            child.disabled = True
+        self.stop()
+        await interaction.response.edit_message(
+            content=self.text(f"❌ {self.target.mention} declined the trade. Nothing moved."), view=self)
+
+    async def on_timeout(self):
+        if self.settled:
+            return
+        self.settled = True
+        for child in self.children:
+            child.disabled = True
+        if self.message is not None:
+            try:
+                await self.message.edit(content=self.text("⏰ The trade offer expired unanswered. Nothing moved."), view=self)
+            except discord.HTTPException:
+                pass
+
+
+class Trading(commands.Cog):
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+
+    @app_commands.command(name="trade", description="Offer a trade: your items/AHC for a member's items/AHC")
+    async def trade(self, interaction: discord.Interaction, member: discord.Member,
+                    your_ahc: int = 0, their_ahc: int = 0,
+                    your_items: str | None = None, their_items: str | None = None):
+        guild_id, user_id = interaction.guild_id, interaction.user.id
+        if member.id == user_id:
+            await interaction.response.send_message("You can't trade with yourself.", ephemeral=True)
+            return
+        if member.bot:
+            await interaction.response.send_message("Bots don't trade. Offer a human.", ephemeral=True)
+            return
+        offer_items = parse_items(your_items)
+        request_items = parse_items(their_items)
+        if offer_items is None or request_items is None:
+            await interaction.response.send_message(
+                "I can't read that item list. Use item ids like `moonfish x2, coal x5` — "
+                "see /inventory for what exists.", ephemeral=True)
+            return
+        if your_ahc < 0 or their_ahc < 0:
+            await interaction.response.send_message("AHC amounts can't be negative.", ephemeral=True)
+            return
+        if not offer_items and not request_items and your_ahc == 0 and their_ahc == 0:
+            await interaction.response.send_message("That trade is empty — offer something.", ephemeral=True)
+            return
+        # early check on the proposer's side so dead offers never post;
+        # execute_trade re-validates everything again at accept time
+        user = db.get_user(guild_id, user_id)
+        if user["wallet"] < your_ahc:
+            await interaction.response.send_message(
+                f"You don't have **{your_ahc:,}** {CODE} in your wallet.", ephemeral=True)
+            return
+        for item_id, qty in offer_items.items():
+            if db.inventory_qty(guild_id, user_id, item_id) < qty:
+                entry = CATALOG[item_id]
+                await interaction.response.send_message(
+                    f"You don't hold {qty} × {entry['emoji']} **{entry['name']}**.", ephemeral=True)
+                return
+        view = TradeView(guild_id, interaction.user, member,
+                         {"items": offer_items, "ahc": your_ahc},
+                         {"items": request_items, "ahc": their_ahc})
+        await interaction.response.send_message(view.text(), view=view)
+        view.message = await interaction.original_response()
+
+
+async def setup(bot: commands.Bot):
+    await bot.add_cog(Trading(bot))
