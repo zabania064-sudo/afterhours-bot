@@ -212,10 +212,34 @@ def _connect() -> sqlite3.Connection:
                 user_id    INTEGER NOT NULL,
                 partner_id INTEGER NOT NULL,
                 status     TEXT    NOT NULL DEFAULT 'pending',
-                created_at REAL    NOT NULL DEFAULT 0
+                created_at REAL    NOT NULL DEFAULT 0,
+                ring_id    INTEGER
             )
             """
         )
+        # Wedding rings: one row per physical ring, because a member can
+        # hold several and each carries its provenance — source_id is who
+        # gave it to the current owner (NULL = bought in the shop).
+        # user_items can't hold this: it is unique per item per user.
+        # prev_source_id remembers the source from before a proposal
+        # transfer so a failed ceremony restores the ring exactly.
+        _conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS rings (
+                id             INTEGER PRIMARY KEY AUTOINCREMENT,
+                guild_id       INTEGER NOT NULL,
+                owner_id       INTEGER NOT NULL,
+                source_id      INTEGER,
+                prev_source_id INTEGER,
+                created_at     REAL    NOT NULL DEFAULT 0
+            )
+            """
+        )
+        # The ring a marriage request moved (added after family_requests
+        # shipped; old rows read NULL = no ring in flight).
+        frcols = {r["name"] for r in _conn.execute("PRAGMA table_info(family_requests)").fetchall()}
+        if "ring_id" not in frcols:
+            _conn.execute("ALTER TABLE family_requests ADD COLUMN ring_id INTEGER")
         _conn.execute(
             """
             CREATE TABLE IF NOT EXISTS interact_counts (
@@ -966,6 +990,100 @@ def find_pending_family_request(guild_id: int, kind: str, a: int, b: int) -> sql
             "AND ((user_id = ? AND partner_id = ?) OR (user_id = ? AND partner_id = ?)) LIMIT 1",
             (guild_id, kind, a, b, b, a),
         ).fetchone()
+
+
+def set_family_request_ring(request_id: int, ring_id: int | None) -> None:
+    conn = _connect()
+    with _lock:
+        conn.execute("UPDATE family_requests SET ring_id = ? WHERE id = ?", (ring_id, request_id))
+        conn.commit()
+
+
+# ---------- wedding rings (per-instance items with provenance) ----------
+
+def add_ring(guild_id: int, owner_id: int, source_id: int | None = None) -> int:
+    """Mint one ring for its owner. source_id is who gave it to them
+    (None = bought in the shop). Returns the ring's id."""
+    conn = _connect()
+    with _lock:
+        cur = conn.execute(
+            "INSERT INTO rings (guild_id, owner_id, source_id, created_at) VALUES (?, ?, ?, ?)",
+            (guild_id, owner_id, source_id, now()),
+        )
+        conn.commit()
+        return cur.lastrowid
+
+
+def get_ring(ring_id: int) -> sqlite3.Row | None:
+    conn = _connect()
+    with _lock:
+        return conn.execute("SELECT * FROM rings WHERE id = ?", (ring_id,)).fetchone()
+
+
+def get_rings(guild_id: int, owner_id: int) -> list[sqlite3.Row]:
+    conn = _connect()
+    with _lock:
+        return conn.execute(
+            "SELECT * FROM rings WHERE guild_id = ? AND owner_id = ? ORDER BY id",
+            (guild_id, owner_id),
+        ).fetchall()
+
+
+def count_rings(guild_id: int, owner_id: int) -> int:
+    conn = _connect()
+    with _lock:
+        row = conn.execute(
+            "SELECT COUNT(*) AS n FROM rings WHERE guild_id = ? AND owner_id = ?",
+            (guild_id, owner_id),
+        ).fetchone()
+        return row["n"]
+
+
+def pick_ring_to_give(guild_id: int, owner_id: int) -> sqlite3.Row | None:
+    """The ring a proposal sends: a shop-bought one first (its label
+    starts clean with the proposer), then the oldest held."""
+    conn = _connect()
+    with _lock:
+        return conn.execute(
+            "SELECT * FROM rings WHERE guild_id = ? AND owner_id = ? "
+            "ORDER BY (source_id IS NOT NULL), id LIMIT 1",
+            (guild_id, owner_id),
+        ).fetchone()
+
+
+def transfer_ring(ring_id: int, new_owner_id: int, source_id: int) -> None:
+    """Hand a ring over: the receiver's copy is labeled with the giver.
+    The previous source is kept on the row so return_ring can restore
+    the ring exactly if the handover is undone."""
+    conn = _connect()
+    with _lock:
+        conn.execute(
+            "UPDATE rings SET prev_source_id = source_id, source_id = ?, owner_id = ? WHERE id = ?",
+            (source_id, new_owner_id, ring_id),
+        )
+        conn.commit()
+
+
+def return_ring(ring_id: int, owner_id: int) -> None:
+    """Undo a transfer: the ring goes back to its owner with the
+    source label it carried before the transfer."""
+    conn = _connect()
+    with _lock:
+        conn.execute(
+            "UPDATE rings SET owner_id = ?, source_id = prev_source_id, prev_source_id = NULL "
+            "WHERE id = ?",
+            (owner_id, ring_id),
+        )
+        conn.commit()
+
+
+def settle_ring(ring_id: int) -> None:
+    """The handover is final (the wedding happened): forget the
+    pre-transfer source; the giver's label stays."""
+    conn = _connect()
+    with _lock:
+        conn.execute("UPDATE rings SET prev_source_id = NULL WHERE id = ?", (ring_id,))
+        conn.commit()
 
 
 def bump_interact(guild_id: int, actor_id: int, target_id: int, action: str) -> int:
