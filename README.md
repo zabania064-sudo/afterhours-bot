@@ -46,11 +46,11 @@ phases are live; a phase's commands don't exist in the server until it's approve
   blocked, fined (wallet first, then bank), and restricted from games.
   Proposing takes a wedding ring from the shop — seven tiers, from
   the Ivory Moon Pearl Ring (10 AHC) to the Obsidian Crown Diamond
-  Ring (10,000,000 AHC); any tier works, and /marryrequest can name
-  the tier to send (prefix: add the gem word, e.g. `ahc marry @x
-  ruby`). Filing sends the ring to the partner, labeled
-  "<Tier Name> - @proposer" on their profile; it settles there when
-  the wedding completes and returns to
+  Ring (10,000,000 AHC); any tier works, and filing always sends the
+  proposer's default pick (a shop-bought ring first, then the oldest
+  held) — there is no way to name a tier. Filing sends the ring to
+  the partner, labeled "<Tier Name> - @proposer" on their profile; it
+  settles there when the wedding completes and returns to
   the proposer when it doesn't (a ringless proposal is refused before
   the cheating check, so it never draws the penalty).
   /mergebank joins a couple's banks (deposits, withdrawals, /balance

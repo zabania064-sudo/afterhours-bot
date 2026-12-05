@@ -300,9 +300,11 @@ def requirements_lines(guild_id: int) -> list[str]:
 # was a gift — so remarrying takes a fresh ring like any proposal.
 #
 # Rings come in seven tiers, cheapest to grandest; ANY tier works for
-# a proposal. The tier catalog lives here (item id, display name, the
-# gem word the prefix command picks it by) and mirrors the shop items
-# in config.json — names and prices there are the staff-editable copy.
+# a proposal, and the proposal always sends the default pick — tiers
+# are never named at propose time. The tier catalog lives here (item
+# id, display name, gem word — the word is part of a tier's identity
+# only, nothing picks by it) and mirrors the shop items in
+# config.json — names and prices there are the staff-editable copy.
 
 RING_TIERS = [
     ("ring_ivory_pearl", "Ivory Moon Pearl Ring", "pearl"),
@@ -352,13 +354,13 @@ def _request_ring_id(request_row) -> int | None:
         return None
 
 
-def give_proposal_ring(guild_id: int, request_row, tier_id: str | None = None) -> int | None:
+def give_proposal_ring(guild_id: int, request_row) -> int | None:
     """Move one of the proposer's rings to the partner and link it to
-    the request. With tier_id, the oldest ring of that tier goes;
-    without one, the default pick (shop-bought first, then oldest).
-    Returns the ring id, or None when the proposer holds no matching
-    ring (the filing gate normally refuses before this runs)."""
-    ring = db.pick_ring_to_give(guild_id, request_row["user_id"], tier_id)
+    the request — always the default pick (a shop-bought ring first,
+    then the oldest held); a proposal cannot name a tier. Returns the
+    ring id, or None when the proposer holds no ring (the filing gate
+    normally refuses before this runs)."""
+    ring = db.pick_ring_to_give(guild_id, request_row["user_id"])
     if ring is None:
         return None
     db.transfer_ring(ring["id"], request_row["partner_id"], request_row["user_id"])

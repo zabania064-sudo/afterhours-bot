@@ -8,6 +8,7 @@ discord.py + Pillow). Uses a throwaway SQLite DB in a temp dir — never
 the production data/. Exits non-zero on the first failed guarantee.
 """
 import asyncio
+import inspect
 import sys
 import tempfile
 import time
@@ -705,10 +706,8 @@ def main():
                                          "emerald": "ring_emerald_court",
                                          "topaz": "ring_golden_topaz",
                                          "diamond": "ring_obsidian_diamond"})
-    check("/marryrequest offers the seven tiers as its ring choices",
-          [(c.name, c.value) for c in next(p for p in Marriage.marryrequest.parameters
-                                           if p.name == "ring").choices]
-          == [(n, t) for t, n, _p in LADDER])
+    check("/marryrequest has no ring option — the ring you own is the ring that goes",
+          [p.name for p in Marriage.marryrequest.parameters] == ["partner"])
     db.set_override(G, "price:ring_red_ruby", "12000")
     check("a tier's price is staff-editable like every item's",
           items_for(G)["ring_red_ruby"]["price"] == 12000)
@@ -868,37 +867,27 @@ def main():
     check("a fresh proposal after divorce needs a fresh ring",
           refused and "Wedding Ring" in text, text)
 
-    print("== wedding rings: naming a tier sends THAT ring ==")
+    print("== wedding rings: no tier to name — the default pick goes ==")
+    check("file_marry_request takes no ring tier anymore",
+          "ring_tier" not in inspect.signature(cog.file_marry_request).parameters)
     TP, TQ = 7561, 7562
     db.add_ring(G, TP, tier="ring_ivory_pearl")
     db.add_ring(G, TP, tier="ring_red_ruby")
     text, refused = asyncio.run(cog.file_marry_request(
-        fake_guild, member(TP, "Tiered"), member(TQ, "Partner"), "ring_red_ruby"))
-    check("a proposal naming a tier files", not refused and "filed" in text, text)
-    check("the filing text names the ring that went", "Red Bloom Ruby Ring" in text, text)
+        fake_guild, member(TP, "Tiered"), member(TQ, "Partner")))
+    check("a proposal with two tiers owned still files", not refused and "filed" in text, text)
+    check("the filing text names the ring that went", "Ivory Moon Pearl Ring" in text, text)
     rings_tq = db.get_rings(G, TQ)
-    check("the named tier is the ring that moved",
-          len(rings_tq) == 1 and rings_tq[0]["tier"] == "ring_red_ruby"
+    check("the default pick is the ring that moved — a bought one, the oldest held",
+          len(rings_tq) == 1 and rings_tq[0]["tier"] == "ring_ivory_pearl"
           and rings_tq[0]["source_id"] == TP, str([dict(r) for r in rings_tq]))
-    check("the proposer's other tier stays home",
-          family.ring_count(G, TP) == 1 and db.get_rings(G, TP)[0]["tier"] == "ring_ivory_pearl")
+    check("the proposer's grander tier stays home",
+          family.ring_count(G, TP) == 1 and db.get_rings(G, TP)[0]["tier"] == "ring_red_ruby")
     check("the gifted label carries the tier name",
-          family.ring_labels(G, TQ) == [f"Red Bloom Ruby Ring - <@{TP}>"],
+          family.ring_labels(G, TQ) == [f"Ivory Moon Pearl Ring - <@{TP}>"],
           str(family.ring_labels(G, TQ)))
     reqt = db.find_pending_family_request(G, "marriage", TP, TQ)
     db.set_family_request_status(reqt["id"], "done")  # keep the queue clean
-    UP, UQ = 7571, 7572
-    db.add_ring(G, UP, tier="ring_ivory_pearl")
-    text, refused = asyncio.run(cog.file_marry_request(
-        fake_guild, member(UP, "Undertiered"), member(UQ, "Partner"), "ring_obsidian_diamond"))
-    check("naming a tier you don't own refuses, naming the ring",
-          refused and "Obsidian Crown Diamond Ring" in text, text)
-    check("the refused tier pick files nothing and moves nothing",
-          db.find_pending_family_request(G, "marriage", UP, UQ) is None
-          and family.ring_count(G, UP) == 1 and family.ring_count(G, UQ) == 0)
-    text, refused = asyncio.run(cog.file_marry_request(
-        fake_guild, member(UP, "Undertiered"), member(UQ, "Partner"), "ring_plastic"))
-    check("a made-up tier is refused too", refused and "not a ring tier" in text, text)
 
     print("== disown sibling: either side ends the bond, guards hold ==")
     check("disownsibling command is registered", Marriage.disownsibling.name == "disownsibling")

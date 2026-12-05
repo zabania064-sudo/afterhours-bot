@@ -560,11 +560,10 @@ class Marriage(commands.Cog):
         else:
             family.return_proposal_ring(guild_id, req)
 
-    async def file_marry_request(self, guild: discord.Guild, requester, partner,
-                                 ring_tier: str | None = None):
-        """Returns (text, refused). ring_tier names the tier of ring to
-        send (from /marryrequest's ring option or the prefix gem word);
-        None sends the default pick."""
+    async def file_marry_request(self, guild: discord.Guild, requester, partner):
+        """Returns (text, refused). The proposal sends the proposer's
+        default ring pick — a shop-bought one first, then the oldest
+        held; there is no way to name a tier."""
         guild_id = guild.id
         if partner.id == requester.id:
             return "You can't marry yourself.", True
@@ -576,13 +575,6 @@ class Marriage(commands.Cog):
         if not family.owns_ring(guild_id, requester.id):
             return ("💍 You need a **Wedding Ring** to propose — buy one in /shop first. "
                     "When you propose, the ring goes to your partner."), True
-        if ring_tier is not None:
-            if ring_tier not in family.RING_TIER_NAMES:
-                return "That's not a ring tier — see the rings in /shop.", True
-            if not family.owns_ring_tier(guild_id, requester.id, ring_tier):
-                return (f"💍 You don't own a **{family.ring_tier_name(ring_tier)}** — "
-                        f"buy one in /shop first, or propose without naming a tier "
-                        f"and your usual ring goes."), True
         cheaters, couple = self._married_blockers(guild_id, requester, partner)
         if couple:
             return "You two are already married — to each other. 💍", True
@@ -600,7 +592,7 @@ class Marriage(commands.Cog):
         # the partner right now, labeled with the proposer. It settles
         # there if the wedding completes and comes back if it doesn't.
         req_row = db.get_family_request(req_id)
-        family.give_proposal_ring(guild_id, req_row, ring_tier)
+        family.give_proposal_ring(guild_id, req_row)
         req_row = db.get_family_request(req_id)
         ring = db.get_ring(req_row["ring_id"]) if req_row is not None else None
         ring_name = family.ring_tier_name(family.ring_tier_of(ring)) if ring else "Wedding Ring"
@@ -898,16 +890,10 @@ class Marriage(commands.Cog):
     # ---------- slash commands ----------
 
     @app_commands.command(name="marryrequest", description="File a marriage request for you and your partner")
-    @app_commands.describe(partner="Your partner",
-                           ring="Which of your rings to send (default: a shop-bought one, then your oldest)")
-    @app_commands.choices(ring=[
-        app_commands.Choice(name=name, value=tier_id)
-        for tier_id, name, _word in family.RING_TIERS
-    ])
-    async def marryrequest(self, interaction: discord.Interaction, partner: discord.Member,
-                           ring: app_commands.Choice[str] | None = None):
+    @app_commands.describe(partner="Your partner")
+    async def marryrequest(self, interaction: discord.Interaction, partner: discord.Member):
         text, refused = await self.file_marry_request(
-            interaction.guild, interaction.user, partner, ring.value if ring else None)
+            interaction.guild, interaction.user, partner)
         embed = self.marry_request_embed(interaction.guild_id, interaction.user, partner, text, refused)
         await interaction.response.send_message(embed=embed, ephemeral=refused)
 
