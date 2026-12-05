@@ -39,13 +39,28 @@ phases are live; a phase's commands don't exist in the server until it's approve
   and AHC between members — the other side accepts or declines, and the
   swap itself is one atomic database transaction *(built)*
 - **Prefix commands** *(built, alongside slash)*: typing `ahc <command>` in
-  chat runs the same code as the slash version — `ahc cf 200 heads`,
-  `ahc bj 200`, `ahc roulette 200 red` (or a number 0–36), `ahc bal`,
-  `ahc daily`, `ahc weekly`, `ahc work`, `ahc fish`, `ahc mining`, `ahc inv`.
-  The coin side defaults to heads when omitted. Unknown commands get no
-  reply, and prefix messages earn no chat XP. The layer lives in
-  `cogs/prefix.py` + `core/prefix.py` and only answers for phases that
-  are switched on.
+  chat runs the same code as the slash version. Every member-facing
+  command has a prefix form:
+  - Gambling: `ahc cf 200 heads` (side defaults to heads), `ahc bj 200`,
+    `ahc roulette 200 red` (or a number 0–36), `ahc slots 200`,
+    `ahc dice 200`, `ahc hl 200 higher`, `ahc mine 200`
+  - Economy: `ahc bal [@user]`, `ahc daily`, `ahc weekly`, `ahc work`,
+    `ahc pay @user 200`, `ahc deposit 200`, `ahc withdraw 200`, `ahc rank`
+  - Gathering & trading: `ahc fish`, `ahc mining`, `ahc inv`,
+    `ahc sell moonfish 2`, `ahc sellall`,
+    `ahc trade @user moonfish x2, 500 ahc for coal x5` (the `for` side is
+    optional — without it the offer is a gift)
+  - Minigames: `ahc ttt @user`, `ahc quiz`, `ahc reaction`, `ahc riddle`
+  - Info & shop: `ahc profile [@user]`, `ahc rep @user`,
+    `ahc lb [richest|level|earned|active|won|rep]`, `ahc missions`,
+    `ahc ach`, `ahc colors`, `ahc help`, `ahc shop [category]`,
+    `ahc buy <item> [details…]` (e.g. `ahc buy role_color #DCB45F`)
+  Unknown commands get no reply, and prefix messages earn no chat XP.
+  Staff-only commands stay slash-only. One difference: a first-time
+  role-color buy needs the private role-picker menu, so `ahc buy
+  role_color` points those buyers at `/buy` for that one step (nothing
+  is charged). The layer lives in `cogs/prefix.py` + `core/prefix.py`
+  and only answers for phases that are switched on.
 - **Parked ideas** *(not scheduled, not built)*: marriage & family tree
   (Mudae-style — marry, family-tree view) — parked 2026-12-03 on Grimm's word
 - **Final pass — output UI polish** *(after all phases)*: one consistent
