@@ -16,9 +16,12 @@ The root node also carries "row_labels" for its row siblings.
 
 Sibling placement follows real genealogy drawing: when the focal has
 recorded parents, recorded siblings hang in the parents' children row
-exactly like birth siblings; when there are no recorded parents, the
-focal and their siblings share the top row under one horizontal
-sibling bar, and the focal's spouse/children hang from the focal.
+exactly like birth siblings. With no recorded parents, the focal and
+their siblings share the top row under one horizontal sibling bar —
+but only while nobody in the group has a spouse: once any of them is
+married, a spouse in that top row breaks the sibling row, so the
+siblings drop a generation and hang under the focal's union like
+children instead (Grimm's ruling, 2026-12-05).
 
 Layout is a simple recursive tidy-tree: partner cards sit side by side,
 children blocks hang below, parents centered over their children.
@@ -188,8 +191,11 @@ def build_tree(guild_id: int, root_id: int) -> dict:
     Recorded siblings of the member who aren't already in the tree
     join the drawing the way a real family tree puts them: as extra
     children of the parents' union when the parents are recorded
-    (built exactly like birth siblings), otherwise as "row_siblings"
-    sharing the member's own row under a sibling bar."""
+    (built exactly like birth siblings); as children of the member's
+    own union when anyone in the parentless sibling group has a
+    spouse (a married top row can't carry a sibling bar); otherwise
+    as "row_siblings" sharing the member's own row under a sibling
+    bar."""
     seen: set = set()
     parents = db.get_parents(guild_id, root_id)
     if parents is not None:
@@ -216,10 +222,29 @@ def build_tree(guild_id: int, root_id: int) -> dict:
             seen.add(uid)
             root["children"].append(_child_node(guild_id, uid, 1, seen))
         root["row_siblings"] = []
+    elif extra and _group_has_spouse(guild_id, root_id, extra):
+        # A spouse anywhere in a parentless sibling group breaks the
+        # top row: the focal's union stays the root and the siblings
+        # drop a generation, hanging under it exactly like children —
+        # each as their own unit, spouse and children included.
+        for uid in extra:
+            if uid in seen:
+                continue
+            seen.add(uid)
+            root["children"].append(_child_node(guild_id, uid, 1, seen))
+        root["row_siblings"] = []
     else:
         root["row_siblings"] = extra
     _assign_labels(guild_id, root, root_id)
     return root
+
+
+def _group_has_spouse(guild_id: int, focal_id: int, sibling_ids: list) -> bool:
+    """True when the focal or any of their recorded siblings has a
+    marriage — the trigger for dropping a parentless sibling group a
+    generation instead of drawing the sibling bar."""
+    return any(db.get_marriage(guild_id, uid) is not None
+               for uid in [focal_id, *sibling_ids])
 
 
 def persons(tree: dict) -> set:
