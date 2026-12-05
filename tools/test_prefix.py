@@ -469,10 +469,10 @@ def main():
           and parse_query([]) == (None, None))
     fish_view = CatalogueView(registry.search(category="Fishing"), 4242, "Fishing")
     fish_embed = fish_view.embed()
-    check("catalogue embed shows copyable ids and the not-sold line",
-          fish_embed.title == "📖 Item catalogue" and "`sardine`" in fish_embed.description
-          and "Not sold — catch with /fish" in fish_embed.description
-          and "sells for **15**" in fish_embed.description)
+    check("catalogue page is a table: no id lines, no stacked fields, scope on one line",
+          fish_embed.title == "📖 Item catalogue" and "```" in fish_embed.description
+          and "`sardine`" not in fish_embed.description and fish_embed.fields == []
+          and fish_embed.description.startswith("Fishing · **13** items"))
     check("catalogue pages like the requests browser",
           fish_view.max_page == 1 and fish_embed.footer.text.startswith("Page 1 of 2"))
     fish_view.page = 1
@@ -480,13 +480,17 @@ def main():
     check("the second catalogue page turns to the rare catches",
           page2.footer.text.startswith("Page 2 of 2")
           and page2.description != fish_embed.description
-          and "`moonfish`" in page2.description and "sells for **700**" in page2.description)
+          and "Moonfish" in page2.description and "sells 700" in page2.description)
     full_view = CatalogueView(registry.all_items(), 4242, "All items")
     check("the full catalogue spans every bucket, shop first",
           full_view.max_page == (len(registry.all_items()) - 1) // CatalogueView.PER_PAGE
-          and "`personal_role`" in full_view.embed().description
-          and "`ring_ivory_pearl`" in full_view.embed().description
-          and "`moonfish`" not in full_view.embed().description)
+          and "Personal Role" in full_view.embed().description
+          and "Ivory Moon Pearl Ring" in full_view.embed().description
+          and "Moonfish" not in full_view.embed().description)
+    long_view = CatalogueView([{"number": 99, "name": "A" * 40, "buy_price": 5,
+                                "sell_price": None, "source": "Shop"}], 4242, "All items")
+    check("a name longer than the Item column truncates with an ellipsis",
+          "…" in long_view.embed().description and "A" * 40 not in long_view.embed().description)
     help_embed2 = Help(None).help_embed()
     shop_field = next(f.value for f in help_embed2.fields if f.name.startswith("🛒"))
     prefix_field2 = next(f.value for f in help_embed2.fields if f.name.startswith("⌨️"))
@@ -535,8 +539,11 @@ def main():
           and registry.resolve("#999") == (None, []) and registry.resolve("zzzz") == (None, []))
     check("resolve prefers an exact id over a name fragment",
           registry.resolve("ruby")[0]["id"] == "ruby")
-    check("catalogue lines print the number beside the entry",
-          f"**#{registry.get('sardine')['number']}**" in fish_embed.description)
+    sardine_no = registry.get('sardine')['number']
+    check("catalogue rows lead with the number, loot sells in the price column",
+          any(line.startswith(f"#{sardine_no}") and "Sardine" in line and "sells 15" in line
+              and line.rstrip().endswith("Fish")
+              for line in fish_embed.description.split("\n")))
 
     print("== buy by number, by name, by part of a name ==")
     U5 = member(4805, "Number Buyer")
