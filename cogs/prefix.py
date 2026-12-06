@@ -424,8 +424,9 @@ class Prefix(commands.Cog):
         err, view = games.start_quiz(message.guild.id, message.author)
         if err:
             return await self._error(message, err)
-        sent = await message.reply(view.text(), view=view, mention_author=False)
+        sent = await message.reply(embed=view.embed(), view=view, mention_author=False)
         view.message = sent
+        view.start_timer()
 
     async def cmd_riddle(self, message: discord.Message, args: list[str]):
         games = self.bot.get_cog("Minigames")

@@ -176,8 +176,9 @@ class Minigames(commands.Cog):
         err, view = self.start_quiz(interaction.guild_id, interaction.user)
         if err:
             return await interaction.response.send_message(embed=ui.result(err, refused=True), ephemeral=True)
-        await interaction.response.send_message(view.text(), view=view)
+        await interaction.response.send_message(embed=view.embed(), view=view)
         view.message = await interaction.original_response()
+        view.start_timer()
 
     # ---------- riddle ----------
 
@@ -225,6 +226,8 @@ class QuizView(discord.ui.View):
         self.answer = answer
         self.settled = False
         self.message: discord.Message | None = None
+        self._deadline: float | None = None
+        self._timer_task: asyncio.Task | None = None
         shuffled = list(options)
         random.shuffle(shuffled)
         for opt in shuffled:
@@ -232,9 +235,50 @@ class QuizView(discord.ui.View):
             btn.callback = self._make_callback(opt)
             self.add_item(btn)
 
-    def text(self, result: str = "") -> str:
-        base = f"❓ **Quiz** — {self.question}\nYou have **{QUIZ_TIME} seconds**. Correct answer pays **{QUIZ_REWARD:,}** {CODE}."
-        return base + (f"\n\n{result}" if result else "")
+    def embed(self, result: str = "", state: str = "open") -> discord.Embed:
+        """The quiz as a designed card: the question up top, the prize
+        under it, and while the clock runs a draining time bar so the
+        limit is visible instead of just stated. Settled states swap
+        the bar for the result line and take the state's color."""
+        color = ui.SUCCESS if state == "won" else ui.ERROR if state in ("wrong", "timeout") else ui.ACCENT
+        e = ui.embed(title="❓ Quiz", color=color)
+        e.description = f"**{self.question}**\n\nCorrect answer pays **{QUIZ_REWARD:,}** {CODE}."
+        if result:
+            e.description += f"\n\n{result}"
+        if state == "open":
+            left = self._seconds_left()
+            filled = max(0, min(10, round(left / QUIZ_TIME * 10))) if QUIZ_TIME else 0
+            bar = "█" * filled + "░" * (10 - filled)
+            e.add_field(name="⏳ Time left", value=f"{bar}  **{left}s**", inline=False)
+        return e
+
+    def _seconds_left(self) -> int:
+        if self._deadline is None:
+            return QUIZ_TIME
+        return max(0, round(self._deadline - time.monotonic()))
+
+    def start_timer(self):
+        """Begin the visible countdown once the message exists: the
+        card re-renders every few seconds with the bar draining, and
+        stops the moment the quiz settles. The view's own timeout
+        still owns the final time-up edit."""
+        if self._timer_task is not None or self.message is None:
+            return
+        self._deadline = time.monotonic() + QUIZ_TIME
+        self._timer_task = asyncio.ensure_future(self._tick())
+
+    async def _tick(self):
+        try:
+            while not self.settled:
+                await asyncio.sleep(3)
+                if self.settled or self._seconds_left() <= 0:
+                    return
+                try:
+                    await self.message.edit(embed=self.embed(), view=self)
+                except discord.HTTPException:
+                    return
+        except asyncio.CancelledError:
+            pass
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.user_id:
@@ -257,9 +301,10 @@ class QuizView(discord.ui.View):
             if opt == self.answer:
                 _pay(self.guild_id, self.user_id, QUIZ_REWARD)
                 result = f"✅ **Correct!** You won **{QUIZ_REWARD:,}** {CODE}."
+                await interaction.response.edit_message(embed=self.embed(result, "won"), view=self)
             else:
                 result = f"❌ Wrong — the answer was **{self.answer}**."
-            await interaction.response.edit_message(content=self.text(result), view=self)
+                await interaction.response.edit_message(embed=self.embed(result, "wrong"), view=self)
         return cb
 
     async def on_timeout(self):
@@ -270,7 +315,9 @@ class QuizView(discord.ui.View):
             child.disabled = True
         if self.message is not None:
             try:
-                await self.message.edit(content=self.text(f"⏰ Time's up — the answer was **{self.answer}**."), view=self)
+                await self.message.edit(
+                    embed=self.embed(f"⏰ Time's up — the answer was **{self.answer}**.", "timeout"),
+                    view=self)
             except discord.HTTPException:
                 pass
 
