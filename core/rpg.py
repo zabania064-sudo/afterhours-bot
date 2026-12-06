@@ -332,55 +332,65 @@ def shopkeeper_lore(batch: int, diary_owned: bool, day_of_year: int) -> str:
 # ---------- the worn book ----------
 
 DIARY_OPENING = (
-    "If you are reading this, the book has chosen your hands after mine. I wrote what I did "
-    "in plain words, so a stranger could walk the same road. But know this: the book remembers "
-    "the reader. What you have already done, it will not say in words. For two hundred "
-    "years the realm has known peace, ever since I drove him under. That peace is spent, "
-    "and he has come again. And know this: when he is driven back, the peace he leaves "
-    "behind lasts two hundred years, no longer. The circle always comes due."
+    "If you hold this book, it has chosen your hands the way it once chose mine. I have "
+    "not written plainly. Plain speech is a door any fool may walk through, and what "
+    "sleeps at the end of this road must not be woken by fools. Read as a lock is read "
+    "by its key. And know this before all else: the book remembers the reader. What "
+    "your hands have already done, it will not trouble to say in words. For two hundred "
+    "years the realm has kept the peace I bought for it, since the night I drove him "
+    "beneath the floor of the world. That peace is spent, every coin of it. He has come "
+    "again, as winter comes again. And when he is driven back, mark this well: the peace "
+    "he leaves behind him lasts two hundred years, and not one winter more. The circle "
+    "always comes due."
 )
 
 # (gate_id, plain passage, sealed passage) — the sealed text is the
 # passage as the book renders it for a reader who has DONE the deed.
 DIARY_PASSAGES = [
     ("slimes",
-     "For a season I killed slimes in the wet fields, day and night, until my arms forgot "
-     "how to tremble. The last tally I carved on my door was two hundred. He breaks bodies "
-     "first. Mine would not break.",
+     "For a season I reaped the wet fields, where the slimes breed like a slow tide. Day "
+     "and night I cut them down, until my arms forgot how to tremble. On my door I carved "
+     "the tally, that I would not lie to myself: two hundred notches, no fewer. He breaks "
+     "bodies first, before he ever reaches for the soul. Mine would not break.",
      "ᛋᛚᛁᛗᛖᛋ ⁂ ᛏᚹᛟ ᚺᚢᚾᛞᚱᛖᛞ ☽ ᛖᚾᛞᚢᚱᚨᚾᚲᛖ †"),
     ("mutated",
-     "Then the twisted ones came, the mutated and the demon-touched, wearing his corruption "
-     "like a second skin. I hunted one hundred and fifty of them, so that when his poison "
-     "reached for me, it would find no stranger.",
+     "Then came the twisted ones, the mutated and the demon-touched, wearing his corruption "
+     "the way a man wears a second skin. One hundred and fifty of them I hunted through "
+     "the ash and the fens, and I made their poison familiar to my blood, so that when his "
+     "own reached for me at the last, it would find no stranger waiting.",
      "ᛞᛖᛗᚾᚾᛋ ⁂ ᚾᚾᛖ ᚺᚢᚾᛞᚱᛖᛞ ᚨᚾᛞ ᚠᛁᚠᛏᚤ ☽ ᚲᚾᚱᚱᚢᛈᛏᛁᚾᚾ †"),
     ("undead",
-     "The dead rose next, and I put one hundred and fifty of them back into the ground. "
-     "A man who fears graves will end up kneeling in one, and I had a king to meet.",
+     "Then the dead stood up, as the dead now do, and I laid one hundred and fifty of them "
+     "back into the ground that lent them. A man who fears graves ends kneeling in one, "
+     "and I had an appointment with a king.",
      "ᚢᚾᛞᛖᚨᛞ ⁂ ᚾᚾᛖ ᚺᚢᚾᛞᚱᛖᛞ ᚨᚾᛞ ᚠᛁᚠᛏᚤ ☽ ᚾᚾ ᚠᛖᚨᚱ †"),
     ("dragon",
-     "Twice I faced the great wyrm, and twice I walked out of its fire. Once is luck. "
-     "Twice is a lesson, and he learns his lessons.",
+     "Twice I stood in the wyrm's fire, and twice I walked out of it with my shadow still "
+     "attached. Once is luck, and luck is a debt. Twice is a lesson, and he is a diligent "
+     "student of lessons. Let him learn mine.",
      "ᛞᚱᚨᚷᚾᚾ ⁂ ᛏᚹᛁᚲᛖ ☽ ᚠᛁᚱᛖ †"),
     ("knight_gear",
-     "I carried the Knight's own blade and wore the Knight's own armor, the steel that "
-     "held the line on the night he was banished. His magic slides off what it already "
-     "failed to break once.",
+     "I bore the Knight's blade and wore the Knight's armor, the steel that held the line "
+     "on the night he was banished. What his magic could not break then, it remembers now. "
+     "It slides off that steel the way rain slides off a roof that has already survived "
+     "the storm.",
      "ᛋᚹᚾᚱᛞ ᚨᚾᛞ ᛋᛏᛖᛖᛚ ⁂ ᛏᚺᛖ ᛚᛁᚾᛖ ᚺᛖᛚᛞ ☽ ᛋᚢᚱᚹᛁᚹᛖ †"),
     ("companion",
-     "Before the end I raised up a companion stronger than the war itself, blood-sworn "
-     "to my banner, and then I sent them home. Some doors a man opens alone, but no man "
-     "arrives at them alone.",
+     "Before the end, I raised up a companion whose strength shamed the war itself, and "
+     "bound them to my banner by blood and oath. Then I sent them home. Some doors a man "
+     "must open alone. But hear me: no man arrives at such a door alone.",
      "ᚲᚾᛗᛈᚨᚾᛁᚾᚾ ⁂ ᛖᛈᛁᚲ ᛒᛚᚾᚾᛞ ☽ ᚨᛚᚾᚾᛖ ᚨᛏ ᛏᚺᛖ ᛞᚾᚾᚱ †"),
 ]
 
 DIARY_FINAL_BODY = (
-    "I called him myself. I went down alone to the drowned chapel beneath the town, where "
-    "the old circle sleeps under black water, the ground where he was banished. I set the "
-    "Knight's steel at the heart of the circle. I read my deeds aloud to the dark, every "
-    "one of them, holding nothing back, because the circle weighs a man by what he has "
-    "actually done. What I carried: the Knight's blade and armor, three red vials, and "
-    "nothing I was not willing to lose. I have given my life to banish him, but I cannot "
-    "guarantee his death, and I cannot guarantee he will not return."
+    "I called him myself; let no one say he caught me unready. I went down alone to the "
+    "drowned chapel beneath the town, where the old circle sleeps beneath black water, on "
+    "the very ground where he was banished. I set the Knight's steel at the circle's "
+    "heart. I read my deeds aloud to the dark, every one, and hid nothing, for the circle "
+    "weighs a man by what he has done and not by what he says. What I carried across "
+    "that threshold: the Knight's blade, the Knight's armor, three red vials, and nothing "
+    "I was not willing to lose. I have given my life to banish him. But I cannot promise "
+    "you his death, and I cannot promise he will not return."
 )
 DIARY_FINAL_LINE_PLAIN = "Then I spoke his name backwards, and the floor of the world opened."
 DIARY_FINAL_LINE_SEALED = "ᚾᚨᛗᛖ ⁂ ᛒᚨᚲᚲᚹᚨᚱᛞᛋ ☽ ᛏᚺᛖ ᚠᛚᚾᚾᚱ ᚾᛈᛖᚾᛋ †"
