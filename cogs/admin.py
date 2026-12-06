@@ -50,7 +50,7 @@ def setting_choices(current: str) -> list[app_commands.Choice]:
 # A key belongs to the section named by its first dotted segment.
 SETTINGS_SECTIONS = {
     "Economy": ("chat_reward", "xp_gain", "daily", "weekly", "work",
-                "gambling", "level_up_bonus_per_level", "profile"),
+                "gambling", "level_up_bonus_per_level", "level_channel_id", "profile"),
     "Fishing & mining": ("fishing", "mining"),
     "Marriage & family": ("marriage",),
     "Minigames": ("minigames",),

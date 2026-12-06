@@ -136,10 +136,10 @@ class Levels(commands.Cog):
 
         if leveled_up:
             await self._handle_level_up(message, old_level, fields["level"],
-                                        new_total, bonus)
+                                        new_total, bonus, cfg)
 
     async def _handle_level_up(self, message: discord.Message, old_level: int,
-                               new_level: int, total_xp: int, bonus: int):
+                               new_level: int, total_xp: int, bonus: int, cfg: dict):
         member = message.author
         # A rank is only news when this level actually changed it —
         # the old card announced the Lv 10 rank again at Level 11.
@@ -159,7 +159,17 @@ class Levels(commands.Cog):
                     pass
         burst = ui.embed(title="⬆️ LEVEL UP!", color=ui.SUCCESS,
                          description=f"✦ ✦ ✦\n**{member.display_name}** is leveling up...")
-        sent = await message.channel.send(content=member.mention, embed=burst)
+        # Announcements go to the configured level channel when one is
+        # set (/edit level_channel_id) and the bot can post there;
+        # otherwise they land where the level was earned, as before.
+        target = message.channel
+        chan_id = cfg.get("level_channel_id")
+        if chan_id:
+            chan = message.guild.get_channel(int(chan_id))
+            if (chan is not None
+                    and chan.permissions_for(message.guild.me).send_messages):
+                target = chan
+        sent = await target.send(content=member.mention, embed=burst)
         await asyncio.sleep(0.85)
         await sent.edit(embed=level_up_embed(member, old_level, new_level,
                                              bonus, new_rank, total_xp))

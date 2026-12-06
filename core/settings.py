@@ -44,6 +44,7 @@ EDITABLE = {
     "mining.xp.min": ("Mining XP minimum", 0, 100000),
     "mining.xp.max": ("Mining XP maximum", 0, 100000),
     "level_up_bonus_per_level": ("Level-up bonus per level (AHC)", 0, 1000000),
+    "level_channel_id": ("Level-up announcements channel (channel ID, 0 = where it happened)", 0, 9223372036854775807),
     "profile.rep_cooldown_seconds": ("Reputation: /rep cooldown (seconds)", 0, 604800),
     "marriage.marry_level": ("Marriage: level both partners need", 0, 100),
     "marriage.marry_husband_bank": ("Marriage: husband's bank minimum (AHC)", 0, 100000000),

@@ -288,6 +288,7 @@
     ]
   },
   "level_up_bonus_per_level": 100,
+  "level_channel_id": null,
   "ranks": [
     {
       "level": 5,

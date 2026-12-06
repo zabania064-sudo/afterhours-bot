@@ -926,6 +926,13 @@ def main():
     db.set_override(OG, "rpg.ranks.E.pay.1", "999")
     check("RPG rank pay band override resolves",
           cfg_for(OG)["rpg"]["ranks"]["E"]["pay"] == [111, 999])
+    # The level-up announcements channel: unset by default, settable
+    # per guild through /edit like every other registry value.
+    check("level channel defaults to unset",
+          cfg_for(G).get("level_channel_id") is None)
+    db.set_override(OG, "level_channel_id", "123456789012345678")
+    check("level channel override resolves",
+          cfg_for(OG)["level_channel_id"] == 123456789012345678)
     # A float key: the market swing floor.
     db.set_override(OG, "rpg.market.swing_min", "0.9")
     check("market swing override resolves as a float",
