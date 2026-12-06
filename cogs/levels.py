@@ -45,6 +45,30 @@ def rank_role_names() -> set[str]:
     return {f"Lv {e['level']} {e['role']}" for e in CFG["ranks"]} | set(CFG.get("legacy_ranks", []))
 
 
+def level_up_embed(member, old_level: int, new_level: int, bonus: int,
+                   rank: str | None, total_xp: int) -> discord.Embed:
+    """The level-up announcement card: gold when a rank changed hands,
+    the member's avatar riding along, and a progress bar toward the
+    next level so the climb stays visible. Pure, so both the listener
+    and the tests share it."""
+    _level, into, needed = level_progress(total_xp)
+    filled = int(into / needed * 10) if needed else 10
+    bar = "█" * filled + "░" * (10 - filled)
+    embed = ui.embed(
+        title="⬆️ LEVEL UP!",
+        color=discord.Color(0xFFD700) if rank else ui.SUCCESS,
+        description=f"**{member.display_name}** climbed from "
+                    f"**Level {old_level}** to **Level {new_level}**!")
+    embed.set_thumbnail(url=member.display_avatar.url)
+    pairs = [("Level-up bonus", ui.money(bonus))]
+    if rank:
+        pairs.append(("New rank", f"★ **{rank}**"))
+    pairs.append((f"Next: Level {new_level + 1}",
+                  f"{bar}  {into:,} / {needed:,} XP"))
+    ui.stats(embed, pairs, inline=False)
+    return embed
+
+
 class Levels(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -66,6 +90,8 @@ class Levels(commands.Cog):
         # anti-spam: the same message repeated earns nothing
         if self._last_message.get(message.author.id) == content:
             return
+        if len(self._last_message) > 4096:
+            self._last_message.clear()
         self._last_message[message.author.id] = content
 
         guild_id, user_id = message.guild.id, message.author.id
@@ -81,10 +107,14 @@ class Levels(commands.Cog):
             fields["total_earned"] = user["total_earned"] + reward
 
         leveled_up = False
+        bonus = 0
+        new_total = user["xp"]
         if now - user["last_xp"] >= cfg["xp_gain"]["cooldown_seconds"]:
             gained = random.randint(cfg["xp_gain"]["min"], cfg["xp_gain"]["max"])
             new_total = user["xp"] + gained
-            old_level, _, _ = level_progress(user["xp"])
+            # The stored level is written beside xp by every xp grant
+            # in the bot, so it IS the old level — no recompute needed.
+            old_level = user["level"]
             new_level, _, _ = level_progress(new_total)
             fields["last_xp"] = now
             fields["xp"] = new_total
@@ -105,12 +135,16 @@ class Levels(commands.Cog):
                 await message.channel.send(content=message.author.mention, embed=rewards)
 
         if leveled_up:
-            await self._handle_level_up(message, old_level, fields["level"])
+            await self._handle_level_up(message, old_level, fields["level"],
+                                        new_total, bonus)
 
-    async def _handle_level_up(self, message: discord.Message, old_level: int, new_level: int):
+    async def _handle_level_up(self, message: discord.Message, old_level: int,
+                               new_level: int, total_xp: int, bonus: int):
         member = message.author
+        # A rank is only news when this level actually changed it —
+        # the old card announced the Lv 10 rank again at Level 11.
         rank = rank_for_level(new_level)
-        note = ""
+        new_rank = rank if rank != rank_for_level(old_level) else None
         if rank:
             role = discord.utils.get(message.guild.roles, name=rank)
             if role is not None:
@@ -121,17 +155,14 @@ class Levels(commands.Cog):
                         await member.remove_roles(*to_remove)
                     if role not in member.roles:
                         await member.add_roles(role)
-                    note = f" New rank unlocked: **{rank}**"
                 except discord.Forbidden:
-                    note = ""
-        bonus = new_level * cfg_for(message.guild.id)["level_up_bonus_per_level"]
-        embed = ui.embed(title="⬆️ Level up!", color=ui.SUCCESS,
-                         description=f"**{member.display_name}** reached **Level {new_level}**!")
-        pairs = [("Level-up bonus", ui.money(bonus))]
-        if note:
-            pairs.append(("New rank", f"**{rank}**"))
-        ui.stats(embed, pairs)
-        await message.channel.send(content=member.mention, embed=embed)
+                    pass
+        burst = ui.embed(title="⬆️ LEVEL UP!", color=ui.SUCCESS,
+                         description=f"✦ ✦ ✦\n**{member.display_name}** is leveling up...")
+        sent = await message.channel.send(content=member.mention, embed=burst)
+        await asyncio.sleep(0.85)
+        await sent.edit(embed=level_up_embed(member, old_level, new_level,
+                                             bonus, new_rank, total_xp))
 
     def rank_data(self, guild_id: int, member) -> dict:
         """Everything the drawn rank card shows, as a plain dict."""

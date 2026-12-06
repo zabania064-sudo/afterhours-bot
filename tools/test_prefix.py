@@ -36,7 +36,7 @@ from cogs.profile import Profile  # noqa: E402
 from cogs.leaderboard import Leaderboard  # noqa: E402
 from cogs.missions import Missions  # noqa: E402
 from cogs.achievements import Achievements  # noqa: E402
-from cogs.levels import Levels  # noqa: E402
+from cogs.levels import Levels, level_up_embed, xp_for_next  # noqa: E402
 from cogs.help import Help  # noqa: E402
 from cogs.shop import CATEGORIES, Shop, _item_suggestions  # noqa: E402
 from cogs.catalogue import CatalogueView, parse_query  # noqa: E402
@@ -116,6 +116,25 @@ def main():
     check("staff commands stay slash-only", not is_command("ahc settings") and not is_command("ahc setupranks")
           and not is_command("ahc give 100"))
     check("bare ahc earns its XP like any word", not is_command("ahc"))
+
+    print("== level-up announcement card ==")
+    fake_member = SimpleNamespace(
+        display_name="Theo",
+        display_avatar=SimpleNamespace(url="https://example.com/avatar.png"))
+    xp11 = sum(xp_for_next(l) for l in range(11)) + 40
+    card = level_up_embed(fake_member, 10, 11, 1100, "Lv 10 Night Walker", xp11)
+    fields = {f.name: f.value for f in card.fields}
+    check("level-up card is gold on a rank change and carries the avatar",
+          card.color.value == 0xFFD700 and card.thumbnail.url == "https://example.com/avatar.png")
+    check("level-up card names the climb, the bonus and the new rank",
+          "Level 10" in card.description and "Level 11" in card.description
+          and "1,100" in fields["Level-up bonus"] and "Night Walker" in fields["New rank"])
+    check("level-up card shows the progress bar to the next level",
+          "40 / 1,255 XP" in fields["Next: Level 12"] and "░" in fields["Next: Level 12"])
+    plain = level_up_embed(fake_member, 11, 12, 1200, None,
+                           sum(xp_for_next(l) for l in range(12)))
+    check("level-up card without a rank change stays green, no rank field",
+          plain.color.value != 0xFFD700 and "New rank" not in {f.name for f in plain.fields})
 
     print("== bet parsing ==")
     bet, err = parse_bet(["200"], "`ahc cf <bet>`")
