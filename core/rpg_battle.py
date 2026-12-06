@@ -345,7 +345,7 @@ class Battle:
                 return  # something raised them again
         combatant.hp = 0.0
         self.flags.setdefault("dead", []).append(combatant)
-        self.log(f"💀 {combatant.name} falls.")
+        self.log(f"✖ {combatant.name} falls.")
 
     # -- actions --
 
@@ -386,7 +386,7 @@ class Battle:
                 healed = min(target.max_hp - target.hp, amount)
                 target.hp += healed
                 if healed >= 1:
-                    self.log(f"💚 {actor.name} heals {target.name} for {healed:.0f} HP.")
+                    self.log(f"✚ {actor.name} heals {target.name} for {healed:.0f} HP.")
                 return
             target = self._pick_enemy_target(actor)
             if target is not None:
@@ -398,7 +398,7 @@ class Battle:
                 ward = min(hurt, key=lambda m: m.hp_pct)
                 actor.guarding = ward
                 actor.guard_rounds = 2
-                self.log(f"🛡️ {actor.name} steps in front of {ward.name}.")
+                self.log(f"▸ {actor.name} steps in front of {ward.name}.")
                 return
         target = self._pick_enemy_target(actor)
         if target is not None:

@@ -101,6 +101,16 @@ def _boss_kills(guild_id: int, user_id: int) -> set[str]:
     return out
 
 
+
+def _hp_bar(current: float, maximum: float, width: int = 10) -> str:
+    """A text HP bar for the system-style embeds: pure block glyphs,
+    no emoji (Grimm, 2026-12-06)."""
+    if maximum <= 0:
+        return "░" * width
+    filled = int(round(width * max(0.0, min(1.0, current / maximum))))
+    return "█" * filled + "░" * (width - filled)
+
+
 class StartView(discord.ui.View):
     """The class pick for a brand-new adventurer: three buttons, one
     main character. Only the member who ran /rpg start can pick."""
@@ -131,15 +141,15 @@ class StartView(discord.ui.View):
         embed, _ = self.cog.profile_embed(guild_id, user)
         await interaction.response.edit_message(embed=embed, view=None)
 
-    @discord.ui.button(label="Warrior", emoji="⚔️", style=discord.ButtonStyle.primary)
+    @discord.ui.button(label="Warrior", style=discord.ButtonStyle.primary)
     async def warrior(self, interaction: discord.Interaction, button: discord.ui.Button):
         await self._pick(interaction, "warrior")
 
-    @discord.ui.button(label="Assassin", emoji="🗡️", style=discord.ButtonStyle.primary)
+    @discord.ui.button(label="Assassin", style=discord.ButtonStyle.primary)
     async def assassin(self, interaction: discord.Interaction, button: discord.ui.Button):
         await self._pick(interaction, "assassin")
 
-    @discord.ui.button(label="Mage", emoji="🔮", style=discord.ButtonStyle.primary)
+    @discord.ui.button(label="Mage", style=discord.ButtonStyle.primary)
     async def mage(self, interaction: discord.Interaction, button: discord.ui.Button):
         await self._pick(interaction, "mage")
 
@@ -161,7 +171,7 @@ class RecruitView(discord.ui.View):
             return False
         return True
 
-    @discord.ui.button(label="Recruit again", emoji="🎲", style=discord.ButtonStyle.primary)
+    @discord.ui.button(label="Recruit again", style=discord.ButtonStyle.primary)
     async def again(self, interaction: discord.Interaction, button: discord.ui.Button):
         embed, refused = self.cog.do_recruit(interaction.guild_id, interaction.user)
         if refused:
@@ -203,7 +213,7 @@ class TitlesView(discord.ui.View):
         text = (f"You now wear the title **{name}**." if name
                 else "No title worn. Your party fights unadorned.")
         await interaction.response.edit_message(
-            embed=ui.result(text, title="🎖️ Titles"), view=None)
+            embed=ui.result(text, title="❖ Titles"), view=None)
         self.stop()
 
 
@@ -243,7 +253,7 @@ class ShopBuyView(discord.ui.View):
             line, vendor_name = hint
             text += f"\n\n*{vendor_name} leans in: “{line}”*"
         await interaction.response.edit_message(
-            embed=ui.result(text, refused, title="⚔️ Purchase"), view=None)
+            embed=ui.result(text, refused, title="❖ Purchase"), view=None)
         self.stop()
 
 
@@ -269,19 +279,19 @@ class ShopView(discord.ui.View):
     @discord.ui.button(label="Buy", style=discord.ButtonStyle.primary)
     async def buy(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.send_message(
-            embed=ui.embed(title="⚔️ What'll it be?",
+            embed=ui.embed(title="❖ What'll it be?",
                            description="Pick from the shelves. Prices are today's market prices."),
             view=ShopBuyView(self.cog, interaction.guild_id, interaction.user.id),
             ephemeral=True)
 
-    @discord.ui.button(label="The Forge", emoji="🔨", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="The Forge", style=discord.ButtonStyle.secondary)
     async def forge(self, interaction: discord.Interaction, button: discord.ui.Button):
         self.forge_first = not self.forge_first
         embed = self.cog.shop_embed(interaction.guild_id, interaction.user.id,
                                     forge_first=self.forge_first)
         await interaction.response.edit_message(embed=embed, view=self)
 
-    @discord.ui.button(label="Inventory", emoji="🎒", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="Inventory", style=discord.ButtonStyle.secondary)
     async def inventory(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.send_message(
             embed=self.cog.rpg_inventory_embed(interaction.guild_id, interaction.user.id),
@@ -291,7 +301,7 @@ class ShopView(discord.ui.View):
     async def leave(self, interaction: discord.Interaction, button: discord.ui.Button):
         self.stop()
         await interaction.response.edit_message(
-            embed=ui.embed(title="⚔️ Marlow's General Store",
+            embed=ui.embed(title="❖ Marlow's General Store",
                            description="Marlow nods as you head out. “Mind the road.”"),
             view=None)
 
@@ -355,7 +365,7 @@ class ProfileView(discord.ui.View):
         self.cog = cog
         self.author_id = member.id
         if diary_owned:
-            book = discord.ui.Button(label="📖 A worn book", style=discord.ButtonStyle.secondary)
+            book = discord.ui.Button(label="A worn book", style=discord.ButtonStyle.secondary)
             book.callback = self._open_book
             self.add_item(book)
 
@@ -367,12 +377,12 @@ class ProfileView(discord.ui.View):
             return False
         return True
 
-    @discord.ui.button(label="Characters", emoji="🧑‍🤝‍🧑", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="Characters", style=discord.ButtonStyle.secondary)
     async def characters(self, interaction: discord.Interaction, button: discord.ui.Button):
         embed, _ = self.cog.characters_embed(interaction.guild_id, interaction.user)
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
-    @discord.ui.button(label="Titles", emoji="🎖️", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="Titles", style=discord.ButtonStyle.secondary)
     async def titles(self, interaction: discord.Interaction, button: discord.ui.Button):
         embed, refused = self.cog.titles_embed(interaction.guild_id, interaction.user)
         view = None if refused else TitlesView(self.cog, interaction.guild_id, interaction.user.id)
@@ -421,8 +431,8 @@ class DiaryView(discord.ui.View):
 
     def embed(self) -> discord.Embed:
         page = self.pages[self.page]
-        embed = ui.embed(title=f"📖 {page['title']}", description=page["body"])
-        embed.set_footer(text=f"Page {self.page + 1} of {len(self.pages)} • 🌙 After Hours")
+        embed = ui.embed(title=f"❖ {page['title']}", description=page["body"])
+        embed.set_footer(text=f"Page {self.page + 1} of {len(self.pages)} • After Hours")
         return embed
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
@@ -484,7 +494,7 @@ class DiaryView(discord.ui.View):
         log_text = "\n".join(result["log"][:8]) or "The dark said nothing."
         if result["winner"] != "party":
             await interaction.followup.send(
-                embed=ui.embed(title="🌑 The floor closes",
+                embed=ui.embed(title="☽ The floor closes",
                                description=f"You spoke, and something answered. It was not a fight "
                                            f"you walked away from.\n\n{log_text}"),
                 ephemeral=True)
@@ -505,7 +515,7 @@ class DiaryView(discord.ui.View):
         if self.channel is not None:
             if first:
                 announce = ui.embed(
-                    title="👑 A king has fallen",
+                    title="✦ A king has fallen",
                     description=(f"{user.mention} went down alone to the drowned chapel, spoke the "
                                  f"words, and came back. What was banished two hundred years ago has "
                                  f"been met again, and beaten.\n\n"
@@ -516,7 +526,7 @@ class DiaryView(discord.ui.View):
                     color=ui.SUCCESS)
             else:
                 announce = ui.embed(
-                    title="🌑 The King has been beaten again",
+                    title="☽ The King has been beaten again",
                     description=(f"{user.mention} spoke the words in the drowned chapel and "
                                  f"prevailed, claiming {ui.money(reward)}."),
                     color=ui.SUCCESS)
@@ -525,7 +535,7 @@ class DiaryView(discord.ui.View):
             except discord.HTTPException:
                 pass
         await interaction.followup.send(
-            embed=ui.embed(title="🌑 It is done",
+            embed=ui.embed(title="☽ It is done",
                            description=(f"The floor of the world opened, and you closed it.\n\n{log_text}\n\n"
                                         f"Reward: {ui.money(reward)}.{extra}"),
                            color=ui.SUCCESS),
@@ -637,7 +647,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
                 stats = rpg_logic.character_stats(char, equipment, state["worn_title"])
                 fields["hp"] = float(stats["hp"])
                 fields["hp_at"] = _now()
-                lines.append(f"⬆️ **{fighter['name']}** reached level **{new_level}** (healed to full).")
+                lines.append(f"✦ **{fighter['name']}** reached level **{new_level}** (healed to full).")
             db.rpg_update_character(row["id"], **fields)
         return lines
 
@@ -668,17 +678,17 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         embed = ui.embed(title=title, color=ui.SUCCESS if won else ui.ERROR)
         log = result["log"][:8]
         if log:
-            embed.add_field(name="What happened", value="\n".join(log)[:1024], inline=False)
-        embed.add_field(name="Rounds", value=f"**{result['rounds']}**", inline=True)
+            embed.add_field(name="WHAT HAPPENED", value="\n".join(log)[:1024], inline=False)
+        embed.add_field(name="ROUNDS", value=f"**{result['rounds']}**", inline=True)
         hp_lines = []
         for fighter in fighters:
             hp = result["party_hp"].get(fighter["row"]["id"], 0)
-            mark = " (down)" if hp <= 0 else ""
-            hp_lines.append(f"**{fighter['name']}** — {int(round(hp)):,} / "
-                            f"{fighter['stats']['hp']:,} HP{mark}")
-        embed.add_field(name="Party HP", value="\n".join(hp_lines)[:1024], inline=False)
+            mark = " — **DOWN**" if hp <= 0 else ""
+            hp_lines.append(f"**{fighter['name']}** `{_hp_bar(hp, fighter['stats']['hp'])}` "
+                            f"{int(round(hp)):,} / {fighter['stats']['hp']:,} HP{mark}")
+        embed.add_field(name="PARTY STATUS", value="\n".join(hp_lines)[:1024], inline=False)
         if reward_lines:
-            embed.add_field(name="Rewards", value="\n".join(reward_lines)[:1024], inline=False)
+            embed.add_field(name="REWARDS", value="\n".join(f"▸ {line}" for line in reward_lines)[:1024], inline=False)
         return embed
 
     def diary_snapshot(self, guild_id: int, user_id: int) -> dict:
@@ -713,7 +723,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
             embed, _ = self.profile_embed(guild_id, member)
             state = db.rpg_get_state(guild_id, member.id)
             return embed, ProfileView(self, guild_id, member, bool(state["diary_owned"]))
-        embed = ui.embed(title="⚔️ Begin your adventure",
+        embed = ui.embed(title="✦ Begin your adventure",
                          description="Every legend in the guild starts as one of three. "
                                      "Pick the class your main character will carry.")
         for class_id, spec in rpg_logic.CLASSES.items():
@@ -738,7 +748,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         stats = self._stats(guild_id, member.id, main, worn)
         current = self._current_hp(main, stats["hp"], now)
         user = db.get_user(guild_id, member.id)
-        embed = ui.embed(title=f"⚔️ {member.display_name}'s adventure")
+        embed = ui.embed(title=f"✦ {member.display_name}'s adventure")
         title_name = rpg_logic.TITLES[worn]["name"] if worn and worn in rpg_logic.TITLES else "None"
         ui.stats(embed, [
             ("Class", f"**{rpg_logic.CLASSES[main['class_id']]['name']}**"),
@@ -777,7 +787,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
                              refused=True), True
         state = db.rpg_get_state(guild_id, member.id)
         now = _now()
-        embed = ui.embed(title=f"🧑‍🤝‍🧑 {member.display_name}'s characters")
+        embed = ui.embed(title=f"❖ {member.display_name}'s characters")
         for row in chars:
             stats = self._stats(guild_id, member.id, row, state["worn_title"])
             current = self._current_hp(row, stats["hp"], now)
@@ -785,12 +795,12 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
             gear_text = ", ".join(
                 (rpg_logic.GEAR.get(i) or rpg_logic.SPECIAL_ITEMS.get(i) or {}).get("name", i)
                 for i in equipment.values()) or "no gear"
-            tag = " ⭐ main" if row["is_main"] else ""
+            tag = " ★ main" if row["is_main"] else ""
             embed.add_field(
                 name=f"{_char_name(row, member.display_name)}{tag}",
                 value=(f"{rpg_logic.CLASSES[row['class_id']]['name']} · "
                        f"{row['rarity'].capitalize()} · Lv **{row['level']}**\n"
-                       f"HP **{int(round(current)):,}** / {stats['hp']:,} · {gear_text}"),
+                       f"HP `{_hp_bar(current, stats['hp'])}` **{int(round(current)):,}** / {stats['hp']:,} · {gear_text}"),
                 inline=False)
         return embed, False
 
@@ -803,7 +813,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
                              refused=True), True
         slots = rpg_logic.party_slots(main["level"])
         party_map = db.rpg_get_party(guild_id, member.id)
-        embed = ui.embed(title="🛡️ Your party",
+        embed = ui.embed(title="❖ Your party",
                          description=f"Main level **{main['level']}** — **{slots}** party slot"
                                      f"{'s' if slots != 1 else ''} unlocked "
                                      f"(slot 2 at level 20, slot 3 at level 40).")
@@ -842,7 +852,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         entry, new_pity, forced = rpg_logic.roll_recruit(random.Random(), state["pity"])
         db.rpg_update_state(guild_id, user_id, pity=new_pity)
         existing = db.rpg_find_character(guild_id, user_id, entry["id"])
-        embed = ui.embed(title="🎲 Recruitment")
+        embed = ui.embed(title="❖ Recruitment")
         if existing is not None:
             amount = rpg_logic.dup_exp(entry["rarity"])
             new_level, new_xp, gained = rpg_logic.add_xp(existing["level"], existing["xp"], amount)
@@ -890,7 +900,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         key = f"quest:{rank}"
         until = db.rpg_cooldown_until(guild_id, user_id, key)
         if until > now:
-            return ui.result(f"Rank {rank} quests are resting. Back in **{_remaining(until - now)}**.",
+            return ui.result(f"Rank {rank} quests are recharging. Back in **{_remaining(until - now)}**.",
                              refused=True), True
         fighters, refusal = self.assemble_party(guild_id, member)
         if refusal:
@@ -912,14 +922,14 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
             level_lines = self.grant_exp(guild_id, user_id, fighters, spec["exp"])
             rewards = [f"+{ui.money(payout)}", f"+**{spec['exp']:,}** EXP to each fighter"]
             rewards += level_lines
-            title = f"⚔️ Quest cleared — Rank {rank}"
+            title = f"✦ QUEST CLEARED — RANK {rank}"
         else:
             db.rpg_set_cooldown(guild_id, user_id, key, now + spec["cooldown"] // 2)
             consolation = int(spec["exp"] * 0.25)
             level_lines = self.grant_exp(guild_id, user_id, fighters, consolation)
             rewards = [f"+**{consolation:,}** EXP to each fighter (consolation, no AHC)"]
             rewards += level_lines
-            title = f"⚔️ Quest failed — Rank {rank}"
+            title = f"✦ QUEST FAILED — RANK {rank}"
         embed = self._battle_embed(title, result, fighters, rewards)
         embed.description = f"Your party faced: **{enemy_names}**."
         return embed, False
@@ -936,7 +946,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         kills = _boss_kills(guild_id, user_id)
         batch = _active_batch(guild_id)
         now = _now()
-        embed = ui.embed(title="🐉 Bosses",
+        embed = ui.embed(title="❖ Bosses",
                          description="One attempt per boss per day. A kill grants its title.")
         for boss_id, spec in rpg_logic.BOSSES.items():
             if boss_id == "archivist" and batch != 3:
@@ -993,7 +1003,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         self.persist_battle(guild_id, user_id, fighters, result)
         self.record_kills(guild_id, user_id, result)
         if result["winner"] != "party":
-            embed = self._battle_embed(f"🐉 {spec['name']} stands", result, fighters, [])
+            embed = self._battle_embed(f"✦ {spec['name']} stands", result, fighters, [])
             embed.description = f"**{spec['name']}** was not beaten today."
             return embed, False
         db.rpg_record_boss_kill(guild_id, user_id, boss_id)
@@ -1007,8 +1017,8 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         if spec.get("title"):
             newly = await self.grant_title(guild, member, spec["title"])
             title_name = rpg_logic.TITLES[spec["title"]]["name"]
-            rewards.append(f"🎖️ Title earned: **{title_name}**" if newly
-                           else f"🎖️ Title held: **{title_name}**")
+            rewards.append(f"❖ Title earned: **{title_name}**" if newly
+                           else f"❖ Title held: **{title_name}**")
         if boss_id == "archivist":
             state = db.rpg_get_state(guild_id, user_id)
             if not state["diary_owned"] and db.inventory_qty(
@@ -1016,7 +1026,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
                 db.add_inventory(guild_id, user_id, rpg_logic.DIARY_ITEM)
                 db.rpg_update_state(guild_id, user_id, diary_owned=1)
                 rewards.append("It was carrying a worn, heavy book. You take it.")
-        embed = self._battle_embed(f"🐉 {spec['name']} defeated", result, fighters, rewards)
+        embed = self._battle_embed(f"✦ {spec['name']} defeated", result, fighters, rewards)
         embed.description = f"Congratulations, you've defeated **{spec['name']}**."
         return embed, False
 
@@ -1036,13 +1046,13 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         else:
             greeting = rpg_logic.shopkeeper_lore(batch, bool(state["diary_owned"]),
                                                  today.timetuple().tm_yday)
-        embed = ui.embed(title="⚔️ Marlow's General Store", description=f"*{greeting}*")
+        embed = ui.embed(title="❖ Marlow's General Store", description=f"*{greeting}*")
         market_lines = []
         for cat in rpg_logic.MARKET_CATEGORIES:
             mult = market[cat]
             marker = "▲" if mult > 1 else "▼" if mult < 1 else "="
             market_lines.append(f"{cat}: **{mult:.2f}x** {marker}")
-        embed.add_field(name="📈 Today's Market", value="\n".join(market_lines), inline=False)
+        embed.add_field(name="❖ Today's Market", value="\n".join(market_lines), inline=False)
 
         def lines_for(vendor: str, categories) -> str:
             lines = []
@@ -1060,15 +1070,15 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
             return "\n".join(lines)
 
         sections = [
-            ("🧾 Marlow, Shopkeeper", lines_for("shopkeeper", ["Accessories", "Consumables"])),
-            ("🔨 Bram's Forge", lines_for("blacksmith", ["Weapons", "Armor"])),
+            ("Marlow, Shopkeeper", lines_for("shopkeeper", ["Accessories", "Consumables"])),
+            ("Bram's Forge", lines_for("blacksmith", ["Weapons", "Armor"])),
         ]
         if forge_first:
             sections.reverse()
         for name, value in sections:
             embed.add_field(name=name, value=value[:1024], inline=False)
         wallet = db.get_user(guild_id, user_id)["wallet"]
-        embed.set_footer(text=f"Your balance: {wallet:,} {CODE} • Prices reset at dawn • 🌙 After Hours")
+        embed.set_footer(text=f"Your balance: {wallet:,} {CODE} • Prices reset at dawn • After Hours")
         return embed
 
     def buy_gear(self, guild_id: int, user_id: int, item_id: str):
@@ -1105,7 +1115,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
     def rpg_inventory_embed(self, guild_id: int, user_id: int) -> discord.Embed:
         """The player's RPG goods: what sits in the pack, and what each
         character is already wearing."""
-        embed = ui.embed(title="🎒 Your RPG gear")
+        embed = ui.embed(title="❖ Your RPG gear")
         rows = db.get_inventory(guild_id, user_id)
         pack = []
         for row in rows:
@@ -1232,7 +1242,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
                              refused=True), True
         state = db.rpg_get_state(guild_id, member.id)
         worn = state["worn_title"]
-        embed = ui.embed(title=f"🎖️ {member.display_name}'s titles")
+        embed = ui.embed(title=f"❖ {member.display_name}'s titles")
         lines = []
         for title_id in owned:
             spec = rpg_logic.TITLES[title_id]
@@ -1256,11 +1266,11 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         """The RPG board: top main characters by level, names resolved
         through the guild where it can be."""
         rows = db.rpg_leaderboard(guild_id, 10)
-        embed = ui.embed(title="🏆 RPG leaderboard")
+        embed = ui.embed(title="✦ RPG LEADERBOARD")
         if not rows:
             embed.description = "No adventurers yet. /rpg start is open."
             return embed
-        medals = {1: "🥇", 2: "🥈", 3: "🥉"}
+        medals = {1: "✦", 2: "✧", 3: "❖"}
         lines = []
         for i, row in enumerate(rows, 1):
             name = f"User {row['user_id']}"
@@ -1400,7 +1410,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         text, refused = self.do_equip(interaction.guild_id, interaction.user.id,
                                       character_id, item)
         await interaction.response.send_message(
-            embed=ui.result(text, refused, title="⚔️ Equip"), ephemeral=refused)
+            embed=ui.result(text, refused, title="❖ Equip"), ephemeral=refused)
 
     @equip.autocomplete("character")
     async def equip_character_autocomplete(self, interaction: discord.Interaction, current: str):
@@ -1426,7 +1436,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         text, refused = self.do_unequip(interaction.guild_id, interaction.user.id,
                                         character_id, slot.value)
         await interaction.response.send_message(
-            embed=ui.result(text, refused, title="⚔️ Unequip"), ephemeral=refused)
+            embed=ui.result(text, refused, title="❖ Unequip"), ephemeral=refused)
 
     @unequip.autocomplete("character")
     async def unequip_character_autocomplete(self, interaction: discord.Interaction, current: str):
@@ -1447,7 +1457,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         text, refused = self.do_use(interaction.guild_id, interaction.user.id,
                                     item, character_id)
         await interaction.response.send_message(
-            embed=ui.result(text, refused, title="🧪 Use item"), ephemeral=refused)
+            embed=ui.result(text, refused, title="❖ Use item"), ephemeral=refused)
 
     @use.autocomplete("item")
     async def use_item_autocomplete(self, interaction: discord.Interaction, current: str):
@@ -1495,7 +1505,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         if not await self._test_gate(interaction):
             await interaction.response.send_message("Owner only.", ephemeral=True)
             return
-        embed = ui.embed(title="🧪 RPG requirements (test sheet)")
+        embed = ui.embed(title="❖ RPG requirements (test sheet)")
         embed.add_field(
             name="Party slots",
             value=(f"Slot 2 unlocks at main level **{rpg_logic.SLOT2_LEVEL}**, slot 3 at "
@@ -1589,7 +1599,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
             names = ", ".join(rpg_logic.BATCHES[batch - 1])
             text = f"Rotation pinned to batch **{batch}**: {names}."
         await interaction.response.send_message(
-            embed=ui.result(text, title="🧪 Test batch"), ephemeral=True)
+            embed=ui.result(text, title="❖ Test batch"), ephemeral=True)
 
     # ===== END TEMPORARY TEST TOOLS =====
 
