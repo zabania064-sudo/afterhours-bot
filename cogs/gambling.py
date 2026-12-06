@@ -21,6 +21,52 @@ ASSETS = Path(__file__).resolve().parent.parent / "assets"
 
 SLOT_SYMBOLS = ["🍋", "🍒", "🔔", "⭐", "🌙", "💎"]
 SLOT_PAYOUTS = {"💎": 10, "🌙": 8, "⭐": 5, "🔔": 4, "🍒": 3, "🍋": 2}  # 3 of a kind, x bet
+DICE_FACES = ["⚀", "⚁", "⚂", "⚃", "⚄", "⚅"]
+
+
+# ---------------- animation frames ----------------
+# Every gambling game plays a short edit animation before the reveal,
+# the coinflip pattern: an in-progress embed flips through frames and
+# the last frame lands on the true result. The frame builders are pure
+# so both command surfaces and the tests share them.
+
+def slots_frames(final: list[str]) -> list[str]:
+    """Reels blur, then lock left to right onto the final symbols."""
+    frames = [" | ".join(random.choice(SLOT_SYMBOLS) for _ in range(3))
+              for _ in range(3)]
+    frames.append(f"{final[0]} | " + " | ".join(
+        random.choice(SLOT_SYMBOLS) for _ in range(2)))
+    frames.append(f"{final[0]} | {final[1]} | {random.choice(SLOT_SYMBOLS)}")
+    frames.append(" | ".join(final))
+    return frames
+
+
+def dice_frames(mine: int, house: int) -> list[str]:
+    """Dice tumble through random faces, then settle on the rolls."""
+    frames = [f"{random.choice(DICE_FACES)} vs {random.choice(DICE_FACES)}"
+              for _ in range(4)]
+    frames.append(f"{DICE_FACES[mine - 1]} vs {DICE_FACES[house - 1]}")
+    return frames
+
+
+def roulette_frames(spin: int) -> list[int]:
+    """Numbers the wheel ticks past before it stops on the spin."""
+    frames = [random.randint(0, 36) for _ in range(6)]
+    frames.append(spin)
+    return frames
+
+
+def roulette_label(n: int) -> str:
+    color = "🟢" if n == 0 else ("🔴" if n in RED_NUMBERS else "⚫")
+    return f"{color} **{n}**"
+
+
+def highlow_frames(first: int, second: int) -> list[str]:
+    """The first number holds while the next one cycles, then lands."""
+    frames = [f"First number: **{first}** → next: **{random.randint(1, 100)}**"
+              for _ in range(4)]
+    frames.append(f"First number: **{first}** → next: **{second}**")
+    return frames
 
 
 class Gambling(commands.Cog):
@@ -101,13 +147,13 @@ class Gambling(commands.Cog):
                       number: int | None = None):
         """One roulette spin (validate, bet, spin, payout, settle) with
         no Discord I/O, shared by /roulette and the prefix command.
-        Returns (error, bet, text)."""
+        Returns (error, bet, spin, text); spin feeds the animation."""
         if pick == "number" and (number is None or not 0 <= number <= 36):
-            return "For a single-number bet, give a number from 0 to 36.", bet, None
+            return "For a single-number bet, give a number from 0 to 36.", bet, None, None
         ctx = self._ctx(guild_id, user_id)
         err, bet = self._place_bet(ctx, bet)
         if err:
-            return err, bet, None
+            return err, bet, None, None
         spin = random.randint(0, 36)
         color = "🟢 green" if spin == 0 else ("🔴 red" if spin in RED_NUMBERS else "⚫ black")
         if pick == "number":
@@ -127,7 +173,7 @@ class Gambling(commands.Cog):
         else:
             payout = 0
             msg = f"🎡 The ball lands on **{spin}** ({color}). Your **{label}** bet lost **{bet:,}** {CODE}."
-        return None, bet, msg + self._settle(ctx, bet, payout)
+        return None, bet, spin, msg + self._settle(ctx, bet, payout)
 
     def start_blackjack(self, guild_id: int, user_id: int, bet: int):
         """Deal a blackjack hand, shared by /blackjack and the prefix
@@ -159,11 +205,11 @@ class Gambling(commands.Cog):
     def play_slots(self, guild_id: int, user_id: int, bet: int):
         """One slots spin (bet, reels, payout, settle) with no Discord
         I/O, shared by /slots and the prefix command.
-        Returns (error, bet, text)."""
+        Returns (error, bet, reels, text); reels feed the animation."""
         ctx = self._ctx(guild_id, user_id)
         err, bet = self._place_bet(ctx, bet)
         if err:
-            return err, bet, None
+            return err, bet, None, None
         reels = [random.choice(SLOT_SYMBOLS) for _ in range(3)]
         display = " | ".join(reels)
         payout = 0
@@ -177,15 +223,16 @@ class Gambling(commands.Cog):
             msg = f"🎰 {display}\nA pair! You won **{payout:,}** {CODE}."
         else:
             msg = f"🎰 {display}\nNo match. You lost **{bet:,}** {CODE}."
-        return None, bet, msg + self._settle(ctx, bet, payout)
+        return None, bet, reels, msg + self._settle(ctx, bet, payout)
 
     def play_dice(self, guild_id: int, user_id: int, bet: int):
         """One dice roll against the house, shared by /dice and the
-        prefix command. Returns (error, bet, text)."""
+        prefix command. Returns (error, bet, (mine, house), text);
+        the rolls feed the animation."""
         ctx = self._ctx(guild_id, user_id)
         err, bet = self._place_bet(ctx, bet)
         if err:
-            return err, bet, None
+            return err, bet, None, None
         mine, house = random.randint(1, 6), random.randint(1, 6)
         if mine > house:
             payout = bet * 2
@@ -198,15 +245,16 @@ class Gambling(commands.Cog):
         else:
             payout = 0
             msg = f"🎲 You rolled **{mine}**, house rolled **{house}**. You lost **{bet:,}** {CODE}."
-        return None, bet, msg + self._settle(ctx, bet, payout)
+        return None, bet, (mine, house), msg + self._settle(ctx, bet, payout)
 
     def play_highlow(self, guild_id: int, user_id: int, guess: str, bet: int):
         """One high-low round; guess is "higher" or "lower". Shared by
-        /highlow and the prefix command. Returns (error, bet, text)."""
+        /highlow and the prefix command. Returns (error, bet,
+        (first, second), text); the numbers feed the animation."""
         ctx = self._ctx(guild_id, user_id)
         err, bet = self._place_bet(ctx, bet)
         if err:
-            return err, bet, None
+            return err, bet, None, None
         first = random.randint(1, 100)
         second = random.randint(1, 100)
         while second == first:
@@ -221,7 +269,7 @@ class Gambling(commands.Cog):
             payout = 0
             msg = (f"🔢 First number: **{first}** → next: **{second}**. "
                    f"Wrong call — lost **{bet:,}** {CODE}.")
-        return None, bet, msg + self._settle(ctx, bet, payout)
+        return None, bet, (first, second), msg + self._settle(ctx, bet, payout)
 
     def start_mines(self, guild_id: int, user_id: int, bet: int):
         """Place the bet and build the mines board, shared by /mine and
@@ -258,17 +306,33 @@ class Gambling(commands.Cog):
 
     @app_commands.command(name="slots", description="Spin the slot machine")
     async def slots(self, interaction: discord.Interaction, bet: int):
-        err, bet, msg = self.play_slots(interaction.guild_id, interaction.user.id, bet)
+        err, bet, reels, msg = self.play_slots(interaction.guild_id, interaction.user.id, bet)
         if err:
             return await self._reject(interaction, err)
-        await interaction.response.send_message(embed=ui.result(msg, title="🎰 Slots"))
+        frames = slots_frames(reels)
+        await interaction.response.send_message(
+            embed=ui.embed(title="🎰 Spinning...", description=f"**{frames[0]}**"))
+        for frame in frames[1:]:
+            await asyncio.sleep(0.35)
+            await interaction.edit_original_response(
+                embed=ui.embed(title="🎰 Spinning...", description=f"**{frame}**"))
+        await asyncio.sleep(0.25)
+        await interaction.edit_original_response(embed=ui.result(msg, title="🎰 Slots"))
 
     @app_commands.command(name="dice", description="Roll a die against the house — higher roll wins double")
     async def dice(self, interaction: discord.Interaction, bet: int):
-        err, bet, msg = self.play_dice(interaction.guild_id, interaction.user.id, bet)
+        err, bet, rolls, msg = self.play_dice(interaction.guild_id, interaction.user.id, bet)
         if err:
             return await self._reject(interaction, err)
-        await interaction.response.send_message(embed=ui.result(msg, title="🎲 Dice"))
+        frames = dice_frames(*rolls)
+        await interaction.response.send_message(
+            embed=ui.embed(title="🎲 Rolling...", description=f"**{frames[0]}**"))
+        for frame in frames[1:]:
+            await asyncio.sleep(0.28)
+            await interaction.edit_original_response(
+                embed=ui.embed(title="🎲 Rolling...", description=f"**{frame}**"))
+        await asyncio.sleep(0.25)
+        await interaction.edit_original_response(embed=ui.result(msg, title="🎲 Dice"))
 
     @app_commands.command(name="highlow", description="A number is drawn (1-100). Guess if the next is higher or lower")
     @app_commands.choices(guess=[
@@ -276,10 +340,18 @@ class Gambling(commands.Cog):
         app_commands.Choice(name="Lower", value="lower"),
     ])
     async def highlow(self, interaction: discord.Interaction, guess: app_commands.Choice[str], bet: int):
-        err, bet, msg = self.play_highlow(interaction.guild_id, interaction.user.id, guess.value, bet)
+        err, bet, numbers, msg = self.play_highlow(interaction.guild_id, interaction.user.id, guess.value, bet)
         if err:
             return await self._reject(interaction, err)
-        await interaction.response.send_message(embed=ui.result(msg, title="🔢 High or Low"))
+        frames = highlow_frames(*numbers)
+        await interaction.response.send_message(
+            embed=ui.embed(title="🔢 Drawing...", description=frames[0]))
+        for frame in frames[1:]:
+            await asyncio.sleep(0.3)
+            await interaction.edit_original_response(
+                embed=ui.embed(title="🔢 Drawing...", description=frame))
+        await asyncio.sleep(0.25)
+        await interaction.edit_original_response(embed=ui.result(msg, title="🔢 High or Low"))
 
     @app_commands.command(name="blackjack", description="Play blackjack against the dealer — blackjack pays 3:2")
     async def blackjack(self, interaction: discord.Interaction, bet: int):
@@ -289,7 +361,14 @@ class Gambling(commands.Cog):
         if text is not None:
             await interaction.response.send_message(embed=ui.result(text, title="🃏 Blackjack"))
             return
-        await interaction.response.send_message(view.table_text(reveal=False), view=view)
+        await interaction.response.send_message(
+            embed=ui.embed(title="🃏 Blackjack", description="Shuffling the deck..."))
+        await asyncio.sleep(0.7)
+        await interaction.edit_original_response(
+            embed=ui.embed(title="🃏 Blackjack", description="Dealing..."))
+        await asyncio.sleep(0.7)
+        await interaction.edit_original_response(
+            content=view.table_text(reveal=False), embed=None, view=view)
         view.message = await interaction.original_response()
 
     @app_commands.command(name="roulette", description="Bet on red/black/even/odd (2x) or a single number (36x)")
@@ -302,17 +381,29 @@ class Gambling(commands.Cog):
     ])
     async def roulette(self, interaction: discord.Interaction, bet: int,
                        pick: app_commands.Choice[str], number: int | None = None):
-        err, bet, msg = self.spin_roulette(interaction.guild_id, interaction.user.id, bet, pick.value, number)
+        err, bet, spin, msg = self.spin_roulette(interaction.guild_id, interaction.user.id, bet, pick.value, number)
         if err:
             return await self._reject(interaction, err)
-        await interaction.response.send_message(embed=ui.result(msg, title="🎡 Roulette"))
+        frames = roulette_frames(spin)
+        await interaction.response.send_message(
+            embed=ui.embed(title="🎡 Spinning...", description=roulette_label(frames[0])))
+        for i, n in enumerate(frames[1:], start=1):
+            await asyncio.sleep(0.13 + i * 0.06)
+            await interaction.edit_original_response(
+                embed=ui.embed(title="🎡 Spinning...", description=roulette_label(n)))
+        await asyncio.sleep(0.25)
+        await interaction.edit_original_response(embed=ui.result(msg, title="🎡 Roulette"))
 
     @app_commands.command(name="mine", description="Mines: reveal tiles, dodge the mines, cash out before you hit one")
     async def mine(self, interaction: discord.Interaction, bet: int):
         err, bet, view = self.start_mines(interaction.guild_id, interaction.user.id, bet)
         if err:
             return await self._reject(interaction, err)
-        await interaction.response.send_message(view.board_text(), view=view)
+        await interaction.response.send_message(
+            embed=ui.embed(title="💣 Mines", description="Placing the mines..."))
+        await asyncio.sleep(0.9)
+        await interaction.edit_original_response(
+            content=view.board_text(), embed=None, view=view)
         view.message = await interaction.original_response()
 
 

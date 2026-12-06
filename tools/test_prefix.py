@@ -24,7 +24,8 @@ from core.prefix import canonical, is_command, parse  # noqa: E402
 from core.progress import mission_suffix, unlock_suffix  # noqa: E402
 from core.settings import items_for  # noqa: E402
 from cogs.prefix import Prefix, parse_amount, parse_bet  # noqa: E402
-from cogs.gambling import Gambling  # noqa: E402
+from cogs.gambling import (Gambling, dice_frames, highlow_frames,  # noqa: E402
+                           roulette_frames, roulette_label, slots_frames)
 from cogs.economy import Economy  # noqa: E402
 from cogs.fishing import Fishing  # noqa: E402
 from cogs.mining import Mining  # noqa: E402
@@ -152,12 +153,12 @@ def main():
     U = 3004
     db.add_wallet(G, U, 1000)
     before = ledger(U)
-    err, eff_bet, text = Gambling(None).spin_roulette(G, U, 100, "red")
+    err, eff_bet, spin, text = Gambling(None).spin_roulette(G, U, 100, "red")
     check("red spin settles", err is None and text)
     check_game_math("roulette", before, ledger(U), 100)
-    err, _, _ = Gambling(None).spin_roulette(G, U, 100, "number", None)
+    err, _, _, _ = Gambling(None).spin_roulette(G, U, 100, "number", None)
     check("number bet without a number refused pre-bet", err is not None)
-    err, _, _ = Gambling(None).spin_roulette(G, U, 100, "number", 40)
+    err, _, _, _ = Gambling(None).spin_roulette(G, U, 100, "number", 40)
     check("out-of-range number refused pre-bet", err is not None)
     check("refusals never took a bet", db.get_user(G, U)["total_gambled"] == 100)
 
@@ -208,27 +209,45 @@ def main():
     db.add_wallet(G, U, 10_000)
     for i in range(3):
         before = ledger(U)
-        err, eff_bet, text = Gambling(None).play_slots(G, U, 100)
+        err, eff_bet, reels, text = Gambling(None).play_slots(G, U, 100)
         check(f"slots spin {i + 1} settles", err is None and text)
         check_game_math(f"slots {i + 1}", before, ledger(U), 100)
     U = 4202
     db.add_wallet(G, U, 10_000)
     for i, guess in enumerate(("higher", "lower")):
         before = ledger(U)
-        err, eff_bet, text = Gambling(None).play_highlow(G, U, guess, 100)
+        err, eff_bet, numbers, text = Gambling(None).play_highlow(G, U, guess, 100)
         check(f"highlow {guess} settles", err is None and text)
         check_game_math(f"highlow {guess}", before, ledger(U), 100)
     U = 4203
     db.add_wallet(G, U, 10_000)
     for i in range(2):
         before = ledger(U)
-        err, eff_bet, text = Gambling(None).play_dice(G, U, 100)
+        err, eff_bet, rolls, text = Gambling(None).play_dice(G, U, 100)
         check(f"dice roll {i + 1} settles", err is None and text)
         check_game_math(f"dice {i + 1}", before, ledger(U), 100)
     U = 4204
     db.add_wallet(G, U, 1000)
-    err, eff_bet, text = Gambling(None).play_slots(G, U, MIN_BET - 1)
+    err, eff_bet, reels, text = Gambling(None).play_slots(G, U, MIN_BET - 1)
     check("slots below-min refused, wallet untouched", err is not None and text is None and wallet(U) == 1000)
+
+    print("== gambling animation frames ==")
+    final_reels = ["🍒", "🍒", "💎"]
+    sframes = slots_frames(final_reels)
+    check("slots frames blur then lock left to right onto the result",
+          len(sframes) == 6 and sframes[-1] == "🍒 | 🍒 | 💎"
+          and sframes[-2].startswith("🍒 | 🍒 | ") and sframes[-3].startswith("🍒 | "))
+    dframes = dice_frames(3, 5)
+    check("dice frames settle on the rolled faces",
+          len(dframes) == 5 and dframes[-1] == "⚂ vs ⚄")
+    rframes = roulette_frames(17)
+    check("roulette frames stop on the spin and label its color",
+          len(rframes) == 7 and rframes[-1] == 17 and roulette_label(17) == "⚫ **17**"
+          and roulette_label(0) == "🟢 **0**")
+    hframes = highlow_frames(40, 72)
+    check("highlow frames hold the first number and land on the second",
+          len(hframes) == 5 and all(f.startswith("First number: **40**") for f in hframes)
+          and hframes[-1].endswith("next: **72**"))
 
     print("== mines start ==")
     U = 4205

@@ -23,6 +23,8 @@ from core import db, items, loot, ui
 from core.config import CONFIG
 from core.prefix import canonical, parse
 from cogs.catalogue import CatalogueView, parse_query
+from cogs.gambling import (dice_frames, highlow_frames, roulette_frames,
+                           roulette_label, slots_frames)
 from cogs.minigames import TICTACTOE_PRIZE
 from cogs.rpg import RecruitView, ShopView
 from cogs.shop import CATEGORIES
@@ -128,7 +130,13 @@ class Prefix(commands.Cog):
             return await self._error(message, err)
         if text is not None:
             return await self._result(message, text, title="🃏 Blackjack")
-        sent = await message.reply(view.table_text(reveal=False), view=view, mention_author=False)
+        sent = await message.reply(
+            embed=ui.embed(title="🃏 Blackjack", description="Shuffling the deck..."),
+            mention_author=False)
+        await asyncio.sleep(0.7)
+        await sent.edit(embed=ui.embed(title="🃏 Blackjack", description="Dealing..."))
+        await asyncio.sleep(0.7)
+        await sent.edit(content=view.table_text(reveal=False), embed=None, view=view)
         view.message = sent
 
     async def cmd_roulette(self, message: discord.Message, args: list[str]):
@@ -151,10 +159,18 @@ class Prefix(commands.Cog):
             pick, number = "number", int(raw)
         else:
             return await self._error(message, "Pick red, black, even, odd, or a number 0–36 — `ahc roulette 200 red`.")
-        err, bet, text = gambling.spin_roulette(message.guild.id, message.author.id, bet, pick, number)
+        err, bet, spin, text = gambling.spin_roulette(message.guild.id, message.author.id, bet, pick, number)
         if err:
             return await self._error(message, err)
-        await self._result(message, text, title="🎡 Roulette")
+        frames = roulette_frames(spin)
+        sent = await message.reply(
+            embed=ui.embed(title="🎡 Spinning...", description=roulette_label(frames[0])),
+            mention_author=False)
+        for i, n in enumerate(frames[1:], start=1):
+            await asyncio.sleep(0.13 + i * 0.06)
+            await sent.edit(embed=ui.embed(title="🎡 Spinning...", description=roulette_label(n)))
+        await asyncio.sleep(0.25)
+        await sent.edit(embed=ui.result(text, title="🎡 Roulette"))
 
     async def cmd_slots(self, message: discord.Message, args: list[str]):
         gambling = self.bot.get_cog("Gambling")
@@ -163,10 +179,18 @@ class Prefix(commands.Cog):
         bet, err = parse_bet(args, "`ahc slots <bet>`")
         if err:
             return await self._error(message, err)
-        err, bet, text = gambling.play_slots(message.guild.id, message.author.id, bet)
+        err, bet, reels, text = gambling.play_slots(message.guild.id, message.author.id, bet)
         if err:
             return await self._error(message, err)
-        await self._result(message, text, title="🎰 Slots")
+        frames = slots_frames(reels)
+        sent = await message.reply(
+            embed=ui.embed(title="🎰 Spinning...", description=f"**{frames[0]}**"),
+            mention_author=False)
+        for frame in frames[1:]:
+            await asyncio.sleep(0.35)
+            await sent.edit(embed=ui.embed(title="🎰 Spinning...", description=f"**{frame}**"))
+        await asyncio.sleep(0.25)
+        await sent.edit(embed=ui.result(text, title="🎰 Slots"))
 
     async def cmd_dice(self, message: discord.Message, args: list[str]):
         gambling = self.bot.get_cog("Gambling")
@@ -175,10 +199,18 @@ class Prefix(commands.Cog):
         bet, err = parse_bet(args, "`ahc dice <bet>`")
         if err:
             return await self._error(message, err)
-        err, bet, text = gambling.play_dice(message.guild.id, message.author.id, bet)
+        err, bet, rolls, text = gambling.play_dice(message.guild.id, message.author.id, bet)
         if err:
             return await self._error(message, err)
-        await self._result(message, text, title="🎲 Dice")
+        frames = dice_frames(*rolls)
+        sent = await message.reply(
+            embed=ui.embed(title="🎲 Rolling...", description=f"**{frames[0]}**"),
+            mention_author=False)
+        for frame in frames[1:]:
+            await asyncio.sleep(0.28)
+            await sent.edit(embed=ui.embed(title="🎲 Rolling...", description=f"**{frame}**"))
+        await asyncio.sleep(0.25)
+        await sent.edit(embed=ui.result(text, title="🎲 Dice"))
 
     async def cmd_hl(self, message: discord.Message, args: list[str]):
         gambling = self.bot.get_cog("Gambling")
@@ -199,10 +231,18 @@ class Prefix(commands.Cog):
             return await self._error(message, f"Give a bet amount — {usage}")
         if guess is None:
             return await self._error(message, f"Higher or lower? {usage}")
-        err, bet, text = gambling.play_highlow(message.guild.id, message.author.id, guess, bet)
+        err, bet, numbers, text = gambling.play_highlow(message.guild.id, message.author.id, guess, bet)
         if err:
             return await self._error(message, err)
-        await self._result(message, text, title="🔢 High or Low")
+        frames = highlow_frames(*numbers)
+        sent = await message.reply(
+            embed=ui.embed(title="🔢 Drawing...", description=frames[0]),
+            mention_author=False)
+        for frame in frames[1:]:
+            await asyncio.sleep(0.3)
+            await sent.edit(embed=ui.embed(title="🔢 Drawing...", description=frame))
+        await asyncio.sleep(0.25)
+        await sent.edit(embed=ui.result(text, title="🔢 High or Low"))
 
     async def cmd_mine(self, message: discord.Message, args: list[str]):
         gambling = self.bot.get_cog("Gambling")
@@ -214,7 +254,11 @@ class Prefix(commands.Cog):
         err, bet, view = gambling.start_mines(message.guild.id, message.author.id, bet)
         if err:
             return await self._error(message, err)
-        sent = await message.reply(view.board_text(), view=view, mention_author=False)
+        sent = await message.reply(
+            embed=ui.embed(title="💣 Mines", description="Placing the mines..."),
+            mention_author=False)
+        await asyncio.sleep(0.9)
+        await sent.edit(content=view.board_text(), embed=None, view=view)
         view.message = sent
 
     # ---- economy (phase 1) ----
