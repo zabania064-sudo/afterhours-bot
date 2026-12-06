@@ -145,7 +145,7 @@ class Admin(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @app_commands.command(name="give", description="[Staff] Give AHC to a member (event rewards etc.)")
+    @app_commands.command(name="give", description="[Staff] Give AHC to a member, straight into their bank (event rewards etc.)")
     @app_commands.check(staff_check)
     async def give(self, interaction: discord.Interaction, member: discord.Member, amount: int):
         if amount <= 0:
