@@ -31,7 +31,7 @@ from cogs.fishing import Fishing  # noqa: E402
 from cogs.mining import Mining  # noqa: E402
 from cogs.inventory import Inventory  # noqa: E402
 from cogs.trading import Trading, parse_side, parse_trade_spec  # noqa: E402
-from cogs.minigames import ChallengeView, Minigames, QuizView, ReactionView, RiddleView  # noqa: E402
+from cogs.minigames import QUIZ_BANK, QUIZ_TIERS, ChallengeView, DifficultyView, Minigames, QuizView, ReactionView, RiddleView, quiz_pick_embed  # noqa: E402
 from cogs.profile import Profile  # noqa: E402
 from cogs.leaderboard import Leaderboard  # noqa: E402
 from cogs.missions import Missions  # noqa: E402
@@ -360,11 +360,32 @@ def main():
     games = Minigames(None)
     U = member(4501, "Player")
     err, view = games.start_quiz(G, U)
-    check("quiz starts with a view", err is None and isinstance(view, QuizView))
-    err, view = games.start_quiz(G, U)
+    check("quiz without a tier offers the difficulty pick", err is None and isinstance(view, DifficultyView))
+    check("the pick does not burn the cooldown", games._cooldown_left(G, U.id, "quiz", 300) == 0)
+    err, view = games.start_quiz(G, U, "hard")
+    check("quiz with a tier serves a question", err is None and isinstance(view, QuizView))
+    check("hard tier carries its reward and clock", view.reward == 250 and view.time_limit == 10)
+    check("quiz card shows the tier, prize and time bar",
+          "Hard" in view.embed().title and "250" in view.embed().description
+          and view.embed().fields[0].name == "⏳ Time left")
+    err, view = games.serve_quiz(G, U, "easy")
     check("quiz cooldown refuses the restart", err is not None and view is None)
+    bank_questions = [q for pool in QUIZ_BANK.values() for q, _o, _a in pool]
+    check("quiz bank is wide and tiered", set(QUIZ_BANK) == {"easy", "medium", "hard"}
+          and all(len(pool) >= 20 for pool in QUIZ_BANK.values())
+          and len(bank_questions) == len(set(bank_questions)))
+    check("every bank answer is among its options",
+          all(a in opts and len(opts) == 4 for pool in QUIZ_BANK.values() for _q, opts, a in pool))
+    check("tier rewards scale with difficulty",
+          QUIZ_TIERS["easy"]["reward"] < QUIZ_TIERS["medium"]["reward"] < QUIZ_TIERS["hard"]["reward"]
+          and QUIZ_TIERS["easy"]["time"] > QUIZ_TIERS["medium"]["time"] > QUIZ_TIERS["hard"]["time"])
+    check("pick card lists every tier", all(spec["label"] in quiz_pick_embed().description
+                                            for spec in QUIZ_TIERS.values()))
     err, view = games.start_riddle(G, U)
     check("riddle starts with a view", err is None and isinstance(view, RiddleView))
+    check("riddle card carries the riddle and a time bar",
+          view.riddle_text in view.embed().description
+          and view.embed().fields[0].name == "⏳ Time left")
     err, view = games.start_reaction(G, U)
     check("reaction starts with a view", err is None and isinstance(view, ReactionView))
     err, view = games.challenge_tictactoe(G, U, U)

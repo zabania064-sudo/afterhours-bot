@@ -20,44 +20,91 @@ from core.family import is_restricted, restriction_text
 
 CODE = CONFIG["currency_code"]
 
-QUIZ_REWARD = 100
+QUIZ_TIERS = {
+    "easy": {"label": "Easy", "reward": 50, "time": 20},
+    "medium": {"label": "Medium", "reward": 100, "time": 15},
+    "hard": {"label": "Hard", "reward": 250, "time": 10},
+}
 RIDDLE_REWARD = 100
 TICTACTOE_PRIZE = 100
 SOLO_COOLDOWN = 300        # quiz / riddle / reaction, seconds per user
 TTT_PRIZE_COOLDOWN = 600   # winner-prize cooldown per user
-QUIZ_TIME = 15             # seconds to answer a quiz question
 RIDDLE_TIME = 120          # seconds to submit a riddle answer
 
-QUIZ_QUESTIONS = [
-    ("What does CPU stand for?", ["Central Processing Unit", "Computer Personal Unit", "Central Program Utility", "Core Processing Utility"], "Central Processing Unit"),
-    ("Which planet is known as the Red Planet?", ["Mars", "Venus", "Jupiter", "Mercury"], "Mars"),
-    ("How many sides does a hexagon have?", ["6", "5", "7", "8"], "6"),
-    ("Who wrote Romeo and Juliet?", ["William Shakespeare", "Charles Dickens", "Jane Austen", "Mark Twain"], "William Shakespeare"),
-    ("What is the chemical symbol for gold?", ["Au", "Ag", "Gd", "Go"], "Au"),
-    ("What type is Pikachu?", ["Electric", "Fire", "Water", "Grass"], "Electric"),
-    ("What year was the first iPhone released?", ["2007", "2005", "2010", "2003"], "2007"),
-    ("Which anime features Goku as the main character?", ["Dragon Ball", "Naruto", "One Piece", "Bleach"], "Dragon Ball"),
-    ("What does 'www' stand for?", ["World Wide Web", "World Web Window", "Wide World Web", "Web World Wide"], "World Wide Web"),
-    ("How many minutes are there in a full day?", ["1440", "1240", "1600", "1340"], "1440"),
-    ("Which ancient country invented paper?", ["China", "Egypt", "Greece", "India"], "China"),
-    ("What is the largest ocean on Earth?", ["Pacific", "Atlantic", "Indian", "Arctic"], "Pacific"),
-    ("In Minecraft, which mob explodes when it gets close to you?", ["Creeper", "Zombie", "Skeleton", "Enderman"], "Creeper"),
-    ("What gas do plants absorb from the air?", ["Carbon dioxide", "Oxygen", "Nitrogen", "Hydrogen"], "Carbon dioxide"),
-    ("How many players of one soccer team are on the field at once?", ["11", "9", "10", "12"], "11"),
-    ("What is 15% of 200?", ["30", "20", "25", "35"], "30"),
-    ("Which language is mainly spoken in Brazil?", ["Portuguese", "Spanish", "French", "Italian"], "Portuguese"),
-    ("Who painted the Mona Lisa?", ["Leonardo da Vinci", "Vincent van Gogh", "Pablo Picasso", "Claude Monet"], "Leonardo da Vinci"),
-    ("What is the main ingredient in guacamole?", ["Avocado", "Tomato", "Onion", "Pepper"], "Avocado"),
-    ("Which of these consoles came out first?", ["Sega Genesis", "PlayStation", "Xbox", "Nintendo Switch"], "Sega Genesis"),
-    ("What does RAM stand for?", ["Random Access Memory", "Rapid Action Module", "Read And Modify", "Remote Access Machine"], "Random Access Memory"),
-    ("How many continents are there on Earth?", ["7", "5", "6", "8"], "7"),
-    ("In chess, which piece moves in an L shape?", ["Knight", "Bishop", "Rook", "Queen"], "Knight"),
-    ("What is the fastest land animal?", ["Cheetah", "Lion", "Horse", "Gazelle"], "Cheetah"),
-    ("What year did humans first land on the Moon?", ["1969", "1972", "1965", "1975"], "1969"),
-    ("How many hearts does an octopus have?", ["3", "1", "2", "4"], "3"),
-    ("Which metal is liquid at room temperature?", ["Mercury", "Lead", "Tin", "Aluminum"], "Mercury"),
-    ("In which game do you fight the Ender Dragon?", ["Minecraft", "Terraria", "Roblox", "Fortnite"], "Minecraft"),
-]
+# The quiz bank, one pool per difficulty, wide scope on purpose:
+# science, space, history, geography, tech, games, anime, math,
+# sports, food and literature all mixed so back-to-back runs rarely
+# feel like the same quiz twice.
+QUIZ_BANK = {
+    "easy": [
+        ("Which planet is known as the Red Planet?", ["Mars", "Venus", "Jupiter", "Mercury"], "Mars"),
+        ("How many sides does a hexagon have?", ["6", "5", "7", "8"], "6"),
+        ("What type is Pikachu?", ["Electric", "Fire", "Water", "Grass"], "Electric"),
+        ("What is the largest ocean on Earth?", ["Pacific", "Atlantic", "Indian", "Arctic"], "Pacific"),
+        ("How many continents are there on Earth?", ["7", "5", "6", "8"], "7"),
+        ("What is the fastest land animal?", ["Cheetah", "Lion", "Horse", "Gazelle"], "Cheetah"),
+        ("Who painted the Mona Lisa?", ["Leonardo da Vinci", "Vincent van Gogh", "Pablo Picasso", "Claude Monet"], "Leonardo da Vinci"),
+        ("What is the main ingredient in guacamole?", ["Avocado", "Tomato", "Onion", "Pepper"], "Avocado"),
+        ("Which language is mainly spoken in Brazil?", ["Portuguese", "Spanish", "French", "Italian"], "Portuguese"),
+        ("What is the capital of France?", ["Paris", "London", "Rome", "Berlin"], "Paris"),
+        ("What is the chemical formula for water?", ["H2O", "CO2", "O2", "NaCl"], "H2O"),
+        ("How many days are there in a leap year?", ["366", "365", "364", "367"], "366"),
+        ("What is the largest mammal in the world?", ["Blue whale", "African elephant", "Giraffe", "Hippopotamus"], "Blue whale"),
+        ("How many legs does a spider have?", ["8", "6", "10", "12"], "8"),
+        ("At what temperature Celsius does water boil at sea level?", ["100", "90", "80", "120"], "100"),
+        ("The Great Wall is in which country?", ["China", "Japan", "India", "Mongolia"], "China"),
+        ("What is the capital of Japan?", ["Tokyo", "Seoul", "Beijing", "Bangkok"], "Tokyo"),
+        ("What is the currency of Japan?", ["Yen", "Won", "Yuan", "Dollar"], "Yen"),
+        ("How many letters are in the English alphabet?", ["26", "24", "25", "27"], "26"),
+        ("What is the chemical symbol for gold?", ["Au", "Ag", "Gd", "Go"], "Au"),
+    ],
+    "medium": [
+        ("What does CPU stand for?", ["Central Processing Unit", "Computer Personal Unit", "Central Program Utility", "Core Processing Utility"], "Central Processing Unit"),
+        ("What does RAM stand for?", ["Random Access Memory", "Rapid Action Module", "Read And Modify", "Remote Access Machine"], "Random Access Memory"),
+        ("What does 'www' stand for?", ["World Wide Web", "World Web Window", "Wide World Web", "Web World Wide"], "World Wide Web"),
+        ("Who wrote Romeo and Juliet?", ["William Shakespeare", "Charles Dickens", "Jane Austen", "Mark Twain"], "William Shakespeare"),
+        ("What year was the first iPhone released?", ["2007", "2005", "2010", "2003"], "2007"),
+        ("Which anime features Goku as the main character?", ["Dragon Ball", "Naruto", "One Piece", "Bleach"], "Dragon Ball"),
+        ("Which ancient country invented paper?", ["China", "Egypt", "Greece", "India"], "China"),
+        ("How many minutes are there in a full day?", ["1440", "1240", "1600", "1340"], "1440"),
+        ("What is 15% of 200?", ["30", "20", "25", "35"], "30"),
+        ("What year did humans first land on the Moon?", ["1969", "1972", "1965", "1975"], "1969"),
+        ("How many hearts does an octopus have?", ["3", "1", "2", "4"], "3"),
+        ("In which game do you fight the Ender Dragon?", ["Minecraft", "Terraria", "Roblox", "Fortnite"], "Minecraft"),
+        ("Which of these consoles came out first?", ["Sega Genesis", "PlayStation", "Xbox", "Nintendo Switch"], "Sega Genesis"),
+        ("In chess, which piece moves in an L shape?", ["Knight", "Bishop", "Rook", "Queen"], "Knight"),
+        ("What gas do plants absorb from the air?", ["Carbon dioxide", "Oxygen", "Nitrogen", "Hydrogen"], "Carbon dioxide"),
+        ("How many players of one soccer team are on the field at once?", ["11", "9", "10", "12"], "11"),
+        ("Which metal is liquid at room temperature?", ["Mercury", "Lead", "Tin", "Aluminum"], "Mercury"),
+        ("Which is the smallest planet in our solar system?", ["Mercury", "Venus", "Mars", "Pluto"], "Mercury"),
+        ("Who wrote the Harry Potter books?", ["J.K. Rowling", "J.R.R. Tolkien", "C.S. Lewis", "Roald Dahl"], "J.K. Rowling"),
+        ("How many bones are in the adult human body?", ["206", "186", "226", "250"], "206"),
+        ("What is the capital of Australia?", ["Canberra", "Sydney", "Melbourne", "Perth"], "Canberra"),
+        ("What shape is a DNA molecule?", ["Double helix", "Single strand", "Triple helix", "Flat sheet"], "Double helix"),
+    ],
+    "hard": [
+        ("What is the chemical symbol for tungsten?", ["W", "Tu", "Tg", "Tn"], "W"),
+        ("In what year did the Berlin Wall fall?", ["1989", "1991", "1985", "1979"], "1989"),
+        ("What is the smallest bone in the human body?", ["Stapes", "Phalanx", "Incus", "Hyoid"], "Stapes"),
+        ("Who was the first person in space?", ["Yuri Gagarin", "Neil Armstrong", "Alan Shepard", "Valentina Tereshkova"], "Yuri Gagarin"),
+        ("What is the largest moon of Saturn?", ["Titan", "Europa", "Ganymede", "Enceladus"], "Titan"),
+        ("Who wrote The Odyssey?", ["Homer", "Virgil", "Sophocles", "Plato"], "Homer"),
+        ("Approximately how fast does sound travel in air?", ["343 m/s", "150 m/s", "500 m/s", "1,225 m/s"], "343 m/s"),
+        ("An HTTP 404 status means what?", ["Not Found", "Server Error", "Redirect", "Forbidden"], "Not Found"),
+        ("What is the number 10 in binary?", ["1010", "1001", "1100", "1011"], "1010"),
+        ("What is the deepest ocean trench on Earth?", ["Mariana Trench", "Tonga Trench", "Java Trench", "Puerto Rico Trench"], "Mariana Trench"),
+        ("What is the capital of Iceland?", ["Reykjavik", "Oslo", "Helsinki", "Tallinn"], "Reykjavik"),
+        ("In what year did World War I begin?", ["1914", "1918", "1939", "1905"], "1914"),
+        ("What is the rarest human blood type?", ["AB negative", "O negative", "B negative", "A negative"], "AB negative"),
+        ("The chemical symbol Fe stands for which element?", ["Iron", "Lead", "Fluorine", "Zinc"], "Iron"),
+        ("Which planet has the longest day?", ["Venus", "Mercury", "Jupiter", "Neptune"], "Venus"),
+        ("What is the hardest naturally occurring substance?", ["Diamond", "Quartz", "Titanium", "Obsidian"], "Diamond"),
+        ("What is the largest organ of the human body?", ["Skin", "Liver", "Heart", "Brain"], "Skin"),
+        ("Who developed the theory of general relativity?", ["Albert Einstein", "Isaac Newton", "Niels Bohr", "Galileo Galilei"], "Albert Einstein"),
+        ("The mitochondria is known as the what of the cell?", ["Powerhouse", "Brain", "Skeleton", "Skin"], "Powerhouse"),
+        ("How many squares are on a standard chessboard?", ["64", "72", "56", "48"], "64"),
+    ],
+}
 
 RIDDLES = [
     ("I speak without a mouth and hear without ears. I have no body, but I come alive with wind. What am I?", ["echo"]),
@@ -131,15 +178,31 @@ class Minigames(commands.Cog):
     # Each returns (error, view): the caller sends the view with its
     # intro text and stores the sent message on view.message.
 
-    def start_quiz(self, guild_id: int, user):
+    def start_quiz(self, guild_id: int, user, tier: str | None = None):
+        """No tier: hand back the difficulty pick card (the cooldown is
+        only checked, not stamped — picking is free). With a tier,
+        serve the question straight away."""
+        if is_restricted(guild_id, user.id):
+            return restriction_text(guild_id, user.id), None
+        left = self._cooldown_left(guild_id, user.id, "quiz", SOLO_COOLDOWN)
+        if left:
+            return self.cooldown_text("quiz", left), None
+        if tier is None:
+            return None, DifficultyView(self, self._ctx(guild_id, user))
+        return self.serve_quiz(guild_id, user, tier)
+
+    def serve_quiz(self, guild_id: int, user, tier: str):
+        """Stamp the cooldown and deal a question from the tier's pool.
+        Called by the direct paths and by the difficulty pick itself,
+        so the checks run here too in case the state moved on."""
         if is_restricted(guild_id, user.id):
             return restriction_text(guild_id, user.id), None
         left = self._cooldown_left(guild_id, user.id, "quiz", SOLO_COOLDOWN)
         if left:
             return self.cooldown_text("quiz", left), None
         self._stamp(guild_id, user.id, "quiz")
-        question, options, answer = secrets.choice(QUIZ_QUESTIONS)
-        return None, QuizView(self, self._ctx(guild_id, user), question, options, answer)
+        question, options, answer = secrets.choice(QUIZ_BANK[tier])
+        return None, QuizView(self, self._ctx(guild_id, user), tier, question, options, answer)
 
     def start_riddle(self, guild_id: int, user):
         if is_restricted(guild_id, user.id):
@@ -172,13 +235,24 @@ class Minigames(commands.Cog):
     # ---------- quiz ----------
 
     @app_commands.command(name="quiz", description="Answer a trivia question under a time limit for AHC")
-    async def quiz(self, interaction: discord.Interaction):
-        err, view = self.start_quiz(interaction.guild_id, interaction.user)
+    @app_commands.choices(difficulty=[
+        app_commands.Choice(name="Easy — 50 AHC, 20 seconds", value="easy"),
+        app_commands.Choice(name="Medium — 100 AHC, 15 seconds", value="medium"),
+        app_commands.Choice(name="Hard — 250 AHC, 10 seconds", value="hard"),
+    ])
+    async def quiz(self, interaction: discord.Interaction,
+                   difficulty: app_commands.Choice[str] | None = None):
+        tier = difficulty.value if difficulty is not None else None
+        err, view = self.start_quiz(interaction.guild_id, interaction.user, tier)
         if err:
             return await interaction.response.send_message(embed=ui.result(err, refused=True), ephemeral=True)
-        await interaction.response.send_message(embed=view.embed(), view=view)
+        if isinstance(view, DifficultyView):
+            await interaction.response.send_message(embed=quiz_pick_embed(), view=view)
+        else:
+            await interaction.response.send_message(embed=view.embed(), view=view)
         view.message = await interaction.original_response()
-        view.start_timer()
+        if isinstance(view, QuizView):
+            view.start_timer()
 
     # ---------- riddle ----------
 
@@ -187,8 +261,9 @@ class Minigames(commands.Cog):
         err, view = self.start_riddle(interaction.guild_id, interaction.user)
         if err:
             return await interaction.response.send_message(embed=ui.result(err, refused=True), ephemeral=True)
-        await interaction.response.send_message(view.text(), view=view)
+        await interaction.response.send_message(embed=view.embed(), view=view)
         view.message = await interaction.original_response()
+        view.start_timer()
 
     # ---------- reaction ----------
 
@@ -216,18 +291,122 @@ class Minigames(commands.Cog):
 
 # ---------------- quiz ----------------
 
-class QuizView(discord.ui.View):
-    def __init__(self, cog: Minigames, interaction: discord.Interaction, question: str, options: list[str], answer: str):
-        super().__init__(timeout=QUIZ_TIME)
+class _Countdown:
+    """Visible-countdown plumbing shared by the timed minigame cards:
+    a monotonic deadline plus a background task that re-renders the
+    card as its time bar drains. The view's own timeout still owns
+    the final time-up edit; this only keeps the clock on screen.
+    The host view provides `settled`, `message` and `embed()`."""
+
+    _deadline: float | None = None
+    _timer_task: asyncio.Task | None = None
+
+    def _seconds_left(self, total: int) -> int:
+        if self._deadline is None:
+            return total
+        return max(0, round(self._deadline - time.monotonic()))
+
+    @staticmethod
+    def _bar(left: int, total: int) -> str:
+        filled = max(0, min(10, round(left / total * 10))) if total else 0
+        return "█" * filled + "░" * (10 - filled)
+
+    def _begin_countdown(self, total: int, interval: int):
+        if self._timer_task is not None or self.message is None:
+            return
+        self._deadline = time.monotonic() + total
+        self._timer_task = asyncio.ensure_future(self._tick(total, interval))
+
+    async def _tick(self, total: int, interval: int):
+        try:
+            while not self.settled:
+                await asyncio.sleep(interval)
+                if self.settled or self._seconds_left(total) <= 0:
+                    return
+                try:
+                    await self.message.edit(embed=self.embed(), view=self)
+                except discord.HTTPException:
+                    return
+        except asyncio.CancelledError:
+            pass
+
+
+def quiz_pick_embed() -> discord.Embed:
+    """The difficulty pick card: what each tier pays and how long it
+    gives, so the choice is an informed gamble."""
+    e = ui.embed(title="❓ Quiz — pick your difficulty")
+    lines = [f"**{spec['label']}** — pays {ui.money(spec['reward'])}, {spec['time']} seconds to answer"
+             for spec in QUIZ_TIERS.values()]
+    e.description = "\n".join(lines) + "\n\nHarder questions, bigger prize, less time."
+    return e
+
+
+class DifficultyView(discord.ui.View):
+    """The quiz difficulty pick: three buttons, one per tier. Picking
+    one deals the question into the same message; letting it sit for
+    30 seconds just retires the buttons, no cooldown burned."""
+
+    def __init__(self, cog: Minigames, interaction: discord.Interaction):
+        super().__init__(timeout=30)
         self.cog = cog
         self.guild_id = interaction.guild_id
         self.user_id = interaction.user.id
+        self.message: discord.Message | None = None
+        styles = {"easy": discord.ButtonStyle.secondary,
+                  "medium": discord.ButtonStyle.primary,
+                  "hard": discord.ButtonStyle.danger}
+        for tier, spec in QUIZ_TIERS.items():
+            btn = discord.ui.Button(label=f"{spec['label']} · {spec['reward']:,} {CODE}",
+                                    style=styles[tier])
+            btn.callback = self._make_callback(tier)
+            self.add_item(btn)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.user_id:
+            await interaction.response.send_message(
+                embed=ui.result("This isn't your quiz — start your own with /quiz.", refused=True),
+                ephemeral=True)
+            return False
+        return True
+
+    def _make_callback(self, tier: str):
+        async def cb(interaction: discord.Interaction):
+            err, qview = self.cog.serve_quiz(self.guild_id, interaction.user, tier)
+            if err:
+                await interaction.response.send_message(
+                    embed=ui.result(err, refused=True), ephemeral=True)
+                return
+            self.stop()
+            await interaction.response.edit_message(embed=qview.embed(), view=qview)
+            qview.message = interaction.message
+            qview.start_timer()
+        return cb
+
+    async def on_timeout(self):
+        for child in self.children:
+            child.disabled = True
+        if self.message is not None:
+            try:
+                await self.message.edit(view=self)
+            except discord.HTTPException:
+                pass
+
+
+class QuizView(_Countdown, discord.ui.View):
+    def __init__(self, cog: Minigames, interaction: discord.Interaction, tier: str,
+                 question: str, options: list[str], answer: str):
+        spec = QUIZ_TIERS[tier]
+        super().__init__(timeout=spec["time"])
+        self.cog = cog
+        self.guild_id = interaction.guild_id
+        self.user_id = interaction.user.id
+        self.tier = tier
+        self.reward = spec["reward"]
+        self.time_limit = spec["time"]
         self.question = question
         self.answer = answer
         self.settled = False
         self.message: discord.Message | None = None
-        self._deadline: float | None = None
-        self._timer_task: asyncio.Task | None = None
         shuffled = list(options)
         random.shuffle(shuffled)
         for opt in shuffled:
@@ -236,49 +415,24 @@ class QuizView(discord.ui.View):
             self.add_item(btn)
 
     def embed(self, result: str = "", state: str = "open") -> discord.Embed:
-        """The quiz as a designed card: the question up top, the prize
-        under it, and while the clock runs a draining time bar so the
-        limit is visible instead of just stated. Settled states swap
-        the bar for the result line and take the state's color."""
+        """The quiz as a designed card: tier and question up top, the
+        prize under it, and while the clock runs a draining time bar
+        so the limit is visible instead of just stated. Settled
+        states swap the bar for the result line and take its color."""
         color = ui.SUCCESS if state == "won" else ui.ERROR if state in ("wrong", "timeout") else ui.ACCENT
-        e = ui.embed(title="❓ Quiz", color=color)
-        e.description = f"**{self.question}**\n\nCorrect answer pays **{QUIZ_REWARD:,}** {CODE}."
+        e = ui.embed(title=f"❓ Quiz — {QUIZ_TIERS[self.tier]['label']}", color=color)
+        e.description = f"**{self.question}**\n\nCorrect answer pays **{self.reward:,}** {CODE}."
         if result:
             e.description += f"\n\n{result}"
         if state == "open":
-            left = self._seconds_left()
-            filled = max(0, min(10, round(left / QUIZ_TIME * 10))) if QUIZ_TIME else 0
-            bar = "█" * filled + "░" * (10 - filled)
-            e.add_field(name="⏳ Time left", value=f"{bar}  **{left}s**", inline=False)
+            left = self._seconds_left(self.time_limit)
+            e.add_field(name="⏳ Time left",
+                        value=f"{self._bar(left, self.time_limit)}  **{left}s**",
+                        inline=False)
         return e
 
-    def _seconds_left(self) -> int:
-        if self._deadline is None:
-            return QUIZ_TIME
-        return max(0, round(self._deadline - time.monotonic()))
-
     def start_timer(self):
-        """Begin the visible countdown once the message exists: the
-        card re-renders every few seconds with the bar draining, and
-        stops the moment the quiz settles. The view's own timeout
-        still owns the final time-up edit."""
-        if self._timer_task is not None or self.message is None:
-            return
-        self._deadline = time.monotonic() + QUIZ_TIME
-        self._timer_task = asyncio.ensure_future(self._tick())
-
-    async def _tick(self):
-        try:
-            while not self.settled:
-                await asyncio.sleep(3)
-                if self.settled or self._seconds_left() <= 0:
-                    return
-                try:
-                    await self.message.edit(embed=self.embed(), view=self)
-                except discord.HTTPException:
-                    return
-        except asyncio.CancelledError:
-            pass
+        self._begin_countdown(self.time_limit, 3)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.user_id:
@@ -299,8 +453,8 @@ class QuizView(discord.ui.View):
                     child.style = discord.ButtonStyle.danger
             self.stop()
             if opt == self.answer:
-                _pay(self.guild_id, self.user_id, QUIZ_REWARD)
-                result = f"✅ **Correct!** You won **{QUIZ_REWARD:,}** {CODE}."
+                _pay(self.guild_id, self.user_id, self.reward)
+                result = f"✅ **Correct!** You won **{self.reward:,}** {CODE}."
                 await interaction.response.edit_message(embed=self.embed(result, "won"), view=self)
             else:
                 result = f"❌ Wrong — the answer was **{self.answer}**."
@@ -335,7 +489,7 @@ class RiddleModal(discord.ui.Modal, title="Your answer"):
         await self.view_ref.submit_answer(interaction, str(self.guess))
 
 
-class RiddleView(discord.ui.View):
+class RiddleView(_Countdown, discord.ui.View):
     def __init__(self, cog: Minigames, interaction: discord.Interaction, riddle_text: str, answers: list[str]):
         super().__init__(timeout=RIDDLE_TIME)
         self.cog = cog
@@ -346,9 +500,26 @@ class RiddleView(discord.ui.View):
         self.settled = False
         self.message: discord.Message | None = None
 
-    def text(self, result: str = "") -> str:
-        base = f"🧩 **Riddle** — {self.riddle_text}\nPress **Answer** and type yours. Correct pays **{RIDDLE_REWARD:,}** {CODE}."
-        return base + (f"\n\n{result}" if result else "")
+    def embed(self, result: str = "", state: str = "open") -> discord.Embed:
+        """The riddle as a designed card, same treatment as the quiz:
+        the riddle set apart in italics, how to answer under it, and
+        a draining time bar while the clock runs."""
+        color = ui.SUCCESS if state == "won" else ui.ERROR if state in ("wrong", "timeout") else ui.ACCENT
+        e = ui.embed(title="🧩 Riddle", color=color)
+        e.description = (f"*{self.riddle_text}*\n\nPress **Answer** and type yours. "
+                         f"Correct pays **{RIDDLE_REWARD:,}** {CODE}.")
+        if result:
+            e.description += f"\n\n{result}"
+        if state == "open":
+            left = self._seconds_left(RIDDLE_TIME)
+            clock = f"{left // 60}m {left % 60:02d}s" if left >= 60 else f"{left}s"
+            e.add_field(name="⏳ Time left",
+                        value=f"{self._bar(left, RIDDLE_TIME)}  **{clock}**",
+                        inline=False)
+        return e
+
+    def start_timer(self):
+        self._begin_countdown(RIDDLE_TIME, 10)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.user_id:
@@ -371,9 +542,16 @@ class RiddleView(discord.ui.View):
         if _norm(guess) in {_norm(a) for a in self.answers}:
             _pay(self.guild_id, self.user_id, RIDDLE_REWARD)
             result = f"✅ **Correct!** It was **{self.answers[0]}**. You won **{RIDDLE_REWARD:,}** {CODE}."
+            state = "won"
         else:
             result = f"❌ Not quite — the answer was **{self.answers[0]}**."
-        await interaction.response.send_message(self.text(result))
+            state = "wrong"
+        await interaction.response.defer()
+        if self.message is not None:
+            try:
+                await self.message.edit(embed=self.embed(result, state), view=self)
+            except discord.HTTPException:
+                pass
 
     async def on_timeout(self):
         if self.settled:
@@ -383,7 +561,9 @@ class RiddleView(discord.ui.View):
             child.disabled = True
         if self.message is not None:
             try:
-                await self.message.edit(content=self.text(f"⏰ Time's up — the answer was **{self.answers[0]}**."), view=self)
+                await self.message.edit(
+                    embed=self.embed(f"⏰ Time's up — the answer was **{self.answers[0]}**.", "timeout"),
+                    view=self)
             except discord.HTTPException:
                 pass
 

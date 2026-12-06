@@ -25,7 +25,7 @@ from core.prefix import canonical, parse
 from cogs.catalogue import CatalogueView, parse_query
 from cogs.gambling import (dice_frames, highlow_frames, roulette_frames,
                            roulette_label, slots_frames)
-from cogs.minigames import TICTACTOE_PRIZE
+from cogs.minigames import QUIZ_TIERS, TICTACTOE_PRIZE, DifficultyView, QuizView, quiz_pick_embed
 from cogs.rpg import RecruitView, ShopView
 from cogs.shop import CATEGORIES
 from cogs.trading import parse_trade_spec
@@ -421,12 +421,17 @@ class Prefix(commands.Cog):
         games = self.bot.get_cog("Minigames")
         if games is None:
             return
-        err, view = games.start_quiz(message.guild.id, message.author)
+        tier = args[0].lower() if args and args[0].lower() in QUIZ_TIERS else None
+        err, view = games.start_quiz(message.guild.id, message.author, tier)
         if err:
             return await self._error(message, err)
-        sent = await message.reply(embed=view.embed(), view=view, mention_author=False)
+        if isinstance(view, DifficultyView):
+            sent = await message.reply(embed=quiz_pick_embed(), view=view, mention_author=False)
+        else:
+            sent = await message.reply(embed=view.embed(), view=view, mention_author=False)
         view.message = sent
-        view.start_timer()
+        if isinstance(view, QuizView):
+            view.start_timer()
 
     async def cmd_riddle(self, message: discord.Message, args: list[str]):
         games = self.bot.get_cog("Minigames")
@@ -435,8 +440,9 @@ class Prefix(commands.Cog):
         err, view = games.start_riddle(message.guild.id, message.author)
         if err:
             return await self._error(message, err)
-        sent = await message.reply(view.text(), view=view, mention_author=False)
+        sent = await message.reply(embed=view.embed(), view=view, mention_author=False)
         view.message = sent
+        view.start_timer()
 
     async def cmd_reaction(self, message: discord.Message, args: list[str]):
         games = self.bot.get_cog("Minigames")
