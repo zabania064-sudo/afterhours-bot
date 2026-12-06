@@ -166,8 +166,7 @@ class Shop(commands.Cog):
 
     # The board's table columns: (header, width, align). Names ride as
     # plain text — a monospace table can't hold clickable mentions.
-    _BOARD_COLUMNS = [("ID", 6), ("Buyer", 16), ("Item", 18),
-                      ("Price", 12, "r"), ("Details", 24)]
+    _BOARD_COLUMNS = [("ID", 6), ("Buyer", 16), ("Item", 18)]
 
     async def _display_names(self, guild: discord.Guild, user_ids) -> dict:
         """user_id → display name for board tables. Falls back to the
@@ -196,9 +195,7 @@ class Shop(commands.Cog):
                 item = ITEMS.get(req["item_id"], {}).get("name", req["item_id"])
                 rows.append((f"#{req['id']}",
                              names.get(req["user_id"], f"User {req['user_id']}"),
-                             item,
-                             f"{req['price']:,} {CODE}",
-                             req["details"] or "—"))
+                             item))
             block, hidden = ui.table(self._BOARD_COLUMNS, rows)
             embed.description = block
             if hidden:
