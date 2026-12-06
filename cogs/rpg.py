@@ -1174,10 +1174,14 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         speaker, portrait, line = self._guild_hall(guild_id, member.id)
         speaker_name = ("The Guild Master" if speaker == "guildmaster"
                         else "The Desk Clerk")
-        embed.set_author(name=f"❖ The Guild Hall — {speaker_name}",
+        embed.set_author(name="❖ The Guild Hall",
                          icon_url=f"attachment://{portrait}")
-        embed.description = (f"> *\"{line}\"*\n\n★ ═══════════════════ ★\n\n"
-                             + (embed.description or ""))
+        # The line rides as the first field, not the description: fields
+        # span the card's full width, so the quote never squeezes into
+        # the narrow column beside the sprite thumbnail, and the card
+        # keeps its own single divider further down.
+        embed.insert_field_at(0, name=speaker_name,
+                              value=f"> *\"{line}\"*", inline=False)
         return [embed], False
 
     def profile_files(self, guild_id: int, user_id: int) -> list:
