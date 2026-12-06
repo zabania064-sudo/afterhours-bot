@@ -155,7 +155,7 @@ Grimm ordered the build on 2026-12-06 so he can test early. The pending 547-chec
 ### The Hero's Diary — narrative text (written by Myu, placed in the book)
 
 Opening page:
-"If you are reading this, the book has chosen your hands after mine. I wrote what I did in plain words, so a stranger could walk the same road. But know this: the book remembers the reader. What you have already done, it will not say in words."
+"If you are reading this, the book has chosen your hands after mine. I wrote what I did in plain words, so a stranger could walk the same road. But know this: the book remembers the reader. What you have already done, it will not say in words. For two hundred years the realm has known peace, ever since I drove him under. That peace is spent, and he has come again. And know this: when he is driven back, the peace he leaves behind lasts two hundred years, no longer. The circle always comes due." (Grimm, 2026-12-06: the 200 years IS the cooldown told as lore, 200 in-world years = 2 real months.)
 
 Passage 1 — Slimes, 200 (batch 1):
 Plain: "For a season I killed slimes in the wet fields, day and night, until my arms forgot how to tremble. The last tally I carved on my door was two hundred. He breaks bodies first. Mine would not break."
@@ -182,5 +182,5 @@ Plain: "Before the end I raised up a companion stronger than the war itself, blo
 Sealed: "ᚲᚾᛗᛈᚨᚾᛁᚾᚾ ⁂ ᛖᛈᛁᚲ ᛒᛚᚾᚾᛞ ☽ ᚨᛚᚾᚾᛖ ᚨᛏ ᛏᚺᛖ ᛞᚾᚾᚱ †"
 
 Final page — the summoning:
-"I called him myself. I went down alone to the drowned chapel beneath the town, where the old circle sleeps under black water, the ground where he was banished. I set the Knight's steel at the heart of the circle. I read my deeds aloud to the dark, every one of them, holding nothing back, because the circle weighs a man by what he has actually done. What I carried: the Knight's blade and armor, three red vials, and nothing I was not willing to lose. Then I spoke his name backwards, and the floor of the world opened."
+"I called him myself. I went down alone to the drowned chapel beneath the town, where the old circle sleeps under black water, the ground where he was banished. I set the Knight's steel at the heart of the circle. I read my deeds aloud to the dark, every one of them, holding nothing back, because the circle weighs a man by what he has actually done. What I carried: the Knight's blade and armor, three red vials, and nothing I was not willing to lose. I have given my life to banish him, but I cannot guarantee his death, and I cannot guarantee he will not return. Then I spoke his name backwards, and the floor of the world opened."
 (The backwards-name line is the glyph-sealed final line until all requirements are complete; then it renders plain and the summon opens.)

@@ -311,7 +311,10 @@ def shopkeeper_lore(batch: int, diary_owned: bool, day_of_year: int) -> str:
 DIARY_OPENING = (
     "If you are reading this, the book has chosen your hands after mine. I wrote what I did "
     "in plain words, so a stranger could walk the same road. But know this: the book remembers "
-    "the reader. What you have already done, it will not say in words."
+    "the reader. What you have already done, it will not say in words. For two hundred "
+    "years the realm has known peace, ever since I drove him under. That peace is spent, "
+    "and he has come again. And know this: when he is driven back, the peace he leaves "
+    "behind lasts two hundred years, no longer. The circle always comes due."
 )
 
 # (gate_id, plain passage, sealed passage) — the sealed text is the
@@ -353,7 +356,8 @@ DIARY_FINAL_BODY = (
     "Knight's steel at the heart of the circle. I read my deeds aloud to the dark, every "
     "one of them, holding nothing back, because the circle weighs a man by what he has "
     "actually done. What I carried: the Knight's blade and armor, three red vials, and "
-    "nothing I was not willing to lose."
+    "nothing I was not willing to lose. I have given my life to banish him, but I cannot "
+    "guarantee his death, and I cannot guarantee he will not return."
 )
 DIARY_FINAL_LINE_PLAIN = "Then I spoke his name backwards, and the floor of the world opened."
 DIARY_FINAL_LINE_SEALED = "ᚾᚨᛗᛖ ⁂ ᛒᚨᚲᚲᚹᚨᚱᛞᛋ ☽ ᛏᚺᛖ ᚠᛚᚾᚾᚱ ᚾᛈᛖᚾᛋ †"
