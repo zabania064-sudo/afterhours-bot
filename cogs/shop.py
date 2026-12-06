@@ -276,7 +276,23 @@ class Shop(commands.Cog):
                 mode = "staff approval" if item["kind"] == "request" or item.get("request") else "instant"
                 lines.append(f"**{item['name']}** — {item['price']:,} {CODE} ({mode})\n{item['description']}")
             if lines:
-                embed.add_field(name=cat, value="\n\n".join(lines), inline=False)
+                # Discord caps a field value at 1024 characters. A grown
+                # category (Rings hit 1,987 after the marriage catalogue
+                # landed) gets split into continuation fields instead of
+                # letting Discord reject the whole shop with a 400.
+                chunks, current = [], ""
+                for line in lines:
+                    candidate = f"{current}\n\n{line}" if current else line
+                    if len(candidate) > 1000 and current:
+                        chunks.append(current)
+                        current = line
+                    else:
+                        current = candidate
+                if current:
+                    chunks.append(current)
+                for index, chunk in enumerate(chunks):
+                    name = cat if index == 0 else f"{cat} (cont.)"
+                    embed.add_field(name=name, value=chunk, inline=False)
         embed.set_footer(text="Buy with /buy — some items ask for details, e.g. /buy personal_role details: Night Owl")
         return embed
 
