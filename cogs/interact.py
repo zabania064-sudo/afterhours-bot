@@ -2,10 +2,14 @@
 (/kiss, /hug, /slap, /dance, ...) with a random anime GIF each and a
 running counter per (actor, target, action).
 
-GIF sources live in config.json's interact section: nekos.best for most
-actions, waifu.pics for bonk and bully; iloveu borrows the kiss pool.
-A dead GIF service is a clean refusal, never a crash, and the same GIF
-never repeats twice in a row for one action in one guild.
+GIF sources live in config.json's interact section: nekos.best for
+nearly every action; bully still points at waifu.pics with a nekos
+baka fallback (waifu.pics died on 2026-12-06 and took bonk with it —
+bonk moved to nekos outright, which has the endpoint). iloveu borrows
+the kiss pool. A spec's optional fallback is tried whenever its
+primary source returns nothing. A dead GIF service is a clean
+refusal, never a crash, and the same GIF never repeats twice in a row
+for one action in one guild.
 """
 import discord
 from discord import app_commands
@@ -70,12 +74,19 @@ class Interact(commands.Cog):
             return None
         return url if isinstance(url, str) and url.startswith("http") else None
 
-    async def _fetch_gif(self, action: str, spec: dict) -> str | None:
-        base = WAIFU_URL if spec["source"] == "waifu" else NEKOS_URL
-        payload = await http.fetch_json(base + spec["endpoint"], timeout=6)
+    async def _fetch_from(self, source: str, endpoint: str) -> str | None:
+        base = WAIFU_URL if source == "waifu" else NEKOS_URL
+        payload = await http.fetch_json(base + endpoint, timeout=6)
         if payload is None:
             return None
-        return self.extract_url(spec["source"], payload)
+        return self.extract_url(source, payload)
+
+    async def _fetch_gif(self, action: str, spec: dict) -> str | None:
+        url = await self._fetch_from(spec["source"], spec["endpoint"])
+        if url is None and spec.get("fallback"):
+            fallback = spec["fallback"]
+            url = await self._fetch_from(fallback["source"], fallback["endpoint"])
+        return url
 
     # ---------- the engine (slash + prefix) ----------
 

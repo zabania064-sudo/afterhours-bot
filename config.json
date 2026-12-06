@@ -1002,7 +1002,7 @@
           "verb": "kicked"
         },
         "bonk": {
-          "source": "waifu",
+          "source": "nekos",
           "endpoint": "bonk",
           "emoji": "\ud83d\udd28",
           "verb": "bonked"
@@ -1016,6 +1016,7 @@
         "bully": {
           "source": "waifu",
           "endpoint": "bully",
+          "fallback": {"source": "nekos", "endpoint": "baka"},
           "emoji": "\ud83d\ude08",
           "verb": "bullied"
         },

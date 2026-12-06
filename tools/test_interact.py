@@ -22,6 +22,7 @@ db.DB_PATH = Path(SCRATCH) / "test.db"
 
 from core.config import CONFIG  # noqa: E402
 from core.prefix import canonical, is_command  # noqa: E402
+from core import http  # noqa: E402
 from cogs.interact import Interact  # noqa: E402
 
 G = 333
@@ -46,8 +47,8 @@ def main():
     check("28 actions configured", len(ACTIONS) == 28, str(len(ACTIONS)))
     check("solo set matches the brief",
           {a for a, s in ACTIONS.items() if s.get("solo")} == SOLO)
-    check("bonk + bully come from waifu.pics",
-          ACTIONS["bonk"]["source"] == "waifu" and ACTIONS["bully"]["source"] == "waifu")
+    check("bully comes from waifu.pics, bonk moved to nekos",
+          ACTIONS["bully"]["source"] == "waifu" and ACTIONS["bonk"]["source"] == "nekos")
     check("everything else comes from nekos.best",
           all(s["source"] == "nekos" for a, s in ACTIONS.items() if a not in ("bonk", "bully")))
     check("iloveu borrows the kiss pool", ACTIONS["iloveu"]["endpoint"] == "kiss")
@@ -120,6 +121,25 @@ def main():
         check("a dead GIF service is a clean refusal, not a crash",
               embed is None and "hiccup" in err.lower(), str(err))
         check("failed fetches don't bump", db.interact_count(G, A.id, B.id, "kiss") == 0)
+
+        cog4 = Interact(None)
+        real_fetch = http.fetch_json
+
+        async def waifu_down(url, timeout=6):
+            if "waifu.pics" in url:
+                return None
+            return {"results": [{"url": "https://gif/fallback"}]}
+
+        http.fetch_json = waifu_down
+        try:
+            url = await cog4._fetch_gif("bully", ACTIONS["bully"])
+        finally:
+            http.fetch_json = real_fetch
+        check("a dead primary source falls back to the configured pool",
+              url == "https://gif/fallback", str(url))
+        check("bonk rides nekos now, bully keeps a fallback",
+              ACTIONS["bonk"]["source"] == "nekos"
+              and ACTIONS["bully"].get("fallback", {}).get("endpoint") == "baka")
 
         cog3 = Interact(None)
         seq = iter(["https://gif/same", "https://gif/same", "https://gif/new"])
