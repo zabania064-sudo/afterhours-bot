@@ -1474,10 +1474,14 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
     # ===== TEMPORARY TEST TOOLS (Grimm, 2026-12-06) — delete this whole block before launch =====
 
     async def _test_gate(self, interaction: discord.Interaction) -> bool:
-        """The test tools answer to the configured test owner, or to
-        the bot's owner when no test owner is set in config."""
+        """The test tools answer to the configured test owner (by user id
+        OR by username — nobody memorizes their numeric id), or to the
+        bot's application owner."""
         owner_id = CFG.get("test_owner_id") or 0
         if owner_id and interaction.user.id == owner_id:
+            return True
+        owner_name = (CFG.get("test_owner_username") or "").strip().lower()
+        if owner_name and interaction.user.name.lower() == owner_name:
             return True
         if self.bot is not None:
             try:
