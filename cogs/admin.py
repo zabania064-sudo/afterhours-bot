@@ -152,11 +152,15 @@ class Admin(commands.Cog):
             await interaction.response.send_message(
                 embed=ui.result("Amount must be positive.", refused=True), ephemeral=True)
             return
-        db.add_wallet(interaction.guild_id, member.id, amount)
+        # Given AHC lands in the member's BANK, same rule as /pay:
+        # credited through the effective-bank path so a merged
+        # couple's gift lands in the joint bank.
+        family.set_effective_bank(interaction.guild_id, member.id,
+                                  family.effective_bank(interaction.guild_id, member.id) + amount)
         embed = ui.embed(title="🎁 AHC given", color=ui.SUCCESS)
         ui.portrait(embed, member)
         ui.stats(embed, [("Amount", ui.money(amount)), ("Member", member.mention),
-                         ("New balance", ui.money(db.get_user(interaction.guild_id, member.id)["wallet"]))])
+                         ("New bank balance", ui.money(family.effective_bank(interaction.guild_id, member.id)))])
         await interaction.response.send_message(content=member.mention, embed=embed)
 
     @app_commands.command(name="take", description="[Staff] Remove AHC from a member's wallet")
