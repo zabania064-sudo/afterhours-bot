@@ -1696,6 +1696,38 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         await interaction.response.send_message(
             embed=ui.result(text, title="❖ Test batch"), ephemeral=True)
 
+    @app_commands.command(name="testmax", description="Owner test tool: jump your main character to a level")
+    @app_commands.describe(level="Target level 1-50; blank or 0 means max level")
+    async def testmax(self, interaction: discord.Interaction, level: int = 0):
+        if not await self._test_gate(interaction):
+            await interaction.response.send_message("Owner only.", ephemeral=True)
+            return
+        target = rpg_logic.LEVEL_CAP if level == 0 else level
+        if not 1 <= target <= rpg_logic.LEVEL_CAP:
+            await interaction.response.send_message(
+                embed=ui.result(f"Level runs 1 to {rpg_logic.LEVEL_CAP}.", refused=True),
+                ephemeral=True)
+            return
+        main = db.rpg_main_character(interaction.guild_id, interaction.user.id)
+        if main is None:
+            await interaction.response.send_message(
+                embed=ui.result("You have no main character yet. Start with /rpg start.",
+                                refused=True), ephemeral=True)
+            return
+        db.rpg_update_character(main["id"], level=target, xp=0)
+        main = db.rpg_main_character(interaction.guild_id, interaction.user.id)
+        state = db.rpg_get_state(interaction.guild_id, interaction.user.id)
+        stats = self._stats(interaction.guild_id, interaction.user.id, main,
+                            state["worn_title"])
+        db.rpg_update_character(main["id"], hp=float(stats["hp"]), hp_at=_now())
+        await interaction.response.send_message(
+            embed=ui.result(
+                f"Main character set to level **{target}** at full HP "
+                f"({stats['hp']:,} HP). Party slots follow the level automatically. "
+                "Run /rpg profile to see the screen for that tier. "
+                "Test jump only; lower it again with the same command.",
+                title="❖ Test max"), ephemeral=True)
+
     # ===== END TEMPORARY TEST TOOLS =====
 
 
