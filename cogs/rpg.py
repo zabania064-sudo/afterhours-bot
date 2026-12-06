@@ -1143,16 +1143,6 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
             sealed = sum(1 for done in rpg_logic.gate_status(snap).values() if done)
         return rpg_logic.guild_hall_for(datetime.date.today(), sealed)
 
-    def guild_hall_embed(self, guild_id: int, user_id: int) -> discord.Embed:
-        """The Guild Hall card: the on-duty speaker's portrait as the
-        image, their line as a blockquote, the speaker in the footer."""
-        speaker, portrait, line = self._guild_hall(guild_id, user_id)
-        embed = ui.embed(title="❖ The Guild Hall", description=f"> *\"{line}\"*")
-        embed.set_thumbnail(url=f"attachment://{portrait}")
-        embed.set_footer(text="The Guild Master" if speaker == "guildmaster"
-                         else "The Desk Clerk")
-        return embed
-
     def registration_embed(self) -> discord.Embed:
         """The one-time welcome a new adventurer gets after picking a
         class: Rank E, the party slots, the board, the market, the
@@ -1172,19 +1162,29 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         return embed
 
     def profile_embeds(self, guild_id: int, member):
-        """([guild hall embed, adventure embed], refused): the profile
-        is two cards in one message, the hall on top, the adventure
-        card below. Callers attach profile_files() (both pictures)."""
+        """([profile embed], refused): ONE card (Grimm, 2026-12-06):
+        the Guild Hall rides at the top of the adventure card itself —
+        the on-duty speaker's portrait as the small author icon, their
+        line as a blockquote above the divider — and the character's
+        sprite keeps the thumbnail. Callers attach profile_files()
+        (both pictures)."""
         embed, refused = self.profile_embed(guild_id, member)
         if refused:
             return [embed], True
-        return [self.guild_hall_embed(guild_id, member.id), embed], False
+        speaker, portrait, line = self._guild_hall(guild_id, member.id)
+        speaker_name = ("The Guild Master" if speaker == "guildmaster"
+                        else "The Desk Clerk")
+        embed.set_author(name=f"❖ The Guild Hall — {speaker_name}",
+                         icon_url=f"attachment://{portrait}")
+        embed.description = (f"> *\"{line}\"*\n\n★ ═══════════════════ ★\n\n"
+                             + (embed.description or ""))
+        return [embed], False
 
     def profile_files(self, guild_id: int, user_id: int) -> list:
-        """Both pictures the two-card profile needs: the hall speaker's
-        portrait for the Guild Hall embed, and the main character's
-        class sprite for the adventure card's thumbnail. Empty when
-        there is no character yet."""
+        """Both pictures the one-card profile needs: the hall speaker's
+        portrait for the author icon, and the main character's class
+        sprite for the thumbnail. Empty when there is no character
+        yet."""
         main = db.rpg_main_character(guild_id, user_id)
         if main is None:
             return []
