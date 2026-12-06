@@ -1161,33 +1161,33 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         embed.set_footer(text="The Guild Master")
         return embed
 
+    def guild_hall_embed(self, guild_id: int, user_id: int) -> discord.Embed:
+        """The Guild Hall card (Grimm, 2026-12-06): its own card in the
+        same message as the adventure, so the speaker's narrative gets
+        the full width to breathe and the adventure's sprite can sit
+        at the adventure's own title line. The portrait rides as the
+        small author icon; the line is a blockquote under the
+        speaker's name."""
+        speaker, portrait, line = self._guild_hall(guild_id, user_id)
+        speaker_name = ("The Guild Master" if speaker == "guildmaster"
+                        else "The Desk Clerk")
+        embed = ui.embed(
+            description=f"**{speaker_name}**\n> *\"{line}\"*",
+            color=0xC19A3D)
+        embed.set_author(name="❖ The Guild Hall",
+                         icon_url=f"attachment://{portrait}")
+        return embed
+
     def profile_embeds(self, guild_id: int, member):
-        """([profile embed], refused): ONE card (Grimm, 2026-12-06):
-        the on-duty speaker's portrait as the small author icon, their
-        narrative opening the card in the title's place, a ===== rule,
-        then the adventure lowered beneath it. The character's sprite
-        keeps the thumbnail. Callers attach profile_files() (both
+        """([guild hall embed, adventure embed], refused): two cards,
+        one message (Grimm, 2026-12-06): the hall on top with its
+        narrative at full width, the adventure below with the sprite
+        at its title line. Callers attach profile_files() (both
         pictures)."""
         embed, refused = self.profile_embed(guild_id, member)
         if refused:
             return [embed], True
-        speaker, portrait, line = self._guild_hall(guild_id, member.id)
-        speaker_name = ("The Guild Master" if speaker == "guildmaster"
-                        else "The Desk Clerk")
-        embed.set_author(name="❖ The Guild Hall",
-                         icon_url=f"attachment://{portrait}")
-        # The narrative takes the title's place (Grimm, 2026-12-06):
-        # the speaker's line opens the card, a ===== rule separates it
-        # from the adventure, and the profile proper (its old title
-        # demoted to a bold section head) sits lowered beneath. The
-        # sprite keeps the thumbnail, top right beside the narrative.
-        adventure_title = embed.title
-        embed.title = None
-        embed.description = (
-            f"**{speaker_name}**\n> *\"{line}\"*\n\n"
-            "════════════════\n\n"
-            f"**{adventure_title}**\n" + (embed.description or ""))
-        return [embed], False
+        return [self.guild_hall_embed(guild_id, member.id), embed], False
 
     def profile_files(self, guild_id: int, user_id: int) -> list:
         """Both pictures the one-card profile needs: the hall speaker's
