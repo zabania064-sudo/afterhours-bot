@@ -397,8 +397,11 @@ def main():
     check("achievements embed builds", "achievements" in Achievements(None).achievements_embed(G, M, M.id).title)
     help_embed = Help(None).help_embed()
     prefix_fields = [f for f in help_embed.fields if f.name.startswith("⌨️")]
-    check("help lists the full prefix set", len(prefix_fields) == 1 and "ahc slots" in prefix_fields[0].value
-          and "ahc trade" in prefix_fields[0].value and "ahc buy" in prefix_fields[0].value)
+    prefix_text = " ".join(f.value for f in prefix_fields)
+    check("help lists the full prefix set across chunked fields",
+          len(prefix_fields) >= 1 and "ahc slots" in prefix_text
+          and "ahc trade" in prefix_text and "ahc buy" in prefix_text
+          and all(len(f.value) <= 1024 for f in prefix_fields))
     check("colors embed builds", Help(None).colors_embed().title.startswith("🎨"))
     check("shop embed builds", Shop(None).shop_embed(G).title == "🌙 After Hours Shop")
     check("shop embed filters to one category", len(Shop(None).shop_embed(G, CATEGORIES[0]).fields) == 1)
