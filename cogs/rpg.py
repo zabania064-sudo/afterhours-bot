@@ -1151,10 +1151,10 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         if forge_first:
             w_mult, a_mult = market["Weapons"], market["Armor"]
             if w_mult == a_mult:
-                line = "Fair prices at the forge today. Market's in a rare good mood."
+                line = "Fair prices at the forge today. The market is in a rare good mood."
             else:
                 dear, cheap = ("Steel", "armor") if w_mult > a_mult else ("Armor", "steel")
-                line = f"{dear}'s dear today, {cheap}'s cheap. Market's mood, not mine."
+                line = f"{dear} is dear today, and {cheap} is cheap. The market's mood, not mine."
             title, portrait = "❖ Bram's Forge", "blacksmith.png"
             vendor, categories = "blacksmith", ["Weapons", "Armor"]
         else:

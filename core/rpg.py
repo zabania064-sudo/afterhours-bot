@@ -49,13 +49,14 @@ KNIGHT_ARMOR = "rpg_knight_armor"
 # Vendor hint thresholds: cumulative lifetime purchases AT that vendor.
 HINT_THRESHOLDS = {"shopkeeper": (50, 80), "blacksmith": (30, 60)}
 SHOPKEEPER_HINTS = [
-    "did u know theres a fruit that can make u almost immortal?",
-    "ye that fruit can cure anything and give u insane stats, too bad no one knows where is it",
+    "Did you know there's a fruit that can make you almost immortal?",
+    "Aye, that fruit. They say it can cure anything, and grant you strength "
+    "beyond measure. Too bad no one knows where it is.",
 ]
 BLACKSMITH_HINTS = [
-    "They say the old hero carried something off that battlefield on his head. "
-    "Never seen the like in any forge since.",
-    "Whatever crown that was, no hammer made it. Some things aren't forged. They're taken.",
+    "They say the old hero walked off that battlefield with something on his head. "
+    "No forge has seen the like of it since.",
+    "Whatever that crown was, no hammer made it. Some things aren't forged. They're taken.",
 ]
 VENDOR_HINTS = {"shopkeeper": SHOPKEEPER_HINTS, "blacksmith": BLACKSMITH_HINTS}
 VENDOR_NAMES = {"shopkeeper": "Marlow", "blacksmith": "Bram"}
@@ -317,15 +318,15 @@ def shopkeeper_lore(batch: int, diary_owned: bool, day_of_year: int) -> str:
     loop until the book is found; the undead-month beat takes over
     while the third rotation runs."""
     if diary_owned:
-        return "Back again? The shelves are full and the market's the market. You know how it goes."
+        return "Back again? Shelves are full, and the market is the market. You know how it goes."
     if batch == 3:
-        return ("Word is a powerful undead's been spotted carrying a book. A book, on a corpse. "
-                "Wonder if it's the one I've been looking for.")
+        return ("Word is, a powerful undead has been spotted carrying a book. A book, on a "
+                "corpse. I wonder if it's the one I've been looking for.")
     if day_of_year % 2 == 0:
-        return ("Two hundred years ago a brave hero banished the Demon King from this realm, "
-                "all on his own. Lately the dead aren't staying in their graves. Makes a man think.")
+        return ("Two hundred years ago, a brave hero banished the Demon King from this realm, "
+                "all on his own. Lately the dead aren't staying in their graves. It makes a man think.")
     return ("If I had that hero's diary, I could tell you how he did it. "
-            "Book like that, a man could kill a king with it.")
+            "With a book like that, a man could kill a king.")
 
 
 # ---------- the worn book ----------
