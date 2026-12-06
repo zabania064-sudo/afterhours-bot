@@ -25,7 +25,7 @@ from core.prefix import canonical, parse
 from cogs.catalogue import CatalogueView, parse_query
 from cogs.gambling import (dice_frames, highlow_frames, roulette_frames,
                            roulette_label, slots_frames)
-from cogs.minigames import QUIZ_TIERS, TICTACTOE_PRIZE, DifficultyView, QuizView, quiz_pick_embed
+from cogs.minigames import QUIZ_TIERS, DifficultyView, QuizView, quiz_pick_embed
 from cogs.rpg import RecruitView, ShopView
 from cogs.shop import CATEGORIES
 from cogs.trading import parse_trade_spec
@@ -426,7 +426,8 @@ class Prefix(commands.Cog):
         if err:
             return await self._error(message, err)
         if isinstance(view, DifficultyView):
-            sent = await message.reply(embed=quiz_pick_embed(), view=view, mention_author=False)
+            sent = await message.reply(embed=quiz_pick_embed(games.tiers_for(message.guild.id)),
+                                       view=view, mention_author=False)
         else:
             sent = await message.reply(embed=view.embed(), view=view, mention_author=False)
         view.message = sent
@@ -468,7 +469,7 @@ class Prefix(commands.Cog):
             return await self._error(message, err)
         sent = await message.reply(
             f"🎮 {message.author.mention} challenges {opponent.mention} to **tic-tac-toe**! "
-            f"Winner takes **{TICTACTOE_PRIZE:,}** {CODE}.", view=view, mention_author=False)
+            f"Winner takes **{games.ttt_prize(message.guild.id):,}** {CODE}.", view=view, mention_author=False)
         view.message = sent
 
     # ---- info & social (phases 2 + 3) ----

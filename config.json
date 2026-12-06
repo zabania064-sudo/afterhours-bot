@@ -349,6 +349,9 @@
     "amount": 5000,
     "cooldown_seconds": 604800
   },
+  "profile": {
+    "rep_cooldown_seconds": 86400
+  },
   "minigames": {
     "solo_cooldown_seconds": 300,
     "quiz": {

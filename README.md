@@ -15,9 +15,14 @@ phases are live; a phase's commands don't exist in the server until it's approve
   (/balance, /deposit, /withdraw, /pay), **leveling** with level-up bonuses and
   automatic rank roles (Lvl 5 Regular → Lvl 100 Eternal Night), staff tools
   (/give, /take for event rewards, /setupranks), **live settings editing** —
-  /settings, /edit (cooldowns, reward amounts, XP rates, bet limits),
-  /editprice (shop prices), /resetsetting; edits are per-server, apply
-  instantly, and survive restarts (stored as overrides over config.json)
+  /settings (sectioned: Economy, Fishing & mining, Marriage & family,
+  Minigames, RPG, Achievements & missions, Shop prices, Roles & access),
+  /edit (every cooldown and economy value in the bot: rewards, XP rates,
+  bet limits, minigame prizes and timers, catch/ore sell prices, pickaxe
+  stats, marriage costs, and the RPG's quest payouts, market swing, regen,
+  recruit and gear prices), /editprice (shop prices), /resetsetting; edits
+  are per-server, apply instantly, and survive restarts (stored as
+  overrides over config.json)
 - **Phase 2 — shop & profiles (BUILT):** shop with categories (Personalization,
   Roles), /buy with details, personal roles
   and role colors, custom nicknames via a staff-approval queue (/requests, /approvepurchase, /deny — denials

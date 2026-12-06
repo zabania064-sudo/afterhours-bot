@@ -17,9 +17,14 @@ from discord.ext import commands
 from core import db, ui
 from core.config import CONFIG
 from core.family import is_restricted, restriction_text
+from core.settings import cfg_for
 
 CODE = CONFIG["currency_code"]
 
+# The shipped defaults for the minigame economy. The live values are
+# per-server settings (config.json "minigames", editable with /edit);
+# the cog resolves them through cfg_for at play time and these stay as
+# the fallback shape the views and tests build against.
 QUIZ_TIERS = {
     "easy": {"label": "Easy", "reward": 50, "time": 20},
     "medium": {"label": "Medium", "reward": 100, "time": 15},
@@ -30,6 +35,16 @@ TICTACTOE_PRIZE = 100
 SOLO_COOLDOWN = 300        # quiz / riddle / reaction, seconds per user
 TTT_PRIZE_COOLDOWN = 600   # winner-prize cooldown per user
 RIDDLE_TIME = 120          # seconds to submit a riddle answer
+
+# Reaction payouts by speed bracket: (under this many ms, reward, label),
+# fastest first, then the base reward for anything slower.
+REACTION_BRACKETS = [
+    (200, 100, "⚡ Inhuman."),
+    (280, 75, "🔥 Godlike."),
+    (360, 50, "💨 Fast."),
+    (500, 25, "👍 Solid."),
+]
+REACTION_BASE = (10, "🐢 The chat believes in you.")
 
 # The quiz bank, one pool per difficulty, wide scope on purpose:
 # science, space, history, geography, tech, games, anime, math,
@@ -174,6 +189,36 @@ class Minigames(commands.Cog):
         await interaction.response.send_message(
             embed=ui.result(self.cooldown_text(game, left), refused=True), ephemeral=True)
 
+    # ---- per-server values (config "minigames", /edit-able) ----
+
+    @staticmethod
+    def _games_cfg(guild_id: int) -> dict:
+        return cfg_for(guild_id)["minigames"]
+
+    def tiers_for(self, guild_id: int) -> dict:
+        """Quiz tier specs at this server's settings: the shipped
+        labels over the configured rewards and time limits."""
+        tiers = self._games_cfg(guild_id)["quiz"]["tiers"]
+        return {name: {"label": QUIZ_TIERS[name]["label"],
+                       "reward": tiers[name]["reward"],
+                       "time": tiers[name]["time_seconds"]}
+                for name in QUIZ_TIERS}
+
+    def solo_cooldown(self, guild_id: int) -> int:
+        return self._games_cfg(guild_id)["solo_cooldown_seconds"]
+
+    def ttt_prize(self, guild_id: int) -> int:
+        return self._games_cfg(guild_id)["tictactoe"]["prize"]
+
+    def reaction_table(self, guild_id: int):
+        """(brackets, base) for the reaction game at this server's
+        settings: the shipped speed labels over configured thresholds
+        and rewards."""
+        cfg = self._games_cfg(guild_id)["reaction"]
+        brackets = [(cfg[f"tier{i}_ms"], cfg[f"tier{i}_reward"], REACTION_BRACKETS[i - 1][2])
+                    for i in range(1, 5)]
+        return brackets, (cfg["base_reward"], REACTION_BASE[1])
+
     # ---- shared starters (slash + prefix commands) ----
     # Each returns (error, view): the caller sends the view with its
     # intro text and stores the sent message on view.message.
@@ -184,11 +229,12 @@ class Minigames(commands.Cog):
         serve the question straight away."""
         if is_restricted(guild_id, user.id):
             return restriction_text(guild_id, user.id), None
-        left = self._cooldown_left(guild_id, user.id, "quiz", SOLO_COOLDOWN)
+        left = self._cooldown_left(guild_id, user.id, "quiz", self.solo_cooldown(guild_id))
         if left:
             return self.cooldown_text("quiz", left), None
         if tier is None:
-            return None, DifficultyView(self, self._ctx(guild_id, user))
+            return None, DifficultyView(self, self._ctx(guild_id, user),
+                                        self.tiers_for(guild_id))
         return self.serve_quiz(guild_id, user, tier)
 
     def serve_quiz(self, guild_id: int, user, tier: str):
@@ -197,27 +243,30 @@ class Minigames(commands.Cog):
         so the checks run here too in case the state moved on."""
         if is_restricted(guild_id, user.id):
             return restriction_text(guild_id, user.id), None
-        left = self._cooldown_left(guild_id, user.id, "quiz", SOLO_COOLDOWN)
+        left = self._cooldown_left(guild_id, user.id, "quiz", self.solo_cooldown(guild_id))
         if left:
             return self.cooldown_text("quiz", left), None
         self._stamp(guild_id, user.id, "quiz")
         question, options, answer = secrets.choice(QUIZ_BANK[tier])
-        return None, QuizView(self, self._ctx(guild_id, user), tier, question, options, answer)
+        return None, QuizView(self, self._ctx(guild_id, user), tier, question, options,
+                              answer, self.tiers_for(guild_id)[tier])
 
     def start_riddle(self, guild_id: int, user):
         if is_restricted(guild_id, user.id):
             return restriction_text(guild_id, user.id), None
-        left = self._cooldown_left(guild_id, user.id, "riddle", SOLO_COOLDOWN)
+        left = self._cooldown_left(guild_id, user.id, "riddle", self.solo_cooldown(guild_id))
         if left:
             return self.cooldown_text("riddle", left), None
         self._stamp(guild_id, user.id, "riddle")
         riddle_text, answers = secrets.choice(RIDDLES)
-        return None, RiddleView(self, self._ctx(guild_id, user), riddle_text, answers)
+        cfg = self._games_cfg(guild_id)["riddle"]
+        return None, RiddleView(self, self._ctx(guild_id, user), riddle_text, answers,
+                                reward=cfg["reward"], time_seconds=cfg["time_seconds"])
 
     def start_reaction(self, guild_id: int, user):
         if is_restricted(guild_id, user.id):
             return restriction_text(guild_id, user.id), None
-        left = self._cooldown_left(guild_id, user.id, "reaction", SOLO_COOLDOWN)
+        left = self._cooldown_left(guild_id, user.id, "reaction", self.solo_cooldown(guild_id))
         if left:
             return self.cooldown_text("reaction", left), None
         self._stamp(guild_id, user.id, "reaction")
@@ -236,9 +285,9 @@ class Minigames(commands.Cog):
 
     @app_commands.command(name="quiz", description="Answer a trivia question under a time limit for AHC")
     @app_commands.choices(difficulty=[
-        app_commands.Choice(name="Easy — 50 AHC, 20 seconds", value="easy"),
-        app_commands.Choice(name="Medium — 100 AHC, 15 seconds", value="medium"),
-        app_commands.Choice(name="Hard — 250 AHC, 10 seconds", value="hard"),
+        app_commands.Choice(name="Easy", value="easy"),
+        app_commands.Choice(name="Medium", value="medium"),
+        app_commands.Choice(name="Hard", value="hard"),
     ])
     async def quiz(self, interaction: discord.Interaction,
                    difficulty: app_commands.Choice[str] | None = None):
@@ -247,7 +296,8 @@ class Minigames(commands.Cog):
         if err:
             return await interaction.response.send_message(embed=ui.result(err, refused=True), ephemeral=True)
         if isinstance(view, DifficultyView):
-            await interaction.response.send_message(embed=quiz_pick_embed(), view=view)
+            await interaction.response.send_message(
+                embed=quiz_pick_embed(self.tiers_for(interaction.guild_id)), view=view)
         else:
             await interaction.response.send_message(embed=view.embed(), view=view)
         view.message = await interaction.original_response()
@@ -285,7 +335,7 @@ class Minigames(commands.Cog):
             return await interaction.response.send_message(embed=ui.result(err, refused=True), ephemeral=True)
         await interaction.response.send_message(
             f"🎮 {interaction.user.mention} challenges {opponent.mention} to **tic-tac-toe**! "
-            f"Winner takes **{TICTACTOE_PRIZE:,}** {CODE}.", view=view)
+            f"Winner takes **{self.ttt_prize(interaction.guild_id):,}** {CODE}.", view=view)
         view.message = await interaction.original_response()
 
 
@@ -331,12 +381,14 @@ class _Countdown:
             pass
 
 
-def quiz_pick_embed() -> discord.Embed:
+def quiz_pick_embed(tiers: dict | None = None) -> discord.Embed:
     """The difficulty pick card: what each tier pays and how long it
-    gives, so the choice is an informed gamble."""
+    gives, so the choice is an informed gamble. Defaults to the
+    shipped tiers; callers pass the server's resolved ones."""
+    tiers = tiers if tiers is not None else QUIZ_TIERS
     e = ui.embed(title="❓ Quiz — pick your difficulty")
     lines = [f"**{spec['label']}** — pays {ui.money(spec['reward'])}, {spec['time']} seconds to answer"
-             for spec in QUIZ_TIERS.values()]
+             for spec in tiers.values()]
     e.description = "\n".join(lines) + "\n\nHarder questions, bigger prize, less time."
     return e
 
@@ -346,16 +398,18 @@ class DifficultyView(discord.ui.View):
     one deals the question into the same message; letting it sit for
     30 seconds just retires the buttons, no cooldown burned."""
 
-    def __init__(self, cog: Minigames, interaction: discord.Interaction):
+    def __init__(self, cog: Minigames, interaction: discord.Interaction,
+                 tiers: dict | None = None):
         super().__init__(timeout=30)
         self.cog = cog
         self.guild_id = interaction.guild_id
         self.user_id = interaction.user.id
+        self.tiers = tiers if tiers is not None else QUIZ_TIERS
         self.message: discord.Message | None = None
         styles = {"easy": discord.ButtonStyle.secondary,
                   "medium": discord.ButtonStyle.primary,
                   "hard": discord.ButtonStyle.danger}
-        for tier, spec in QUIZ_TIERS.items():
+        for tier, spec in self.tiers.items():
             btn = discord.ui.Button(label=f"{spec['label']} · {spec['reward']:,} {CODE}",
                                     style=styles[tier])
             btn.callback = self._make_callback(tier)
@@ -394,13 +448,15 @@ class DifficultyView(discord.ui.View):
 
 class QuizView(_Countdown, discord.ui.View):
     def __init__(self, cog: Minigames, interaction: discord.Interaction, tier: str,
-                 question: str, options: list[str], answer: str):
-        spec = QUIZ_TIERS[tier]
+                 question: str, options: list[str], answer: str,
+                 spec: dict | None = None):
+        spec = spec if spec is not None else QUIZ_TIERS[tier]
         super().__init__(timeout=spec["time"])
         self.cog = cog
         self.guild_id = interaction.guild_id
         self.user_id = interaction.user.id
         self.tier = tier
+        self.tier_label = spec["label"]
         self.reward = spec["reward"]
         self.time_limit = spec["time"]
         self.question = question
@@ -420,7 +476,7 @@ class QuizView(_Countdown, discord.ui.View):
         so the limit is visible instead of just stated. Settled
         states swap the bar for the result line and take its color."""
         color = ui.SUCCESS if state == "won" else ui.ERROR if state in ("wrong", "timeout") else ui.ACCENT
-        e = ui.embed(title=f"❓ Quiz — {QUIZ_TIERS[self.tier]['label']}", color=color)
+        e = ui.embed(title=f"❓ Quiz — {self.tier_label}", color=color)
         e.description = f"**{self.question}**\n\nCorrect answer pays **{self.reward:,}** {CODE}."
         if result:
             e.description += f"\n\n{result}"
@@ -490,13 +546,17 @@ class RiddleModal(discord.ui.Modal, title="Your answer"):
 
 
 class RiddleView(_Countdown, discord.ui.View):
-    def __init__(self, cog: Minigames, interaction: discord.Interaction, riddle_text: str, answers: list[str]):
-        super().__init__(timeout=RIDDLE_TIME)
+    def __init__(self, cog: Minigames, interaction: discord.Interaction, riddle_text: str,
+                 answers: list[str], reward: int = RIDDLE_REWARD,
+                 time_seconds: int = RIDDLE_TIME):
+        super().__init__(timeout=time_seconds)
         self.cog = cog
         self.guild_id = interaction.guild_id
         self.user_id = interaction.user.id
         self.riddle_text = riddle_text
         self.answers = answers
+        self.reward = reward
+        self.time_limit = time_seconds
         self.settled = False
         self.message: discord.Message | None = None
 
@@ -507,19 +567,19 @@ class RiddleView(_Countdown, discord.ui.View):
         color = ui.SUCCESS if state == "won" else ui.ERROR if state in ("wrong", "timeout") else ui.ACCENT
         e = ui.embed(title="🧩 Riddle", color=color)
         e.description = (f"*{self.riddle_text}*\n\nPress **Answer** and type yours. "
-                         f"Correct pays **{RIDDLE_REWARD:,}** {CODE}.")
+                         f"Correct pays **{self.reward:,}** {CODE}.")
         if result:
             e.description += f"\n\n{result}"
         if state == "open":
-            left = self._seconds_left(RIDDLE_TIME)
+            left = self._seconds_left(self.time_limit)
             clock = f"{left // 60}m {left % 60:02d}s" if left >= 60 else f"{left}s"
             e.add_field(name="⏳ Time left",
-                        value=f"{self._bar(left, RIDDLE_TIME)}  **{clock}**",
+                        value=f"{self._bar(left, self.time_limit)}  **{clock}**",
                         inline=False)
         return e
 
     def start_timer(self):
-        self._begin_countdown(RIDDLE_TIME, 10)
+        self._begin_countdown(self.time_limit, 10)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.user_id:
@@ -540,8 +600,8 @@ class RiddleView(_Countdown, discord.ui.View):
             child.disabled = True
         self.stop()
         if _norm(guess) in {_norm(a) for a in self.answers}:
-            _pay(self.guild_id, self.user_id, RIDDLE_REWARD)
-            result = f"✅ **Correct!** It was **{self.answers[0]}**. You won **{RIDDLE_REWARD:,}** {CODE}."
+            _pay(self.guild_id, self.user_id, self.reward)
+            result = f"✅ **Correct!** It was **{self.answers[0]}**. You won **{self.reward:,}** {CODE}."
             state = "won"
         else:
             result = f"❌ Not quite — the answer was **{self.answers[0]}**."
@@ -570,16 +630,16 @@ class RiddleView(_Countdown, discord.ui.View):
 
 # ---------------- reaction ----------------
 
-def reaction_reward(ms: float) -> tuple[int, str]:
-    if ms < 200:
-        return 100, "⚡ Inhuman."
-    if ms < 280:
-        return 75, "🔥 Godlike."
-    if ms < 360:
-        return 50, "💨 Fast."
-    if ms < 500:
-        return 25, "👍 Solid."
-    return 10, "🐢 The chat believes in you."
+def reaction_reward(ms: float, brackets=None, base=None) -> tuple[int, str]:
+    """(reward, label) for a reaction time: the first bracket whose
+    threshold beats the time wins; anything slower takes the base.
+    Defaults are the shipped table; the cog passes the server's."""
+    brackets = REACTION_BRACKETS if brackets is None else brackets
+    base = REACTION_BASE if base is None else base
+    for threshold, reward, label in brackets:
+        if ms < threshold:
+            return reward, label
+    return base
 
 
 class ReactionView(discord.ui.View):
@@ -623,7 +683,8 @@ class ReactionView(discord.ui.View):
             return
         self.settled = True
         ms = (time.perf_counter() - self.ready_at) * 1000
-        reward, label = reaction_reward(ms)
+        brackets, base = self.cog.reaction_table(self.guild_id)
+        reward, label = reaction_reward(ms, brackets, base)
         _pay(self.guild_id, self.user_id, reward)
         self.button.disabled = True
         self.stop()
@@ -760,13 +821,15 @@ class TictactoeView(discord.ui.View):
             result = "🤝 **Draw.** No prize — run it back."
         else:
             champ = self.players[winner]
-            left = self.cog._cooldown_left(self.guild_id, champ.id, "ttt_prize", TTT_PRIZE_COOLDOWN)
+            ttt = cfg_for(self.guild_id)["minigames"]["tictactoe"]
+            left = self.cog._cooldown_left(self.guild_id, champ.id, "ttt_prize",
+                                           ttt["prize_cooldown_seconds"])
             if left:
                 result = f"🏆 {winner} {champ.mention} **wins!** (Winner prize is on cooldown for them — glory only this time.)"
             else:
                 self.cog._stamp(self.guild_id, champ.id, "ttt_prize")
-                _pay(self.guild_id, champ.id, TICTACTOE_PRIZE)
-                result = f"🏆 {winner} {champ.mention} **wins {TICTACTOE_PRIZE:,}** {CODE}!"
+                _pay(self.guild_id, champ.id, ttt["prize"])
+                result = f"🏆 {winner} {champ.mention} **wins {ttt['prize']:,}** {CODE}!"
         await interaction.response.edit_message(content=self.text(result), view=self)
 
     async def on_timeout(self):

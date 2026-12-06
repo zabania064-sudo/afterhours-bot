@@ -894,6 +894,76 @@ def main():
     text, cooling = Mining(None).do_mining(G, M4)
     check("bare hands again after the break", not cooling and "Bare hands" in text)
 
+    print("== /edit overrides: the expanded registry flows ==")
+    import time as _time
+
+    from core.settings import EDITABLE, cfg_for
+    from cogs.admin import SETTINGS_SECTIONS, field_chunks, setting_choices, settings_lines
+    OG = 777001
+    OU = member(9901, "Override Tester")
+    # A scalar int: the weekly cooldown shrinks from a week to an hour,
+    # and the claim flow itself honors it.
+    db.get_user(OG, OU.id)
+    db.update(OG, OU.id, weekly_last=_time.time() - 7200)
+    _text, refused = Economy(None).claim_weekly(OG, OU.id)
+    check("weekly still cooling at the shipped week", refused)
+    db.set_override(OG, "weekly.cooldown_seconds", "3600")
+    _text, refused = Economy(None).claim_weekly(OG, OU.id)
+    check("weekly cooldown override lets the claim through",
+          not refused and db.get_user(OG, OU.id)["wallet"] == CONFIG["weekly"]["amount"])
+    # A list-index key: a catch's sell price, seen by the sell catalog.
+    first_catch = CONFIG["fishing"]["catches"][0]
+    db.set_override(OG, "fishing.catches.0.sell_price", "12345")
+    check("catch sell price override resolves in cfg and the sell catalog",
+          cfg_for(OG)["fishing"]["catches"][0]["sell_price"] == 12345
+          and loot.catalog_for(OG)[first_catch["id"]]["sell_price"] == 12345)
+    # The two ends of an RPG rank's pay band (a list in config).
+    db.set_override(OG, "rpg.ranks.E.pay.0", "111")
+    db.set_override(OG, "rpg.ranks.E.pay.1", "999")
+    check("RPG rank pay band override resolves",
+          cfg_for(OG)["rpg"]["ranks"]["E"]["pay"] == [111, 999])
+    # A float key: the market swing floor.
+    db.set_override(OG, "rpg.market.swing_min", "0.9")
+    check("market swing override resolves as a float",
+          cfg_for(OG)["rpg"]["market"]["swing_min"] == 0.9)
+    # A float inside a list entry: a pickaxe's XP multiplier.
+    db.set_override(OG, "mining.pickaxes.0.xp_mult", "3.5")
+    check("pickaxe XP multiplier override resolves as a float",
+          cfg_for(OG)["mining"]["pickaxes"][0]["xp_mult"] == 3.5)
+    # Minigame values reach the served game itself.
+    games2 = Minigames(None)
+    db.set_override(OG, "minigames.quiz.tiers.hard.reward", "777")
+    check("quiz tier override reaches the tier table",
+          games2.tiers_for(OG)["hard"]["reward"] == 777)
+    err, view = games2.serve_quiz(OG, OU, "hard")
+    check("the served quiz carries the overridden reward",
+          err is None and isinstance(view, QuizView) and view.reward == 777)
+    err, view = games2.serve_quiz(OG, OU, "easy")
+    check("the solo cooldown still refuses the instant restart",
+          err is not None and view is None)
+    # /settings: every registered value appears in exactly one section,
+    # and every section fits a single embed.
+    total_lines = 0
+    for name in SETTINGS_SECTIONS:
+        lines = settings_lines(cfg_for(OG), db.get_overrides(OG), name)
+        total_lines += len(lines)
+        chunks = field_chunks(lines)
+        check(f"settings section fits its embed: {name}",
+              all(len(c) <= 1024 for c in chunks)
+              and sum(len(c) for c in chunks) <= 5000)
+    check("every editable value appears in exactly one settings section",
+          total_lines == len(EDITABLE), f"{total_lines} vs {len(EDITABLE)}")
+    # /edit autocomplete: only real keys, never past Discord's cap.
+    picks = setting_choices("quiz")
+    check("edit autocomplete filters to real settings",
+          0 < len(picks) <= 25 and all(p.value in EDITABLE for p in picks))
+    check("edit autocomplete caps at 25 on an empty query",
+          len(setting_choices("")) == 25)
+    for key in ("weekly.cooldown_seconds", "fishing.catches.0.sell_price",
+                "rpg.ranks.E.pay.0", "rpg.ranks.E.pay.1", "rpg.market.swing_min",
+                "mining.pickaxes.0.xp_mult", "minigames.quiz.tiers.hard.reward"):
+        db.clear_override(OG, key)
+
     print(f"\nALL {len(PASS)} CHECKS PASSED")
 
 

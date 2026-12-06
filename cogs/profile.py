@@ -9,11 +9,12 @@ from discord.ext import commands
 
 from core import cards, db, family, http, ui
 from core.config import CONFIG
+from core.settings import cfg_for
 from cogs.levels import level_progress, rank_for_level
 
 CFG = CONFIG
 CODE = CFG["currency_code"]
-REP_COOLDOWN = 24 * 3600
+REP_COOLDOWN = 24 * 3600  # shipped default; the live value is a per-server setting
 
 
 class Profile(commands.Cog):
@@ -121,7 +122,8 @@ class Profile(commands.Cog):
         if target.bot or target.id == giver.id:
             return "You can't give rep to that member.", True
         giver_row = db.get_user(guild_id, giver.id)
-        if time.time() - giver_row["last_rep_given"] < REP_COOLDOWN:
+        cooldown = cfg_for(guild_id)["profile"]["rep_cooldown_seconds"]
+        if time.time() - giver_row["last_rep_given"] < cooldown:
             return "You already gave rep today. Try again tomorrow.", True
         target_row = db.get_user(guild_id, target.id)
         db.update(guild_id, target.id, rep=target_row["rep"] + 1)

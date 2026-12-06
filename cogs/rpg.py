@@ -22,6 +22,7 @@ from core import db, ui
 from core import rpg as rpg_logic
 from core import rpg_battle
 from core.config import CONFIG
+from core.settings import cfg_for
 
 CODE = CONFIG["currency_code"]
 CFG = rpg_logic.CFG
@@ -263,9 +264,9 @@ class ShopBuyView(discord.ui.View):
         super().__init__(timeout=300)
         self.cog = cog
         self.author_id = author_id
-        market = rpg_logic.market_today()
+        market = cog._market(guild_id)
         options = []
-        for item in rpg_logic.GEAR.values():
+        for item in cog._gear(guild_id).values():
             if item["vendor"] != vendor:
                 continue
             price = rpg_logic.market_price(item["price"], item["category"], market)
@@ -594,14 +595,35 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
 
     # ---------- shared helpers: party assembly, battle bookkeeping ----------
 
+    def _rcfg(self, guild_id: int) -> dict:
+        """The guild's effective RPG config: the public economy
+        (prices, payouts, cooldowns, market, regen) resolves through
+        here so /edit overrides apply. Game definitions that are not
+        economy values keep coming from rpg_logic's shipped tables."""
+        return cfg_for(guild_id)["rpg"]
+
+    def _market(self, guild_id: int) -> dict:
+        market_cfg = self._rcfg(guild_id)["market"]
+        return rpg_logic.market_today(swing_min=market_cfg["swing_min"],
+                                      swing_max=market_cfg["swing_max"])
+
+    def _rank_spec(self, guild_id: int, rank: str) -> dict:
+        return self._rcfg(guild_id)["ranks"][rank]
+
+    def _gear(self, guild_id: int) -> dict:
+        """The guild's gear table by id: shipped entries with that
+        server's base prices applied."""
+        return {g["id"]: g for g in self._rcfg(guild_id)["gear"]}
+
     def _stats(self, guild_id: int, user_id: int, row, worn_title: str | None) -> dict:
         equipment = db.rpg_get_equipment(guild_id, user_id, row["id"])
         char = {"class_id": row["class_id"], "rarity": row["rarity"],
                 "level": row["level"], "fruit": row["fruit"]}
         return rpg_logic.character_stats(char, equipment, worn_title)
 
-    def _current_hp(self, row, max_hp: int, now: float) -> float:
-        return rpg_logic.effective_hp(row["hp"], row["hp_at"], max_hp, now)
+    def _current_hp(self, guild_id: int, row, max_hp: int, now: float) -> float:
+        regen = self._rcfg(guild_id)["regen_pct_per_minute"] / 100
+        return rpg_logic.effective_hp(row["hp"], row["hp_at"], max_hp, now, regen)
 
     def assemble_party(self, guild_id: int, member):
         """Build the fighting party: (fighters, refusal). Each fighter is
@@ -629,7 +651,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         fighters = []
         for row in rows:
             stats = self._stats(guild_id, user_id, row, worn)
-            current = self._current_hp(row, stats["hp"], now)
+            current = self._current_hp(guild_id, row, stats["hp"], now)
             if current <= 0:
                 if row["is_main"]:
                     return None, (f"**{_char_name(row, member.display_name)}** is too hurt to fight. "
@@ -795,7 +817,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         worn = state["worn_title"]
         now = _now()
         stats = self._stats(guild_id, member.id, main, worn)
-        current = self._current_hp(main, stats["hp"], now)
+        current = self._current_hp(guild_id, main, stats["hp"], now)
         user = db.get_user(guild_id, member.id)
         tier = _profile_tier(main["level"])
         glyph = "★" if tier >= 4 else "❖" if tier >= 2 else "✦"
@@ -867,7 +889,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         embed = ui.embed(title=f"❖ {member.display_name}'s characters")
         for row in chars:
             stats = self._stats(guild_id, member.id, row, state["worn_title"])
-            current = self._current_hp(row, stats["hp"], now)
+            current = self._current_hp(guild_id, row, stats["hp"], now)
             equipment = db.rpg_get_equipment(guild_id, member.id, row["id"])
             gear_text = ", ".join(
                 (rpg_logic.GEAR.get(i) or rpg_logic.SPECIAL_ITEMS.get(i) or {}).get("name", i)
@@ -919,19 +941,22 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         user_id = member.id
         if db.rpg_main_character(guild_id, user_id) is None:
             return ui.result("Start your adventure first with /rpg start.", refused=True), True
-        cost = CFG["recruit_cost"]
+        rcfg = self._rcfg(guild_id)
+        cost = rcfg["recruit_cost"]
         user = db.get_user(guild_id, user_id)
         if user["wallet"] < cost:
             return ui.result(f"Recruitment costs {ui.money(cost)} — you have "
                              f"**{user['wallet']:,}** {CODE}.", refused=True), True
         db.add_wallet(guild_id, user_id, -cost)
         state = db.rpg_get_state(guild_id, user_id)
-        entry, new_pity, forced = rpg_logic.roll_recruit(random.Random(), state["pity"])
+        entry, new_pity, forced = rpg_logic.roll_recruit(
+            random.Random(), state["pity"],
+            pity_pulls=rcfg["recruit_pity_pulls"], rarities=rcfg["rarities"])
         db.rpg_update_state(guild_id, user_id, pity=new_pity)
         existing = db.rpg_find_character(guild_id, user_id, entry["id"])
         embed = ui.embed(title="❖ Recruitment")
         if existing is not None:
-            amount = rpg_logic.dup_exp(entry["rarity"])
+            amount = rpg_logic.dup_exp(entry["rarity"], rcfg["rarities"])
             new_level, new_xp, gained = rpg_logic.add_xp(existing["level"], existing["xp"], amount)
             fields = {"level": new_level, "xp": new_xp}
             if gained:
@@ -953,7 +978,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
                                  f"Field them with /rpg party once a slot is open.")
         if forced:
             embed.add_field(name="The guildmaster's word",
-                            value="Ten dry pulls is enough. This one was guaranteed to be worth it.",
+                            value="Enough dry pulls. This one was guaranteed to be worth it.",
                             inline=False)
         embed.add_field(name="Cost", value=ui.money(cost), inline=True)
         embed.add_field(name="Wallet", value=ui.money(db.get_user(guild_id, user_id)["wallet"]),
@@ -973,7 +998,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         if main is None:
             return ui.result("You have no main character yet. Start with /rpg start.",
                              refused=True), True
-        spec = rpg_logic.RANKS[rank]
+        spec = self._rank_spec(guild_id, rank)
         unlocked, why = rpg_logic.rank_unlocked(main["level"], rank, _boss_kills(guild_id, user_id))
         if not unlocked:
             return ui.result(f"Rank {rank} is locked: {why}.", refused=True), True
@@ -1006,7 +1031,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         enemy_names = ", ".join(e["name"] for e in result["enemies"])
         if result["winner"] == "party":
             payout = int(round(rng.randint(spec["pay"][0], spec["pay"][1])
-                               * rpg_logic.market_today()["index"]))
+                               * self._market(guild_id)["index"]))
             db.add_wallet(guild_id, user_id, payout, earned=True)
             db.rpg_set_quest_losses(guild_id, user_id, rank, 0)
             level_lines = self.grant_exp(guild_id, user_id, fighters, spec["exp"])
@@ -1088,7 +1113,8 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         fighters, refusal = self.assemble_party(guild_id, member)
         if refusal:
             return ui.result(refusal, refused=True), True
-        db.rpg_set_cooldown(guild_id, user_id, key, now + 86400)
+        db.rpg_set_cooldown(guild_id, user_id, key,
+                            now + self._rcfg(guild_id)["boss_cooldown_seconds"])
         rng = random.Random()
         result = rpg_battle.run_battle([f["combatant"] for f in fighters],
                                        [rpg_battle.boss_combatant(boss_id)], rng)
@@ -1099,9 +1125,9 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
             embed.description = f"**{spec['name']}** was not beaten today."
             return embed, False
         db.rpg_record_boss_kill(guild_id, user_id, boss_id)
-        rank_spec = rpg_logic.RANKS[spec["rank"]]
+        rank_spec = self._rank_spec(guild_id, spec["rank"])
         payout = int(round(rng.randint(rank_spec["pay"][0], rank_spec["pay"][1])
-                           * rpg_logic.market_today()["index"]))
+                           * self._market(guild_id)["index"]))
         exp = rank_spec["exp"] * 2
         db.add_wallet(guild_id, user_id, payout, earned=True)
         rewards = [f"+{ui.money(payout)}", f"+**{exp:,}** EXP to each fighter"]
@@ -1217,7 +1243,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         weapons and armor. The Forge button flips which shop this is,
         and Buy only ever lists the wares of the shop you stand in.
         The caller attaches the one portrait file (shop_files())."""
-        market = rpg_logic.market_today()
+        market = self._market(guild_id)
         batch = _active_batch(guild_id)
         state = db.rpg_get_state(guild_id, user_id)
         today = datetime.date.today()
@@ -1247,7 +1273,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         embed.add_field(name="════════════════", value="​", inline=False)
         for cat in categories:
             rows = []
-            for item in rpg_logic.GEAR.values():
+            for item in self._gear(guild_id).values():
                 if item["vendor"] != vendor or item["category"] != cat:
                     continue
                 price = rpg_logic.market_price(item["price"], cat, market)
@@ -1271,10 +1297,10 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         buy, and when a new hint stage is crossed the aside comes back
         with the result — (line, vendor name) — for the caller to
         deliver in the vendor's voice."""
-        item = rpg_logic.GEAR.get(item_id)
+        item = self._gear(guild_id).get(item_id)
         if item is None:
             return "That is not on these shelves.", True, None
-        market = rpg_logic.market_today()
+        market = self._market(guild_id)
         price = rpg_logic.market_price(item["price"], item["category"], market)
         user = db.get_user(guild_id, user_id)
         if user["wallet"] < price:
@@ -1402,7 +1428,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
             return "That is not something you use from the pack.", True
         if entry.get("heal"):
             stats = self._stats(guild_id, user_id, row, state["worn_title"])
-            current = self._current_hp(row, stats["hp"], now)
+            current = self._current_hp(guild_id, row, stats["hp"], now)
             healed = min(float(stats["hp"]), current + entry["heal"])
             if not db.remove_inventory(guild_id, user_id, item_id, 1):
                 return "You don't hold that in your pack.", True
@@ -1694,6 +1720,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         if not await self._test_gate(interaction):
             await interaction.response.send_message("Owner only.", ephemeral=True)
             return
+        rcfg = self._rcfg(interaction.guild_id)
         embed = ui.embed(title="❖ RPG requirements (test sheet)")
         embed.add_field(
             name="Party slots",
@@ -1702,7 +1729,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
             inline=False)
         rank_lines = []
         for i, rank in enumerate(rpg_logic.RANK_ORDER):
-            spec = rpg_logic.RANKS[rank]
+            spec = rcfg["ranks"][rank]
             if i == 0:
                 unlock = "level only"
             else:
@@ -1723,24 +1750,24 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         dragon = rpg_logic.BOSSES["dragon"]
         boss_lines.append(
             f"**{dragon['name']}** — rank S+ · needs level "
-            f"{rpg_logic.RANKS['S+']['min_level']}+ and the S-rank boss beaten · daily cooldown · "
-            f"pays the S+ band ({rpg_logic.RANKS['S+']['pay'][0]:,}–"
-            f"{rpg_logic.RANKS['S+']['pay'][1]:,} {CODE}) · EXP "
-            f"{rpg_logic.RANKS['S+']['exp'] * 2:,} per kill · title: "
+            f"{rcfg['ranks']['S+']['min_level']}+ and the S-rank boss beaten · daily cooldown · "
+            f"pays the S+ band ({rcfg['ranks']['S+']['pay'][0]:,}–"
+            f"{rcfg['ranks']['S+']['pay'][1]:,} {CODE}) · EXP "
+            f"{rcfg['ranks']['S+']['exp'] * 2:,} per kill · title: "
             f"**{rpg_logic.TITLES[dragon['title']]['name']}**")
         archivist = rpg_logic.BOSSES["archivist"]
         boss_lines.append(
             f"**{archivist['name']}** — rank {archivist['rank']} · appears only in rotation "
             f"month 3 · daily cooldown · no title")
         embed.add_field(name="Bosses", value="\n".join(boss_lines)[:1024], inline=False)
-        odds = " · ".join(f"{name.capitalize()} {rpg_logic.RARITIES[name]['odds']}%"
+        odds = " · ".join(f"{name.capitalize()} {rcfg['rarities'][name]['odds']}%"
                           for name in ("common", "uncommon", "rare", "epic", "legendary"))
-        dup = " · ".join(f"{name.capitalize()} {rpg_logic.dup_exp(name):,}"
+        dup = " · ".join(f"{name.capitalize()} {rpg_logic.dup_exp(name, rcfg['rarities']):,}"
                          for name in ("common", "uncommon", "rare", "epic", "legendary"))
         embed.add_field(
             name="Recruitment",
-            value=(f"Cost **{CFG['recruit_cost']:,}** {CODE} per pull.\nOdds: {odds}.\n"
-                   f"Pity: a Rare or better is guaranteed within **{rpg_logic.PITY_PULLS}** pulls.\n"
+            value=(f"Cost **{rcfg['recruit_cost']:,}** {CODE} per pull.\nOdds: {odds}.\n"
+                   f"Pity: a Rare or better is guaranteed within **{rcfg['recruit_pity_pulls']}** pulls.\n"
                    f"Duplicate EXP by rarity: {dup}."),
             inline=False)
         title_lines = []
@@ -1765,7 +1792,8 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         embed.add_field(
             name="Daily market",
             value=("One multiplier per category (Weapons, Armor, Accessories, Consumables), "
-                   "swinging **0.7x–1.5x**, seeded by the date so a restart never rerolls it. "
+                   f"swinging **{rcfg['market']['swing_min']}x–{rcfg['market']['swing_max']}x**, "
+                   "seeded by the date so a restart never rerolls it. "
                    "Quest payouts scale by the day's average (the market index)."),
             inline=False)
         await interaction.response.send_message(embed=embed, ephemeral=True)

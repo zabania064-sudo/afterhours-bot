@@ -97,6 +97,9 @@ def main():
           rpg.effective_hp(50, t0, 200, t0 + 10 * 60) == 150.0
           and rpg.effective_hp(250, t0, 200, t0) == 200.0
           and rpg.effective_hp(0, t0, 200, t0 + 999 * 60) == 200.0)
+    check("regen rate is a parameter (a guild's /edit value rides in)",
+          rpg.effective_hp(0, t0, 200, t0 + 10 * 60, regen_per_minute=0.10) == 200.0
+          and rpg.effective_hp(0, t0, 200, t0 + 10 * 60, regen_per_minute=0.0) == 0.0)
     check("party slots unlock at levels 20 and 40",
           [rpg.party_slots(lv) for lv in (1, 19, 20, 39, 40, 50)] == [1, 1, 2, 2, 3, 3])
 
@@ -122,6 +125,10 @@ def main():
           and rpg.market_price(333, "Armor", board) == 486)
     check("market_price never drops below 1",
           rpg.market_price(10, "Weapons", {"Weapons": 0.01}) == 1)
+    narrow = rpg.market_for_date(day1, swing_min=0.9, swing_max=1.2)
+    check("market swing bounds are parameters (a guild's /edit values ride in)",
+          all(0.9 <= narrow[c] <= 1.2 for c in rpg.MARKET_CATEGORIES)
+          and narrow == rpg.market_for_date(day1, swing_min=0.9, swing_max=1.2))
 
     print("== monthly rotation & ranks ==")
     check("batch_for is anchored on Dec 2026 and wraps after batch 6",
@@ -194,6 +201,14 @@ def main():
     check("dup_exp pays the config values per rarity",
           [rpg.dup_exp(r) for r in ("common", "uncommon", "rare", "epic", "legendary")]
           == [40, 80, 160, 320, 640])
+    entry, pity, forced = rpg.roll_recruit(CommonRng(7), 2, pity_pulls=3)
+    check("the pity window is a parameter (3 pulls forces the third)",
+          forced is True and entry["rarity"] in ("rare", "epic", "legendary") and pity == 0)
+    custom_rarities = {name: {**rpg.RARITIES[name], "dup_exp": 7}
+                       for name in rpg.RARITIES}
+    check("dup_exp reads a passed rarity table (a guild's /edit values ride in)",
+          rpg.dup_exp("epic", custom_rarities) == 7
+          and rpg.dup_exp("epic") == 320)
     check("vendor hints stage at the lifetime thresholds",
           rpg.hint_line("shopkeeper", 49, 0) == (None, 0)
           and rpg.hint_line("shopkeeper", 50, 0) == (rpg.SHOPKEEPER_HINTS[0], 1)

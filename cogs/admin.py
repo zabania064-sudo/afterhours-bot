@@ -6,12 +6,75 @@ from discord.ext import commands
 
 from core import db, family, ui
 from core.config import CONFIG
-from core.settings import EDITABLE, cfg_for
+from core.settings import EDITABLE, cfg_for, resolve
 from core.staff import key_check, staff_check
 from cogs.levels import rank_for_level, rank_role_names, xp_for_next
 
 CFG = CONFIG
 CODE = CFG["currency_code"]
+
+
+def field_chunks(lines: list[str], budget: int = 1000) -> list[str]:
+    """Pack display lines into embed field values under Discord's
+    1024-character field cap: whole lines only, each chunk within
+    budget, order preserved. The /settings renderer leans on this —
+    the editable registry is far past one field now."""
+    chunks: list[str] = []
+    current = ""
+    for line in lines:
+        candidate = f"{current}\n{line}" if current else line
+        if len(candidate) > budget and current:
+            chunks.append(current)
+            current = line
+        else:
+            current = candidate
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def setting_choices(current: str) -> list[app_commands.Choice]:
+    """Autocomplete matches for /edit: every registered setting whose
+    label or key contains what staff typed, capped at Discord's 25.
+    The registry is far past the static-choices cap, so /edit picks
+    from this live list instead."""
+    needle = current.lower()
+    matches = [app_commands.Choice(name=label, value=key)
+               for key, (label, _lo, _hi) in EDITABLE.items()
+               if needle in label.lower() or needle in key.lower()]
+    return matches[:25]
+
+
+# /settings is sectioned: the full registry is thousands of characters
+# past what one embed may carry, so each section renders on its own.
+# A key belongs to the section named by its first dotted segment.
+SETTINGS_SECTIONS = {
+    "Economy": ("chat_reward", "xp_gain", "daily", "weekly", "work",
+                "gambling", "level_up_bonus_per_level", "profile"),
+    "Fishing & mining": ("fishing", "mining"),
+    "Marriage & family": ("marriage",),
+    "Minigames": ("minigames",),
+    "RPG": ("rpg",),
+    "Achievements & missions": ("achievements", "missions"),
+}
+SETTINGS_EXTRAS = ("Shop prices", "Roles & access")
+
+
+def settings_lines(cfg: dict, overrides: dict, section: str) -> list[str]:
+    """The display lines for one /settings section, values resolved
+    from the guild's effective config, edited ones marked."""
+    prefixes = SETTINGS_SECTIONS[section]
+    lines = []
+    for key, (label, _lo, _hi) in EDITABLE.items():
+        if key.split(".")[0] not in prefixes:
+            continue
+        node = resolve(cfg, key)
+        mark = " *(edited)*" if key in overrides else ""
+        if key == "marriage.cheat_restrict_seconds":
+            lines.append(f"**{label}**: {family.fmt_duration(node)} ({node:,}s){mark}")
+        else:
+            lines.append(f"**{label}**: {node:,}{mark}")
+    return lines
 
 
 async def order_rank_block(guild: discord.Guild, block: list) -> bool:
@@ -244,49 +307,67 @@ class Admin(commands.Cog):
 
     @app_commands.command(name="settings", description="[Staff] View this server's current economy settings")
     @app_commands.check(staff_check)
-    async def settings(self, interaction: discord.Interaction):
+    @app_commands.choices(section=[app_commands.Choice(name=name, value=name)
+                                   for name in (*SETTINGS_SECTIONS, *SETTINGS_EXTRAS)])
+    @app_commands.describe(section="Which section to show (Economy by default)")
+    async def settings(self, interaction: discord.Interaction,
+                       section: app_commands.Choice[str] | None = None):
         cfg = cfg_for(interaction.guild_id)
         overrides = db.get_overrides(interaction.guild_id)
-        lines = []
-        for key, (label, _lo, _hi) in EDITABLE.items():
-            node = cfg
-            for part in key.split("."):
-                node = node[part]
-            mark = " *(edited)*" if key in overrides else ""
-            if key == "marriage.cheat_restrict_seconds":
-                lines.append(f"**{label}**: {family.fmt_duration(node)} ({node:,}s){mark}")
-            else:
-                lines.append(f"**{label}**: {node:,}{mark}")
-        prices = [f"**{i['name']}**: {i['price']:,} {CODE}" + (" *(edited)*" if f"price:{i['id']}" in overrides else "")
-                  for i in cfg["shop"]["items"]]
-        embed = ui.embed(title="⚙️ Economy settings (this server)")
-        embed.add_field(name="Values", value="\n".join(lines), inline=False)
-        embed.add_field(name="Shop prices", value="\n".join(prices), inline=False)
-        key_role = cfg.get("key_role_id")
-        if key_role:
-            embed.add_field(name="🔑 Key Role (overrides everything)", value=f"<@&{key_role}>", inline=False)
-        staff_ids = cfg.get("staff_role_ids") or []
-        staff_text = ", ".join(f"<@&{rid}>" for rid in staff_ids) if staff_ids else "*(none set — Manage Server permission decides)*"
-        embed.add_field(name="Staff roles (can use AHC staff commands)", value=staff_text, inline=False)
-        mod_ids = cfg.get("mod_role_ids") or []
-        mod_text = ", ".join(f"<@&{rid}>" for rid in mod_ids) if mod_ids else "*(none set)*"
-        embed.add_field(name="Mod roles (purchase duty only)", value=mod_text, inline=False)
-        embed.set_footer(text="Change with /edit and /editprice — /resetsetting restores a default.")
+        name = section.value if section is not None else "Economy"
+        embed = ui.embed(title=f"⚙️ Settings — {name} (this server)")
+        if name == "Shop prices":
+            prices = [f"**{i['name']}**: {i['price']:,} {CODE}" + (" *(edited)*" if f"price:{i['id']}" in overrides else "")
+                      for i in cfg["shop"]["items"]]
+            for i, chunk in enumerate(field_chunks(prices)):
+                embed.add_field(name="Shop prices" if i == 0 else "Shop prices (cont.)",
+                                value=chunk, inline=False)
+        elif name == "Roles & access":
+            key_role = cfg.get("key_role_id")
+            if key_role:
+                embed.add_field(name="🔑 Key Role (overrides everything)", value=f"<@&{key_role}>", inline=False)
+            staff_ids = cfg.get("staff_role_ids") or []
+            staff_text = ", ".join(f"<@&{rid}>" for rid in staff_ids) if staff_ids else "*(none set — Manage Server permission decides)*"
+            embed.add_field(name="Staff roles (can use AHC staff commands)", value=staff_text, inline=False)
+            mod_ids = cfg.get("mod_role_ids") or []
+            mod_text = ", ".join(f"<@&{rid}>" for rid in mod_ids) if mod_ids else "*(none set)*"
+            embed.add_field(name="Mod roles (purchase duty only)", value=mod_text, inline=False)
+        else:
+            # Section values ride in continuation fields under the
+            # 1024-character field cap.
+            for i, chunk in enumerate(field_chunks(settings_lines(cfg, overrides, name))):
+                embed.add_field(name="Values" if i == 0 else "Values (cont.)",
+                                value=chunk, inline=False)
+        embed.set_footer(text="Sections: " + " · ".join((*SETTINGS_SECTIONS, *SETTINGS_EXTRAS))
+                              + " — change values with /edit and /editprice; /resetsetting restores a default.")
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     @app_commands.command(name="edit", description="[Staff] Edit an economy value for this server (cooldowns, rewards, bet limits)")
     @app_commands.check(staff_check)
-    @app_commands.choices(setting=[app_commands.Choice(name=label, value=key) for key, (label, _l, _h) in EDITABLE.items()])
-    @app_commands.describe(value="New value (the cheating restriction also takes a duration: 30s / 15m / 2h / 1d)")
-    async def edit(self, interaction: discord.Interaction, setting: app_commands.Choice[str], value: str):
-        label, lo, hi = EDITABLE[setting.value]
-        is_duration = setting.value == "marriage.cheat_restrict_seconds"
+    @app_commands.describe(setting="Start typing to find the value (cooldowns, rewards, prices, RPG economy)",
+                           value="New value (the cheating restriction also takes a duration: 30s / 15m / 2h / 1d)")
+    async def edit(self, interaction: discord.Interaction, setting: str, value: str):
+        if setting not in EDITABLE:
+            await interaction.response.send_message(
+                embed=ui.result("Pick a setting from the list that pops up while you type.",
+                                refused=True), ephemeral=True)
+            return
+        label, lo, hi = EDITABLE[setting]
+        is_duration = setting == "marriage.cheat_restrict_seconds"
+        is_float = isinstance(lo, float) or isinstance(hi, float)
         if is_duration:
             parsed = family.parse_duration(value)
             if parsed is None:
                 await interaction.response.send_message(
                     embed=ui.result(f"{label} needs a duration like **30s**, **15m**, **2h** or **1d** "
                                     f"(a bare number means seconds).", refused=True), ephemeral=True)
+                return
+        elif is_float:
+            try:
+                parsed = float(str(value).strip())
+            except ValueError:
+                await interaction.response.send_message(
+                    embed=ui.result(f"{label} must be a number (decimals welcome).", refused=True), ephemeral=True)
                 return
         else:
             try:
@@ -299,33 +380,42 @@ class Admin(commands.Cog):
             await interaction.response.send_message(
                 embed=ui.result(f"{label} must be between {lo:,} and {hi:,}.", refused=True), ephemeral=True)
             return
-        # keep min/max pairs sane against the effective config
+        # Keep min/max pairs sane against the effective config. Pairs
+        # are named .min/.max, or .0/.1 for the two ends of a pay band.
         cfg = cfg_for(interaction.guild_id)
-        if setting.value.endswith(".min"):
-            sibling = setting.value[:-4] + ".max"
-            node = cfg
-            for part in sibling.split("."):
-                node = node[part]
-            if parsed > node:
+        sibling = None
+        if setting.endswith(".min"):
+            sibling = setting[:-4] + ".max"
+        elif setting.endswith(".max"):
+            sibling = setting[:-4] + ".min"
+        elif setting.endswith(".0") and setting[:-2] + ".1" in EDITABLE:
+            sibling = setting[:-2] + ".1"
+        elif setting.endswith(".1") and setting[:-2] + ".0" in EDITABLE:
+            sibling = setting[:-2] + ".0"
+        if sibling is not None:
+            node = resolve(cfg, sibling)
+            is_min_side = setting.endswith((".min", ".0"))
+            if is_min_side and parsed > node:
                 await interaction.response.send_message(
                     embed=ui.result(f"That would put the minimum above the current maximum ({node:,}). "
                                     f"Raise the maximum first.", refused=True), ephemeral=True)
                 return
-        if setting.value.endswith(".max"):
-            sibling = setting.value[:-4] + ".min"
-            node = cfg
-            for part in sibling.split("."):
-                node = node[part]
-            if parsed < node:
+            if not is_min_side and parsed < node:
                 await interaction.response.send_message(
                     embed=ui.result(f"That would put the maximum below the current minimum ({node:,}). "
                                     f"Lower the minimum first.", refused=True), ephemeral=True)
                 return
-        db.set_override(interaction.guild_id, setting.value, str(parsed))
+        db.set_override(interaction.guild_id, setting, str(parsed))
         shown = f"{family.fmt_duration(parsed)} ({parsed:,} seconds)" if is_duration else f"{parsed:,}"
         await interaction.response.send_message(
             embed=ui.result(f"⚙️ **{label}** is now **{shown}** for this server.", title="⚙️ Setting updated"),
             ephemeral=True)
+
+    @edit.autocomplete("setting")
+    async def _edit_autocomplete(self, interaction: discord.Interaction, current: str):
+        # Autocomplete instead of static choices, like /resetsetting:
+        # the registry is far past Discord's 25-choice cap.
+        return setting_choices(current)
 
     @app_commands.command(name="editprice", description="[Staff] Change a shop item's price for this server")
     @app_commands.check(staff_check)
