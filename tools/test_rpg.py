@@ -7,7 +7,6 @@ Uses a throwaway SQLite DB in a temp dir — never the production data/.
 Exits non-zero on the first failed guarantee.
 """
 import datetime
-import os
 import random
 import sys
 import tempfile

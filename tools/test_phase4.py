@@ -4,7 +4,6 @@ Standalone (no pytest in this repo):  python3 tools/test_phase4.py
 Uses a throwaway SQLite DB in a temp dir — never the production data/.
 Exits non-zero on the first failed guarantee.
 """
-import os
 import random
 import sys
 import tempfile

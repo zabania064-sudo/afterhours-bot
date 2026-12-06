@@ -29,7 +29,7 @@ SECTIONS = [
     (6, "⚔️ RPG", ["/rpg start", "/rpg profile", "/rpg characters", "/rpg party", "/rpg recruit",
                     "/rpg quest", "/rpg boss", "/rpg shop", "/rpg equip", "/rpg use", "/rpg titles",
                     "/rpg leaderboard"]),
-    (1, "🛠️ Staff", ["/give", "/take", "/setlevel", "/setupranks", "/settings", "/edit", "/editprice", "/resetsetting",
+    (1, "🛠️ Staff", ["/give", "/take", "/setlevel", "/setupranks", "/setup", "/settings", "/edit", "/editprice", "/resetsetting",
                      "/requests", "/approvepurchase", "/deny", "/setstaffchannel", "/linkrole",
                      "/addstaffrole", "/removestaffrole", "/addmodrole", "/removemodrole",
                      "/setkeyrole", "/removekeyrole"]),
@@ -74,9 +74,26 @@ class Help(commands.Cog):
         if 6 in enabled:
             prefix_examples += ["ahc rpg profile", "ahc rpg quest e", "ahc rpg shop", "ahc rpg recruit"]
         if prefix_examples:
-            embed.add_field(name="⌨️ Prefix commands (no slash needed)",
-                            value="Type them straight in chat: " + " · ".join(f"`{c}`" for c in prefix_examples),
-                            inline=False)
+            # The joined list rides at ~1000 chars today, one field's
+            # cap is 1024 — chunk it like the shop does so the next
+            # added command cannot 400 the whole help embed.
+            chunks, current = [], ""
+            for c in prefix_examples:
+                tok = f"`{c}`"
+                candidate = f"{current} · {tok}" if current else tok
+                if len(candidate) > 970 and current:
+                    chunks.append(current)
+                    current = tok
+                else:
+                    current = candidate
+            if current:
+                chunks.append(current)
+            for i, chunk in enumerate(chunks):
+                embed.add_field(
+                    name="⌨️ Prefix commands (no slash needed)" if i == 0
+                         else "⌨️ Prefix commands (cont.)",
+                    value=f"Type them straight in chat: {chunk}" if i == 0 else chunk,
+                    inline=False)
         embed.set_footer(text="🌙 After Hours • Staff commands only work for staff roles (or the Key Role, when one is set).")
         return embed
 

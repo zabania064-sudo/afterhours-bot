@@ -596,7 +596,6 @@ class Marriage(commands.Cog):
         req_row = db.get_family_request(req_id)
         ring = db.get_ring(req_row["ring_id"]) if req_row is not None else None
         ring_name = family.ring_tier_name(family.ring_tier_of(ring)) if ring else "Wedding Ring"
-        cfg = family.marriage_cfg(guild_id)
         text = (f"💍 **Marriage request #{req_id} filed** — {requester.mention} + {partner.mention}\n"
                 f"💍 Your **{ring_name}** went to {partner.mention} with the proposal — "
                 f"it comes back to you if the wedding doesn't happen.\n"
