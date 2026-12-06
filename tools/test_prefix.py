@@ -710,17 +710,18 @@ def main():
     shop_names = {201: "Der Geist", 202: "Theo", 203: "A buyer with a very long display name"}
     board = Shop(None)._board_embed(SG, names=shop_names)
     slines = shop_lines(board.description)
-    check("shop board renders a code-block table with the five columns",
-          "```" in board.description and all(h in slines[0] for h in ("ID", "Buyer", "Item", "Price", "Details"))
+    check("shop board renders a code-block table with the three columns",
+          "```" in board.description and all(h in slines[0] for h in ("ID", "Buyer", "Item"))
+          and "Price" not in slines[0] and "Details" not in slines[0]
           and set(slines[1]) <= {"-", " "})
     check("shop board rows are all one width (aligned columns)",
           len({len(line) for line in slines}) == 1, str([len(line) for line in slines]))
-    check("shop board shows buyer, item, price and details as plain text",
+    check("shop board shows id, buyer and item only, no price or details",
           "Der Geist" in board.description and "Custom Nickname" in board.description
-          and "1,500 AHC" in board.description and "Gigganigga" in board.description
+          and "1,500 AHC" not in board.description and "Gigganigga" not in board.description
           and "<@" not in board.description)
-    check("shop board truncates long names/details, rows stay aligned",
-          "…" in board.description and "x" * 60 not in board.description)
+    check("shop board truncates long names, rows stay aligned",
+          "…" in board.description and "A buyer with a very long display name" not in board.description)
     check("shop board footer keeps the handling + refund lines",
           "/approvepurchase" in board.footer.text and "/deny" in board.footer.text
           and "refund in full" in board.footer.text)
