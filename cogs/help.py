@@ -8,7 +8,7 @@ from core import ui
 from core.config import CONFIG
 
 SECTIONS = [
-    (1, "💰 Economy", ["/balance", "/daily", "/weekly", "/work", "/deposit", "/withdraw", "/pay"]),
+    (1, "💰 Economy", ["/balance", "/daily", "/weekly", "/work", "/deposit", "/withdraw", "/pay", "/transfer"]),
     (1, "⭐ Leveling", ["/rank"]),
     (2, "🛒 Shop & Profile", ["/shop", "/buy", "/catalogue", "/profile", "/rep"]),
     (3, "🎲 Gambling", ["/coinflip", "/slots", "/dice", "/highlow", "/blackjack", "/roulette", "/mine"]),

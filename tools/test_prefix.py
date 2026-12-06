@@ -282,6 +282,10 @@ def main():
     print("== pay / deposit / withdraw ==")
     A, B = member(4301, "Payer"), member(4302, "Payee")
     db.add_wallet(G, A.id, 1000)
+    check("transfer is a member word for pay",
+          canonical("transfer") == "pay" and is_command("ahc transfer @x 5"))
+    check("transfer is a slash command beside pay",
+          "transfer" in [c.name for c in Economy(None).__cog_app_commands__])
     text, refused = Economy(None).do_pay(G, A, B, 300)
     check("pay moves the money into the target's bank",
           not refused and wallet(A.id) == 700 and wallet(B.id) == 0

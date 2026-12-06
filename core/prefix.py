@@ -27,6 +27,7 @@ COMMANDS = {
     "weekly": "weekly",
     "work": "work",
     "pay": "pay",
+    "transfer": "pay",
     "deposit": "deposit",
     "dep": "deposit",
     "withdraw": "withdraw",

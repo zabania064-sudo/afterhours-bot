@@ -186,6 +186,19 @@ class Economy(commands.Cog):
         await interaction.response.send_message(
             content=member.mention, embed=self.payment_embed(interaction.user, member, amount))
 
+    @app_commands.command(name="transfer", description="Transfer AHC from your wallet straight into another member's bank")
+    async def transfer(self, interaction: discord.Interaction, member: discord.Member, amount: int):
+        """The same member transfer as /pay under the other name
+        members reach for — /give is the staff mint, so the member
+        send lives under /pay and /transfer both."""
+        text, refused = self.do_pay(interaction.guild_id, interaction.user, member, amount)
+        if refused:
+            await interaction.response.send_message(
+                embed=ui.result(text, refused=True, title="💸 Transfer"), ephemeral=True)
+            return
+        await interaction.response.send_message(
+            content=member.mention, embed=self.payment_embed(interaction.user, member, amount))
+
 
 async def setup(bot: commands.Bot):
     await bot.add_cog(Economy(bot))
