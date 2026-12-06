@@ -1033,52 +1033,69 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
     # ---------- shared flows: the RPG shop ----------
 
     def shop_embed(self, guild_id: int, user_id: int, forge_first: bool = False) -> discord.Embed:
-        """Marlow's storefront: his greeting, today's market, then the
-        two vendors' shelves with market prices (the base price struck
-        through whenever the market moved it). The Forge button flips
-        which shelf leads."""
+        """Marlow's storefront, system-style: the market board as a
+        monospace table, then each vendor as his own field — his spoken
+        line in a quote block up top, so the NPC reads as a person
+        talking and not as a section header, and his stock as aligned
+        monospace rows (name, stat, price) that never wrap mid-price.
+        The Forge button flips which vendor leads."""
         market = rpg_logic.market_today()
         batch = _active_batch(guild_id)
         state = db.rpg_get_state(guild_id, user_id)
         today = datetime.date.today()
-        if forge_first:
-            greeting = "Steel's dear today, leather's cheap. Market's mood, not mine."
+        marlow_line = rpg_logic.shopkeeper_lore(batch, bool(state["diary_owned"]),
+                                                today.timetuple().tm_yday)
+        w_mult, a_mult = market["Weapons"], market["Armor"]
+        if w_mult == a_mult:
+            bram_line = "Fair prices at the forge today. Market's in a rare good mood."
         else:
-            greeting = rpg_logic.shopkeeper_lore(batch, bool(state["diary_owned"]),
-                                                 today.timetuple().tm_yday)
-        embed = ui.embed(title="❖ Marlow's General Store", description=f"*{greeting}*")
-        market_lines = []
+            dear, cheap = ("Steel", "armor") if w_mult > a_mult else ("Armor", "steel")
+            bram_line = f"{dear}'s dear today, {cheap}'s cheap. Market's mood, not mine."
+        embed = ui.embed(title="❖ Marlow's General Store",
+                         description="The town shop. Prices follow today's market and reset at dawn.")
+        market_rows = []
         for cat in rpg_logic.MARKET_CATEGORIES:
             mult = market[cat]
             marker = "▲" if mult > 1 else "▼" if mult < 1 else "="
-            market_lines.append(f"{cat}: **{mult:.2f}x** {marker}")
-        embed.add_field(name="❖ Today's Market", value="\n".join(market_lines), inline=False)
+            market_rows.append(f"{cat.ljust(13)}x{mult:.2f} {marker}")
+        embed.add_field(name="❖ Today's Market",
+                        value="```\n" + "\n".join(market_rows) + "\n```", inline=False)
 
-        def lines_for(vendor: str, categories) -> str:
-            lines = []
+        def shelf(vendor: str, categories) -> str:
+            blocks = []
             for cat in categories:
-                lines.append(f"**{cat}**")
+                rows = []
                 for item in rpg_logic.GEAR.values():
                     if item["vendor"] != vendor or item["category"] != cat:
                         continue
                     price = rpg_logic.market_price(item["price"], cat, market)
-                    if price != item["price"]:
-                        price_text = f"~~{item['price']:,}~~ **{price:,}** {CODE}"
-                    else:
-                        price_text = f"**{price:,}** {CODE}"
-                    lines.append(f"{item['name']} ({_stat_note(item)}) — {price_text}")
-            return "\n".join(lines)
+                    price_text = (f"{item['price']:,} → {price:,}" if price != item["price"]
+                                  else f"{price:,}")
+                    stat = _stat_note(item).replace("Restores ", "+").replace(" for one battle", "")
+                    rows.append((item["name"], stat, price_text))
+                if not rows:
+                    continue
+                w_name = max(len(r[0]) for r in rows)
+                w_stat = max(len(r[1]) for r in rows)
+                w_price = max(len(r[2]) for r in rows)
+                body = "\n".join(
+                    f"{n.ljust(w_name)}  {s.ljust(w_stat)}  {p.rjust(w_price)}"
+                    for n, s, p in rows)
+                blocks.append(f"**{cat}**\n```\n{body}\n```")
+            return "\n".join(blocks)
 
         sections = [
-            ("Marlow, Shopkeeper", lines_for("shopkeeper", ["Accessories", "Consumables"])),
-            ("Bram's Forge", lines_for("blacksmith", ["Weapons", "Armor"])),
+            ("❖ Marlow — Shopkeeper",
+             f"> *\"{marlow_line}\"*\n" + shelf("shopkeeper", ["Accessories", "Consumables"])),
+            ("❖ Bram — Blacksmith",
+             f"> *\"{bram_line}\"*\n" + shelf("blacksmith", ["Weapons", "Armor"])),
         ]
         if forge_first:
             sections.reverse()
         for name, value in sections:
             embed.add_field(name=name, value=value[:1024], inline=False)
         wallet = db.get_user(guild_id, user_id)["wallet"]
-        embed.set_footer(text=f"Your balance: {wallet:,} {CODE} • Prices reset at dawn • After Hours")
+        embed.set_footer(text=f"Your balance: {wallet:,} {CODE} • Prices in {CODE} • After Hours")
         return embed
 
     def buy_gear(self, guild_id: int, user_id: int, item_id: str):
