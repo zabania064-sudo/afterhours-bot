@@ -490,7 +490,8 @@ class Prefix(commands.Cog):
             if category is None:
                 return await self._error(message, "Categories: " + ", ".join(f"`{c}`" for c in CATEGORIES)
                                          + " — plain `ahc shop` shows them all.")
-        await message.reply(embed=shop.shop_embed(message.guild.id, category), mention_author=False)
+        book = shop.shop_book(message.guild.id, category, message.author.id)
+        await message.reply(embed=book.embed(), view=book, mention_author=False)
 
     async def cmd_buy(self, message: discord.Message, args: list[str]):
         shop = self.bot.get_cog("Shop")

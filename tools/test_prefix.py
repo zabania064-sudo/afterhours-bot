@@ -364,6 +364,20 @@ def main():
     check("colors embed builds", Help(None).colors_embed().title.startswith("🎨"))
     check("shop embed builds", Shop(None).shop_embed(G).title == "🌙 After Hours Shop")
     check("shop embed filters to one category", len(Shop(None).shop_embed(G, CATEGORIES[0]).fields) == 1)
+    book = Shop(None).shop_book(G, None, 1)
+    check("shop book chapters the shop by category, 3 items a page",
+          len(book.pages) == 8 and book.max_page == 7
+          and all(len(chunk) <= 3 for _cat, chunk in book.pages))
+    first = book.embed()
+    check("shop book first page is one category, items as fields",
+          first.description == "**Personalization**"
+          and any("Your own custom role" in f.value for f in first.fields)
+          and "Page 1 of 8" in first.footer.text)
+    book.page = book.max_page
+    last = book.embed()
+    check("shop book last page still renders items",
+          any("AHC" in f.value for f in last.fields)
+          and "Page 8 of 8" in last.footer.text)
 
     print("== drawn cards + podium boards ==")
     from core import cards as card_mod

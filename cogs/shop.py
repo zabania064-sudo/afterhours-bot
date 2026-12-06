@@ -156,6 +156,63 @@ class RoleClaimView(discord.ui.View):
         self.stop()
 
 
+class ShopBookView(discord.ui.View):
+    """Paged shop book (the /catalogue pattern): one category per
+    chapter, at most three items a page, each item its own field with
+    the price line over its description. Arrow buttons flip the pages
+    like a book, and only the member who opened it can turn them.
+    Replaces the old one-message wall of every item at once."""
+
+    PER_PAGE = 3
+
+    def __init__(self, pages, author_id: int):
+        super().__init__(timeout=300)
+        self.pages = pages
+        self.author_id = author_id
+        self.page = 0
+
+    @property
+    def max_page(self) -> int:
+        return max(0, len(self.pages) - 1)
+
+    def embed(self) -> discord.Embed:
+        category, chunk = self.pages[self.page]
+        embed = ui.embed(title="🌙 After Hours Shop",
+                         description=f"**{category}**")
+        for item in chunk:
+            mode = ("staff approval" if item["kind"] == "request" or item.get("request")
+                    else "instant")
+            embed.add_field(
+                name=item["name"],
+                value=f"{ui.money(item['price'])} · {mode}\n{item['description']}",
+                inline=False)
+        embed.set_footer(text=f"Page {self.page + 1} of {len(self.pages)} • "
+                              "Buy with /buy — some items ask for details, "
+                              "e.g. /buy personal_role details: Night Owl")
+        self.prev_button.disabled = self.page <= 0
+        self.next_button.disabled = self.page >= self.max_page
+        return embed
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.author_id:
+            await interaction.response.send_message(
+                embed=ui.result("This is someone else's book — run /shop to open your own.",
+                                refused=True),
+                ephemeral=True)
+            return False
+        return True
+
+    @discord.ui.button(label="◀", style=discord.ButtonStyle.secondary)
+    async def prev_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self.page -= 1
+        await interaction.response.edit_message(embed=self.embed(), view=self)
+
+    @discord.ui.button(label="▶", style=discord.ButtonStyle.secondary)
+    async def next_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self.page += 1
+        await interaction.response.edit_message(embed=self.embed(), view=self)
+
+
 class Shop(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -293,11 +350,27 @@ class Shop(commands.Cog):
         embed.set_footer(text="Buy with /buy — some items ask for details, e.g. /buy personal_role details: Night Owl")
         return embed
 
+    def shop_book(self, guild_id: int, category: str | None,
+                  author_id: int) -> "ShopBookView":
+        """Build the paged shop book: pages of (category, items), one
+        category per chapter, at most ShopBookView.PER_PAGE items to
+        a page."""
+        cats = [category] if category else CATEGORIES
+        items = cfg_for(guild_id)["shop"]["items"]
+        pages = []
+        for cat in cats:
+            cat_items = [item for item in items if item["category"] == cat]
+            for start in range(0, len(cat_items), ShopBookView.PER_PAGE):
+                pages.append((cat, cat_items[start:start + ShopBookView.PER_PAGE]))
+        return ShopBookView(pages, author_id)
+
     @app_commands.command(name="shop", description="Browse the After Hours shop")
     @app_commands.choices(category=[app_commands.Choice(name=c, value=c) for c in CATEGORIES])
     async def shop(self, interaction: discord.Interaction, category: app_commands.Choice[str] | None = None):
-        embed = self.shop_embed(interaction.guild_id, category.value if category else None)
-        await interaction.response.send_message(embed=embed)
+        view = self.shop_book(interaction.guild_id,
+                              category.value if category else None,
+                              interaction.user.id)
+        await interaction.response.send_message(embed=view.embed(), view=view)
 
     # ---------------- buying ----------------
 
