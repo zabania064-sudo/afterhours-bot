@@ -346,7 +346,46 @@
     }
   ],
   "weekly": {
-    "amount": 5000
+    "amount": 5000,
+    "cooldown_seconds": 604800
+  },
+  "minigames": {
+    "solo_cooldown_seconds": 300,
+    "quiz": {
+      "tiers": {
+        "easy": {
+          "reward": 50,
+          "time_seconds": 20
+        },
+        "medium": {
+          "reward": 100,
+          "time_seconds": 15
+        },
+        "hard": {
+          "reward": 250,
+          "time_seconds": 10
+        }
+      }
+    },
+    "riddle": {
+      "reward": 100,
+      "time_seconds": 120
+    },
+    "reaction": {
+      "tier1_ms": 200,
+      "tier1_reward": 100,
+      "tier2_ms": 280,
+      "tier2_reward": 75,
+      "tier3_ms": 360,
+      "tier3_reward": 50,
+      "tier4_ms": 500,
+      "tier4_reward": 25,
+      "base_reward": 10
+    },
+    "tictactoe": {
+      "prize": 100,
+      "prize_cooldown_seconds": 600
+    }
   },
   "work": {
     "cooldown_seconds": 3600,
@@ -1124,6 +1163,13 @@
     "test_owner_id": 0,
     "test_owner_username": "",
     "recruit_cost": 1000,
+    "recruit_pity_pulls": 10,
+    "boss_cooldown_seconds": 86400,
+    "regen_pct_per_minute": 5,
+    "market": {
+      "swing_min": 0.7,
+      "swing_max": 1.5
+    },
     "classes": {
       "warrior": {
         "name": "Warrior",

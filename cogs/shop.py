@@ -315,6 +315,26 @@ class Shop(commands.Cog):
                 "New requests also post a notification in that channel.", title="📌 Shop board"),
             ephemeral=True)
 
+    @app_commands.command(name="board", description="[Staff] Open the request boards right here")
+    @app_commands.check(staff_check)
+    async def board(self, interaction: discord.Interaction):
+        """Both staff boards on demand, in an ephemeral pair of cards:
+        the same embeds the staff channel carries, rendered fresh, so
+        staff can check the queues from anywhere without walking to
+        the board channel."""
+        await interaction.response.defer(ephemeral=True)
+        guild = interaction.guild
+        pending = db.pending_requests(guild.id, limit=200)
+        names = await self._display_names(guild, [r["user_id"] for r in pending])
+        embeds = [self._board_embed(guild.id, pending, names)]
+        marriage = self.bot.get_cog("Marriage")
+        if marriage is not None:
+            fam = db.pending_family_requests(guild.id, limit=200)
+            fids = [r["user_id"] for r in fam] + [r["partner_id"] for r in fam]
+            fnames = await marriage._display_names(guild, fids)
+            embeds.append(marriage._board_embed(guild.id, fam, fnames))
+        await interaction.followup.send(embeds=embeds, ephemeral=True)
+
     # ---------------- browsing ----------------
 
     def shop_embed(self, guild_id: int, category: str | None = None) -> discord.Embed:
