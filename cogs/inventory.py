@@ -2,8 +2,10 @@
 
 This is the quantity-based store that fishing and mining feed. It sits
 beside the Phase 2 shop collectibles (unique items on user_items, shown
-on /profile) and never touches them. Sell prices come from config via
-core.loot.catalog().
+on /profile) and never touches them. Sell prices come from the guild's
+effective config via core.loot.catalog_for(), so a server's /edit sell
+price is the price a sale actually pays; the module-level CATALOG only
+feeds the /sell choice list (names and default prices).
 """
 import discord
 from discord import app_commands
@@ -31,11 +33,12 @@ class Inventory(commands.Cog):
         """The pack as an embed, shared by /inventory and the prefix
         command. `member` only needs .id and .display_name."""
         rows = db.get_inventory(guild_id, member.id)
+        catalog = loot.catalog_for(guild_id)
         embed = ui.embed(title=f"🎒 {member.display_name}'s inventory")
         if rows:
             total = 0
             for row in rows:
-                entry = CATALOG.get(row["item_id"])
+                entry = catalog.get(row["item_id"])
                 if entry is None:
                     continue
                 total += entry["sell_price"] * row["qty"]
@@ -67,7 +70,7 @@ class Inventory(commands.Cog):
     def sell_item(self, guild_id: int, user_id: int, item_id: str, quantity: int) -> tuple[str, bool]:
         """Sell `quantity` of one item. Returns (text, refused), shared
         by /sell and the prefix command."""
-        entry = CATALOG[item_id]
+        entry = loot.catalog_for(guild_id)[item_id]
         if quantity <= 0:
             return "Quantity has to be at least 1.", True
         if not db.remove_inventory(guild_id, user_id, item_id, quantity):
@@ -83,9 +86,10 @@ class Inventory(commands.Cog):
         """Sell the whole pack at once. Returns (text, refused), shared
         by /sellall and the prefix command."""
         rows = db.get_inventory(guild_id, user_id)
+        catalog = loot.catalog_for(guild_id)
         total, sold = 0, 0
         for row in rows:
-            entry = CATALOG.get(row["item_id"])
+            entry = catalog.get(row["item_id"])
             if entry is None:
                 continue
             if db.remove_inventory(guild_id, user_id, row["item_id"], row["qty"]):

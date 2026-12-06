@@ -67,11 +67,12 @@ class Economy(commands.Cog):
 
     def claim_weekly(self, guild_id: int, user_id: int) -> tuple[str, bool]:
         user = db.get_user(guild_id, user_id)
-        remaining = user["weekly_last"] + 7 * 24 * 3600 - time.time()
+        weekly_cfg = cfg_for(guild_id)["weekly"]
+        remaining = user["weekly_last"] + weekly_cfg["cooldown_seconds"] - time.time()
         if remaining > 0:
             days, hours = int(remaining // 86400), int((remaining % 86400) // 3600)
             return f"Weekly reward already claimed. Next one in **{days}d {hours}h**.", True
-        amount = cfg_for(guild_id)["weekly"]["amount"]
+        amount = weekly_cfg["amount"]
         db.update(guild_id, user_id, weekly_last=time.time())
         db.add_wallet(guild_id, user_id, amount, earned=True)
         return f"Weekly reward claimed: {fmt(amount)}", False
@@ -115,17 +116,21 @@ class Economy(commands.Cog):
         return f"Withdrew {fmt(amount)} into your wallet.", False
 
     def do_pay(self, guild_id: int, giver, target, amount: int) -> tuple[str, bool]:
-        """Send AHC from the giver's wallet to the target. giver/target
-        only need .id (and target .bot / .mention). Returns
-        (text, refused), shared by /pay and the prefix command."""
+        """Send AHC from the giver's wallet straight into the target's
+        BANK (Grimm's call): the receiver never has to deposit it, and
+        for a merged couple it lands in the joint bank, credited the
+        same way /deposit credits. giver/target only need .id (and
+        target .bot / .mention). Returns (text, refused), shared by
+        /pay and the prefix command."""
         if target.bot or target.id == giver.id:
             return "You can't pay that member.", True
         user = db.get_user(guild_id, giver.id)
         if amount <= 0 or amount > user["wallet"]:
             return "You don't have that much in your wallet.", True
         db.add_wallet(guild_id, giver.id, -amount)
-        db.add_wallet(guild_id, target.id, amount)
-        return f"You sent {fmt(amount)} to {target.mention}.", False
+        family.set_effective_bank(guild_id, target.id,
+                                  family.effective_bank(guild_id, target.id) + amount)
+        return f"You sent {fmt(amount)} to {target.mention} — it landed in their bank.", False
 
     def payment_embed(self, giver, target, amount: int) -> discord.Embed:
         """The /pay confirmation box, shared by the slash command and
@@ -137,6 +142,7 @@ class Economy(commands.Cog):
             ("Amount", ui.money(amount)),
             ("From", giver.mention),
             ("To", target.mention),
+            ("Lands in", "🏦 Their bank"),
         ])
         return embed
 
@@ -170,7 +176,7 @@ class Economy(commands.Cog):
         text, refused = self.do_withdraw(interaction.guild_id, interaction.user.id, amount)
         await interaction.response.send_message(embed=ui.result(text, refused, title="🏦 Withdraw"), ephemeral=refused)
 
-    @app_commands.command(name="pay", description="Send AHC from your wallet to another member")
+    @app_commands.command(name="pay", description="Send AHC from your wallet straight into another member's bank")
     async def pay(self, interaction: discord.Interaction, member: discord.Member, amount: int):
         text, refused = self.do_pay(interaction.guild_id, interaction.user, member, amount)
         if refused:

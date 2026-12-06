@@ -27,7 +27,7 @@ class Missions(commands.Cog):
         rows = db.get_mission_rows(guild_id, user_id, day)
         embed = ui.embed(title=f"🗺️ Today's missions ({day})",
                          description="Rewards land automatically the moment you finish one.")
-        for mission in daily_missions(day):
+        for mission in daily_missions(day, guild_id):
             row = rows.get(mission["id"])
             progress = row["progress"] if row else 0
             done = bool(row["done"]) if row else False

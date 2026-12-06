@@ -177,13 +177,15 @@ def character_stats(char: dict, equipment: dict, worn_title: str | None = None) 
     return out
 
 
-def effective_hp(stored_hp: float, hp_at: float, max_hp: int, now: float) -> float:
-    """Current HP with out-of-combat regen folded in: 5% of max per
-    minute since the stored value was written, capped at max."""
+def effective_hp(stored_hp: float, hp_at: float, max_hp: int, now: float,
+                 regen_per_minute: float = REGEN_PER_MINUTE) -> float:
+    """Current HP with out-of-combat regen folded in: `regen_per_minute`
+    of max HP per minute since the stored value was written (5% at the
+    shipped default), capped at max. The cog passes the guild's rate."""
     if stored_hp >= max_hp:
         return float(max_hp)
     minutes = max(0.0, (now - hp_at) / 60.0)
-    return min(float(max_hp), stored_hp + REGEN_PER_MINUTE * max_hp * minutes)
+    return min(float(max_hp), stored_hp + regen_per_minute * max_hp * minutes)
 
 
 def party_slots(main_level: int) -> int:
@@ -194,18 +196,21 @@ def party_slots(main_level: int) -> int:
 
 # ---------- the daily market ----------
 
-def market_for_date(day: datetime.date) -> dict:
+def market_for_date(day: datetime.date, swing_min: float = 0.7,
+                    swing_max: float = 1.5) -> dict:
     """The day's market: one multiplier per category, seeded by the
-    date so a restart can never reroll it mid-day. Swing 0.7x-1.5x.
+    date so a restart can never reroll it mid-day. The swing bounds
+    are the guild's market settings (0.7x-1.5x shipped).
     "index" is the average of the four — the number quest payouts use."""
     rng = random.Random(f"ahc-rpg-market-{day.isoformat()}")
-    out = {cat: round(rng.uniform(0.7, 1.5), 2) for cat in MARKET_CATEGORIES}
+    out = {cat: round(rng.uniform(swing_min, swing_max), 2) for cat in MARKET_CATEGORIES}
     out["index"] = round(sum(out[c] for c in MARKET_CATEGORIES) / len(MARKET_CATEGORIES), 3)
     return out
 
 
-def market_today(now: datetime.datetime | None = None) -> dict:
-    return market_for_date((now or datetime.datetime.now()).date())
+def market_today(now: datetime.datetime | None = None, swing_min: float = 0.7,
+                 swing_max: float = 1.5) -> dict:
+    return market_for_date((now or datetime.datetime.now()).date(), swing_min, swing_max)
 
 
 def market_price(base_price: int, category: str, market: dict) -> int:
@@ -264,14 +269,18 @@ def rank_unlocked(main_level: int, rank: str, boss_kills: set[str]) -> tuple[boo
 
 # ---------- recruitment ----------
 
-def roll_recruit(rng: random.Random, pity: int) -> tuple[dict, int, bool]:
+def roll_recruit(rng: random.Random, pity: int, pity_pulls: int = PITY_PULLS,
+                 rarities: dict | None = None) -> tuple[dict, int, bool]:
     """One recruitment pull. Returns (roster_entry, new_pity, forced):
-    when the pity counter says this pull is the PITY_PULLS-th dry one,
+    when the pity counter says this pull is the `pity_pulls`-th dry one,
     the rarity is forced to Rare or better (odds renormalized inside
-    the Rare+ pool). Pulling Rare+ resets the counter either way."""
-    forced = pity >= PITY_PULLS - 1
+    the Rare+ pool). Pulling Rare+ resets the counter either way.
+    `rarities` lets the cog pass the guild's rarity table; the shipped
+    table is the default."""
+    rarities = rarities if rarities is not None else RARITIES
+    forced = pity >= pity_pulls - 1
     if forced:
-        pool = [(r, RARITIES[r]["odds"]) for r in ("rare", "epic", "legendary")]
+        pool = [(r, rarities[r]["odds"]) for r in ("rare", "epic", "legendary")]
         total = sum(w for _, w in pool)
         roll = rng.uniform(0, total)
         rarity = pool[-1][0]
@@ -286,7 +295,7 @@ def roll_recruit(rng: random.Random, pity: int) -> tuple[dict, int, bool]:
         acc = 0.0
         rarity = "common"
         for name in ("common", "uncommon", "rare", "epic", "legendary"):
-            acc += RARITIES[name]["odds"]
+            acc += rarities[name]["odds"]
             if roll <= acc:
                 rarity = name
                 break
@@ -295,9 +304,9 @@ def roll_recruit(rng: random.Random, pity: int) -> tuple[dict, int, bool]:
     return rng.choice(choices), new_pity, forced
 
 
-def dup_exp(rarity: str) -> int:
+def dup_exp(rarity: str, rarities: dict | None = None) -> int:
     """A duplicate recruit converts into this much EXP for that character."""
-    return RARITIES[rarity]["dup_exp"]
+    return (rarities if rarities is not None else RARITIES)[rarity]["dup_exp"]
 
 
 # ---------- vendor hints & lore ----------

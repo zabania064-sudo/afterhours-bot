@@ -11,11 +11,25 @@ from core.config import CONFIG
 
 
 def catalog() -> dict[str, dict]:
-    """item_id -> definition (with a "source" of fishing or mining)."""
+    """item_id -> definition (with a "source" of fishing or mining),
+    at the shipped default values."""
+    return _catalog_from(CONFIG)
+
+
+def catalog_for(guild_id: int) -> dict[str, dict]:
+    """The catalog at one guild's effective config: same shape as
+    catalog(), with that server's /edit overrides (sell prices)
+    applied. Anything that MOVES money for a guild (selling, worth
+    displays) resolves through here; id validation can use either."""
+    from core.settings import cfg_for
+    return _catalog_from(cfg_for(guild_id))
+
+
+def _catalog_from(cfg: dict) -> dict[str, dict]:
     items: dict[str, dict] = {}
-    for entry in CONFIG.get("fishing", {}).get("catches", []):
+    for entry in cfg.get("fishing", {}).get("catches", []):
         items[entry["id"]] = {**entry, "source": "fishing"}
-    for entry in CONFIG.get("mining", {}).get("ores", []):
+    for entry in cfg.get("mining", {}).get("ores", []):
         items[entry["id"]] = {**entry, "source": "mining"}
     return items
 

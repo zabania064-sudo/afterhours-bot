@@ -6,6 +6,7 @@ from discord.ext import commands
 from core import db, ui
 from core.config import CONFIG
 from core.progress import check_achievements, stat_value
+from core.settings import cfg_for
 
 CODE = CONFIG["currency_code"]
 
@@ -21,9 +22,10 @@ class Achievements(commands.Cog):
             check_achievements(guild_id, member.id)  # viewing can unlock
         user = db.get_user(guild_id, member.id)
         unlocked = db.get_unlocked(guild_id, member.id)
+        achievements = cfg_for(guild_id)["achievements"]
         embed = ui.embed(
-            title=f"🏆 {member.display_name}'s achievements — {len(unlocked)}/{len(CONFIG['achievements'])}")
-        for ach in CONFIG["achievements"]:
+            title=f"🏆 {member.display_name}'s achievements — {len(unlocked)}/{len(achievements)}")
+        for ach in achievements:
             if ach["id"] in unlocked:
                 embed.add_field(name=f"{ach['icon']} {ach['name']} ✅",
                                 value=f"{ach['description']} • +{ach['reward']:,} {CODE}", inline=True)

@@ -85,7 +85,7 @@ class Levels(commands.Cog):
         if is_command(message.content):
             return
         content = message.content.strip()
-        if len(content) < CFG["chat_reward"]["min_message_length"]:
+        if len(content) < cfg_for(message.guild.id)["chat_reward"]["min_message_length"]:
             return
         # anti-spam: the same message repeated earns nothing
         if self._last_message.get(message.author.id) == content:

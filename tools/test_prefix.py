@@ -283,9 +283,12 @@ def main():
     A, B = member(4301, "Payer"), member(4302, "Payee")
     db.add_wallet(G, A.id, 1000)
     text, refused = Economy(None).do_pay(G, A, B, 300)
-    check("pay moves the money", not refused and wallet(A.id) == 700 and wallet(B.id) == 300)
+    check("pay moves the money into the target's bank",
+          not refused and wallet(A.id) == 700 and wallet(B.id) == 0
+          and db.get_user(G, B.id)["bank"] == 300 and "bank" in text)
     text, refused = Economy(None).do_pay(G, A, B, 701)
-    check("over-wallet pay refused, nothing moved", refused and wallet(A.id) == 700 and wallet(B.id) == 300)
+    check("over-wallet pay refused, nothing moved",
+          refused and wallet(A.id) == 700 and db.get_user(G, B.id)["bank"] == 300)
     text, refused = Economy(None).do_pay(G, A, A, 10)
     check("self-pay refused", refused and wallet(A.id) == 700)
     text, refused = Economy(None).do_pay(G, A, member(4303, "Bot", bot=True), 10)
