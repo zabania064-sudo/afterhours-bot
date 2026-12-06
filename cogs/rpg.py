@@ -811,10 +811,10 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         embed.description = head
         xp_need = rpg_logic.xp_to_next(main["level"])
         status_lines = [
-            f"HP  {_hp_bar(current, stats['hp'])}  {int(round(current)):,} / {stats['hp']:,}",
-            f"XP  {_hp_bar(main['xp'], xp_need)}  {main['xp']:,} / {xp_need:,}",
-            f"ATK {stats['atk']} · DEF {stats['def']} · SPD {stats['spd']} · "
-            f"CRIT {stats['crit']}%",
+            f"HP {_hp_bar(current, stats['hp'], 6)} {int(round(current)):,}/{stats['hp']:,}",
+            f"XP {_hp_bar(main['xp'], xp_need, 6)} {main['xp']:,}/{xp_need:,}",
+            f"ATK {stats['atk']} · DEF {stats['def']}",
+            f"SPD {stats['spd']} · CRIT {stats['crit']}%",
         ]
         if tier >= 3:
             power = stats["atk"] + stats["def"] + stats["spd"] \
@@ -823,8 +823,8 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         status = "\n".join(status_lines)
         embed.add_field(name="★ STATUS" if tier >= 4 else "❖ STATUS",
                         value=f"```\n{status}\n```", inline=False)
-        divider = ("★ ═══════════════ ★" if tier >= 4 else
-                   "❖ ═══════════════ ❖" if tier >= 2 else "════════════════")
+        divider = ("★ ════════════ ★" if tier >= 4 else
+                   "❖ ════════════ ❖" if tier >= 2 else "════════════════")
         embed.add_field(name=divider, value="​", inline=False)
         if tier >= 5:
             embed.set_footer(text="★ MAX LEVEL · LEGEND ★ • After Hours")
@@ -835,17 +835,21 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
                 row = fighter["row"]
                 hp = fighter["combatant"].hp
                 lines.append(f"**{fighter['name']}** — Lv {row['level']} "
-                             f"{rpg_logic.CLASSES[row['class_id']]['name']} · "
+                             f"{rpg_logic.CLASSES[row['class_id']]['name']}\n"
                              f"`{_hp_bar(hp, fighter['stats']['hp'], 6)}` "
-                             f"{int(round(hp)):,} / {fighter['stats']['hp']:,} HP")
+                             f"{int(round(hp)):,}/{fighter['stats']['hp']:,} HP")
         party_map = db.rpg_get_party(guild_id, member.id)
         slots = rpg_logic.party_slots(main["level"])
+        has_empty = False
         for slot in (2, 3):
             if slot > slots:
-                lines.append(f"Slot {slot} — locked until main level "
+                lines.append(f"Slot {slot} — locked · Lv "
                              f"{20 if slot == 2 else 40}")
             elif slot not in party_map:
-                lines.append(f"Slot {slot} — empty (set it with /rpg party)")
+                has_empty = True
+                lines.append(f"Slot {slot} — empty")
+        if has_empty:
+            lines.append("Party setup: /rpg party")
         if lines:
             embed.add_field(name="★ PARTY" if tier >= 4 else "❖ PARTY",
                             value="\n".join(lines)[:1024], inline=False)
