@@ -159,17 +159,23 @@ class StartView(discord.ui.View):
     async def _pick(self, interaction: discord.Interaction, class_id: str):
         guild_id, user = interaction.guild_id, interaction.user
         if db.rpg_main_character(guild_id, user.id) is not None:
+            embeds, _ = self.cog.profile_embeds(guild_id, user)
             await interaction.response.edit_message(
-                embed=self.cog.profile_embed(guild_id, user)[0], view=None)
+                embeds=embeds, view=None,
+                attachments=self.cog.profile_files(guild_id, user.id))
             return
         base_hp = rpg_logic.base_stats(class_id, "common")["hp"]
         db.rpg_create_character(guild_id, user.id, "main", class_id, "common",
                                 float(base_hp), is_main=True)
         self.stop()
-        embed, _ = self.cog.profile_embed(guild_id, user)
+        embeds, _ = self.cog.profile_embeds(guild_id, user)
         await interaction.response.edit_message(
-            embed=embed, view=None,
+            embeds=embeds, view=None,
             attachments=self.cog.profile_files(guild_id, user.id))
+        await interaction.followup.send(
+            embed=self.cog.registration_embed(),
+            file=discord.File(ASSETS / "guildmaster.png", filename="guildmaster.png"),
+            ephemeral=True)
 
     @discord.ui.button(label="Warrior", style=discord.ButtonStyle.primary)
     async def warrior(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -756,12 +762,12 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
     # ---------- shared flows: start / profile / roster / party ----------
 
     def start_payload(self, guild_id: int, member):
-        """(embed, view): an existing adventurer gets their profile; a
-        new one gets the class pick."""
+        """(embeds, view): an existing adventurer gets their two-card
+        profile; a new one gets the class pick."""
         if db.rpg_main_character(guild_id, member.id) is not None:
-            embed, _ = self.profile_embed(guild_id, member)
+            embeds, _ = self.profile_embeds(guild_id, member)
             state = db.rpg_get_state(guild_id, member.id)
-            return embed, ProfileView(self, guild_id, member, bool(state["diary_owned"]))
+            return embeds, ProfileView(self, guild_id, member, bool(state["diary_owned"]))
         embed = ui.embed(title="✦ Begin your adventure",
                          description="Every legend in the guild starts as one of three. "
                                      "Pick the class your main character will carry.")
@@ -771,7 +777,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
                 value=(f"HP **{spec['hp']}** · ATK **{spec['atk']}** · DEF **{spec['def']}** · "
                        f"SPD **{spec['spd']}** · CRIT **{spec['crit']}%**"),
                 inline=True)
-        return embed, StartView(self, member.id)
+        return [embed], StartView(self, member.id)
 
     def profile_embed(self, guild_id: int, member):
         """(embed, refused): the adventure screen, system-style
@@ -780,7 +786,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         STATUS block (HP and XP as bars, combat stats in one row), a
         ===== rule, then the fighting party with HP bars. Shared by
         /rpg profile, /rpg start (returning players) and the prefix
-        command; callers attach the class sprite (profile_files())."""
+        command; callers attach both pictures (profile_files())."""
         main = db.rpg_main_character(guild_id, member.id)
         if main is None:
             return ui.result("You have no main character yet. Start with /rpg start.",
@@ -1124,14 +1130,68 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         name = "blacksmith.png" if forge_first else "shopkeeper.png"
         return [discord.File(ASSETS / name, filename=name)]
 
+    def _guild_hall(self, guild_id: int, user_id: int) -> tuple[str, str, str]:
+        """(speaker, portrait, line) for the Guild Hall card: the same
+        day-seeded draw profile_files() makes, so the embed and its
+        attachment always agree. A diary owner always finds the master
+        on duty, and his line reads how much of their book has already
+        turned to runes."""
+        state = db.rpg_get_state(guild_id, user_id)
+        sealed = None
+        if state["diary_owned"]:
+            snap = self.diary_snapshot(guild_id, user_id)
+            sealed = sum(1 for done in rpg_logic.gate_status(snap).values() if done)
+        return rpg_logic.guild_hall_for(datetime.date.today(), sealed)
+
+    def guild_hall_embed(self, guild_id: int, user_id: int) -> discord.Embed:
+        """The Guild Hall card: the on-duty speaker's portrait as the
+        image, their line as a blockquote, the speaker in the footer."""
+        speaker, portrait, line = self._guild_hall(guild_id, user_id)
+        embed = ui.embed(title="❖ The Guild Hall", description=f"> *\"{line}\"*")
+        embed.set_image(url=f"attachment://{portrait}")
+        embed.set_footer(text="The Guild Master" if speaker == "guildmaster"
+                         else "The Desk Clerk")
+        return embed
+
+    def registration_embed(self) -> discord.Embed:
+        """The one-time welcome a new adventurer gets after picking a
+        class: Rank E, the party slots, the board, the market, the
+        vendors, and the master's one quiet line about the board."""
+        embed = ui.embed(
+            title="❖ Registered — The Guild Hall",
+            description=(
+                "You are in the ledger now, adventurer. Rank E, fresh ink, a whole life "
+                "ahead of you.\n\n"
+                "▸ Your party grows as you do: a second slot at level 20, a third at level 40.\n"
+                "▸ Quests wait on the board, ranked E to S, with the great wyrm above them all.\n"
+                "▸ The market moves every day, so buy when it is kind and sell when it is not.\n"
+                "▸ The vendors talk, and their talk is worth hearing.\n\n"
+                f"> *\"{rpg_logic.REGISTRATION_LINE}\"*"))
+        embed.set_image(url="attachment://guildmaster.png")
+        embed.set_footer(text="The Guild Master")
+        return embed
+
+    def profile_embeds(self, guild_id: int, member):
+        """([guild hall embed, adventure embed], refused): the profile
+        is two cards in one message, the hall on top, the adventure
+        card below. Callers attach profile_files() (both pictures)."""
+        embed, refused = self.profile_embed(guild_id, member)
+        if refused:
+            return [embed], True
+        return [self.guild_hall_embed(guild_id, member.id), embed], False
+
     def profile_files(self, guild_id: int, user_id: int) -> list:
-        """The main character's class sprite, for the adventure
-        screen's thumbnail; empty when there is no character yet."""
+        """Both pictures the two-card profile needs: the hall speaker's
+        portrait for the Guild Hall embed, and the main character's
+        class sprite for the adventure card's thumbnail. Empty when
+        there is no character yet."""
         main = db.rpg_main_character(guild_id, user_id)
         if main is None:
             return []
-        name = _sprite_filename(main)
-        return [discord.File(ASSETS / name, filename=name)]
+        _, portrait, _ = self._guild_hall(guild_id, user_id)
+        sprite = _sprite_filename(main)
+        return [discord.File(ASSETS / portrait, filename=portrait),
+                discord.File(ASSETS / sprite, filename=sprite)]
 
     def shop_embed(self, guild_id: int, user_id: int, forge_first: bool = False) -> discord.Embed:
         """One vendor at a time, system-style (Grimm, 2026-12-06): the
@@ -1443,22 +1503,22 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
 
     @app_commands.command(name="start", description="Start your adventure, or see your profile")
     async def start(self, interaction: discord.Interaction):
-        embed, view = self.start_payload(interaction.guild_id, interaction.user)
+        embeds, view = self.start_payload(interaction.guild_id, interaction.user)
         await interaction.response.send_message(
-            embed=embed, view=view,
+            embeds=embeds, view=view,
             files=self.profile_files(interaction.guild_id, interaction.user.id))
 
     @app_commands.command(name="profile", description="Your main character, party and wallet")
     async def profile(self, interaction: discord.Interaction):
-        embed, refused = self.profile_embed(interaction.guild_id, interaction.user)
+        embeds, refused = self.profile_embeds(interaction.guild_id, interaction.user)
         if refused:
-            await interaction.response.send_message(embed=embed, ephemeral=True)
+            await interaction.response.send_message(embed=embeds[0], ephemeral=True)
             return
         state = db.rpg_get_state(interaction.guild_id, interaction.user.id)
         view = ProfileView(self, interaction.guild_id, interaction.user,
                            bool(state["diary_owned"]))
         await interaction.response.send_message(
-            embed=embed, view=view,
+            embeds=embeds, view=view,
             files=self.profile_files(interaction.guild_id, interaction.user.id))
 
     @app_commands.command(name="characters", description="Every character you have recruited")

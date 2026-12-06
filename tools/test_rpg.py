@@ -505,6 +505,40 @@ def main():
     check("fortune gate: faces never exceed 6",
           rpg.quest_win_faces(300, 100, 9) == 6)
 
+    print("== the Guild Hall ==")
+    hall_day = datetime.date(2026, 12, 6)
+    check("guild_hall_for is deterministic for the same day",
+          rpg.guild_hall_for(hall_day) == rpg.guild_hall_for(hall_day)
+          and rpg.guild_hall_for(hall_day, 3) == rpg.guild_hall_for(hall_day, 3))
+    sweep = [rpg.guild_hall_for(hall_day + datetime.timedelta(days=o))
+             for o in range(60)]
+    check("the hall changes across days: both speakers and several lines in 60 days",
+          len({x[0] for x in sweep}) == 2 and len({x[2] for x in sweep}) >= 5,
+          f"speakers={sorted({x[0] for x in sweep})} lines={len({x[2] for x in sweep})}")
+    check("guild hall stages map batch 1/2/3, capped at 3",
+          rpg.guild_hall_stage(datetime.datetime(2026, 12, 15)) == 1
+          and rpg.guild_hall_stage(datetime.datetime(2027, 1, 15)) == 2
+          and rpg.guild_hall_stage(datetime.datetime(2027, 2, 15)) == 3
+          and rpg.guild_hall_stage(datetime.datetime(2027, 4, 15)) == 3)
+    check("a diary owner always finds the master on duty",
+          all(rpg.guild_hall_for(hall_day, sealed)[0] == "guildmaster"
+              for sealed in (0, 1, 2, 3, 4, 5, 6)))
+    check("the progress line counts sealed passages",
+          "2 of its six pages" in rpg.guild_hall_for(hall_day, 2)[2]
+          and "5 pages sealed" in rpg.guild_hall_for(hall_day, 5)[2]
+          and "Every page sealed" in rpg.guild_hall_for(hall_day, 6)[2]
+          and "still speaks in words" in rpg.guild_hall_for(hall_day, 0)[2])
+    hall_texts = [line for pool in list(rpg.GUILD_MASTER_LINES.values())
+                  + list(rpg.CLERK_LINES.values()) for line in pool]
+    hall_texts += [rpg.guild_master_progress_line(n) for n in range(7)]
+    hall_texts.append(rpg.REGISTRATION_LINE)
+    check("no guild hall line names the Demon King",
+          all("Demon King" not in t for t in hall_texts))
+    check("no guild hall line carries an em-dash",
+          all("—" not in t for t in hall_texts))
+    check("the registration line is Grimm's pick",
+          "last page blank" in rpg.REGISTRATION_LINE)
+
     print(f"\nALL {len(PASS)} CHECKS PASSED")
 
 

@@ -188,3 +188,44 @@ Final page — the summoning:
 ## Amendment C — the quest fortune die (Grimm, 2026-12-06)
 
 Quests only; boss fights never roll. A quest fight the party wins on stats still faces a hidden d6 gate before it clears: the roll must land within the party's faces. Faces are weighted by the strength matchup (party power vs enemy power; power = ATK*5 + DEF*3 + SPD + HP/10): ratio >= 1.5 gives 5 faces, >= 0.9 gives 4, >= 0.6 gives 3, below that 2. Every consecutive defeat at that rank (stat loss or turned fight) adds +1 face, capped at 6, so a clear is guaranteed within a few attempts; a clear resets the streak to 0. A turned fight pays exactly like a stat defeat (cooldown halved, 25% consolation EXP, no AHC) and shows one authored line instead of the battle log; kills and HP from the fight still count, same as any defeat. The die is internal: no help text, summary, or player-facing copy mentions it. Pure logic: core/rpg.py quest_win_faces(); streaks persist in the rpg_quest_streaks table.
+
+## Amendment D — the Guild Hall, the Guild Master, and the two seals (Grimm, 2026-12-06)
+
+Decided in the 2026-12-06 design session, built in two stages. Stage 1 (this amendment's spec, the hall, the portraits, the registration welcome, the readiness check) is built now. Stage 2 (the breakout, the loose King, Fury, the Opening, the purge) is event machinery due before 2027-02-01.
+
+### The Guild Master is the legendary hero
+
+- The man behind the guild hall desk is the hero of Marlow's story: the one who banished the Demon King two hundred years ago, alone. He is still alive because he ate the Fruit of Yggdrasil. Marlow's fruit tease (50/80 lifetime purchases) is about him, and Marlow does not know it.
+- He never introduces himself as the hero, and no player-facing copy names him as one. To every player he is "the Guild Master", an old man who stamps adventurer cards. His identity is a secret on the same level as the Demon King: no help text, guide, or summary may state it.
+- The diary's confession line ("I have given my life to banish him") is read two ways, and both are true: he gave his life in service, two hundred years of it, bound to the hall and the circle. He did not die for the realm. He is still paying.
+- The Fruit of Yggdrasil as a first-clear reward gains its weight from this: whoever takes it takes up his post. The Fruit does not just heal; it is what let him live long enough to become a gatekeeper.
+
+### The two seals (supersedes the summon)
+
+- The old design (Amendment B) said the diary's final page reveals how the hero summoned the King, and the book offers the summon when all gates are complete. That is SUPERSEDED: nobody summons the Demon King anymore. The final page now reveals the WAY to the circle and the rite words for reaching it; the fight trigger is the Opening below. The gates themselves (Amendment A section 6) are unchanged and now mean preparation, not a summon key.
+- Outer seal: a time-lock. It fails on its own when the undead month opens, 2027-02-01. That is the breakout: the King gets loose into the ruins and starts attacking the server. The hero survives the breakout, weakened, and keeps his post.
+- Inner seal: the soul-lock. The hero's soul is the lock of the seal, and only he can open it, for a prepared party, and opening it kills him. His death is a chosen sacrifice at the climax, a one-time server event with a public announcement, and it is his relief. After the first purge the way stands open for the farm era; the Opening is never needed again.
+- Code note for Stage 2: render_diary's can_summon stays as the readiness flag (all six gates complete). Stage 2 rewires what the book's button does: it no longer offers a summon; it confirms the party is ready for the Opening.
+
+### The breakout and the loose King (Stage 2 machinery)
+
+- From 2027-02-01 until the first purge, the King is loose. Server-wide effects while he is loose: quest AHC reduced, shop prices raised, and periodic strikes that knock random active players' parties down. The exact debuff numbers are Stage 2 work.
+- Unprepared ruins attempts feed him: each attempt at the ruins without full preparation adds one Fury stack, deepening the loose-King debuffs. Fury caps at 5 stacks. An attempt is gated behind diary ownership or S-rank, and one attempt per player per day. Only the purge resets Fury to zero.
+- The guild master is the readiness check, in character: he wrote the book, so he can read a player's book state. A diary owner who opens the profile always finds the master on duty, and his line names how many of the six passages have already turned to runes. This is the only progress display for the gates; there is no checklist anywhere else.
+
+### The purge and the farm era
+
+- The first party to complete the preparation, have the master open the inner seal, and purge the King ends the attacks for everyone. First-clear rewards are unchanged: 3,000,000 AHC + the Fruit of Yggdrasil + the Demon's Crown + the titles "Hero" and "The Demon King Slayer" + the matching Discord roles, broadcast server-wide with the clearer mentioned.
+- After the first purge the King is farmable once per player per 2-month cycle (the cooldown starts on a clear). Every later clear pays 3,000,000 AHC only.
+
+### Registration (Stage 1, built)
+
+- /rpg start becomes checking in at the guild hall: the player picks a class, and an ephemeral welcome embed follows, "Registered — The Guild Hall", with the guild master portrait and his greeting. It states Rank E, party slots earned at levels 20 and 40, quests on the board, the daily-moving market, and that the vendors talk and their talk is worth hearing.
+- The welcome carries one subtle line, Grimm's pick, spoken by the master: "I wrote that board myself, every name on it. Count them sometime. Then ask yourself why a man would leave the last page blank." The four earlier clerk-voice candidates are superseded.
+
+### The profile is the Guild Hall (Stage 1, built)
+
+- /rpg profile (slash and prefix) now sends two embeds in one message: the Guild Hall card on top, the adventure card below. The hall card shows the on-duty speaker's portrait as its image and their line as a blockquote, with the speaker in the footer. The adventure card is unchanged (player sprite thumbnail, tier styling).
+- The speaker rotates by day, seeded by the date so restarts cannot reroll who is on duty: the Guild Master on about 70% of days, the Desk Clerk on about 30%. The narrative has three stages, keyed to the monthly rotation: stage 1 in batch 1 (normal), stage 2 in batch 2 (strained), stage 3 from batch 3 onward (weakened; the cycle never rewinds him). Once the King is loose (Stage 2), there are no more clerk days.
+- Diary owners always find the master on duty, and his line is progress-aware (see the readiness check above).
+- Secrecy: no guild hall line, registration line, or progress line names the Demon King. Marlow's existing lore lines may name him (they already do) and are untouched.

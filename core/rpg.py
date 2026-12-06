@@ -435,3 +435,112 @@ def render_diary(snapshot: dict) -> list[dict]:
         "can_summon": all_done,
     })
     return pages
+
+
+# ---------- the guild hall (Amendment D) ----------
+
+# The registration line, Grimm's pick (2026-12-06): the master greets
+# every new adventurer with it. The four earlier clerk-voice
+# candidates are superseded.
+REGISTRATION_LINE = ("I wrote that board myself, every name on it. Count them sometime. "
+                     "Then ask yourself why a man would leave the last page blank.")
+
+GUILD_HALL_PORTRAITS = {"guildmaster": "guildmaster.png", "clerk": "clerk.png"}
+
+# The hall's voices, staged by the monthly rotation. Stage 1 is the
+# normal hall, stage 2 is strained (batch 2), stage 3 is weakened
+# (batch 3 onward; the cycle never rewinds him). None of these lines
+# names the Demon King: the hall hints, Marlow's lore names.
+GUILD_MASTER_LINES = {
+    1: [
+        "Welcome back. The board is full, the market is fair, and the kettle is on. "
+        "A guild hall is just a house that happens to sell courage.",
+        "Sign the ledger, sharpen your blade, and mind the vendors. Half of what they "
+        "say is gossip. The other half is a map.",
+        "Every legend in this hall started exactly where you stand, with a name and a "
+        "borrowed sword. Yours is a fine start.",
+    ],
+    2: [
+        "The board grows stranger by the week, and the dead are restless in their graves. "
+        "If a quest feels wrong, it is wrong. Trust that.",
+        "I have kept this desk a long time. Lately the nights feel shorter, as if "
+        "something were pulling at the edges of the quiet. Mind your steps.",
+        "The market sways, the monsters wear new skins, and my old bones know a storm "
+        "before the sky does. Keep your party close.",
+    ],
+    3: [
+        "You feel it too, don't you. The quiet is ending. Whatever the book still asks "
+        "of you in plain words, finish it. I am so very tired of holding this door.",
+        "My hands shake more now. Do not pity me. Pity the realm, when the day comes "
+        "that this desk sits empty.",
+        "Sleep is a rumor to me now. The circle under this town hums at night, and I "
+        "have held it quiet for two hundred years. Hold it with me a little longer.",
+    ],
+}
+
+CLERK_LINES = {
+    1: [
+        "Master is out back with the ledger. Sign in, pick a quest, and try not to "
+        "track mud on the rug.",
+        "The board is fresh, the prices are today's, and the Master's tea is still warm. "
+        "A good morning to be an adventurer.",
+        "If the Master asks about your knees, just say they are fine. He asks everyone. "
+        "He worries like it is his job.",
+    ],
+    2: [
+        "The Master has been staring out the window a lot. Says the quiet sounds wrong. "
+        "I keep the tea coming and pretend not to hear.",
+        "More strange postings on the board this month. If a job mentions the fens or "
+        "the ash fields, read it twice before you take it.",
+    ],
+    3: [
+        "Master barely sleeps now. He sits by the fire and counts the days on his "
+        "fingers. Something is coming. Even I can feel it, and I feel nothing.",
+        "He asked me to keep the hall open and the ledger ready. Whatever you are "
+        "chasing, chase it soon. The old man is running out of time.",
+    ],
+}
+
+
+def guild_master_progress_line(sealed: int) -> str:
+    """The master's progress-aware line for a diary owner: he reads
+    how many of the book's six passages have already turned to runes."""
+    if sealed <= 0:
+        return ("So. The book found you after all. I wrote it in plain words so a stranger "
+                "could walk the same road. Tell me sometime which page still speaks in words.")
+    if sealed < 4:
+        return (f"Your book is changing. {sealed} of its six pages now speak in runes. "
+                "The words that remain are the road you have not walked yet.")
+    if sealed < 6:
+        return (f"{sealed} pages sealed. The book is nearly done with you, and you are nearly "
+                "done with the road. When the last page turns, come and find me.")
+    return ("Every page sealed. The book has no more words for you. When you are ready for "
+            "what comes after words, come and find me.")
+
+
+def guild_hall_stage(when: datetime.date | datetime.datetime | None = None) -> int:
+    """The hall's narrative stage: 1 while batch 1 runs, 2 while batch
+    2 runs, 3 from the undead month on (the master keeps weakening;
+    the cycle never rewinds him)."""
+    if when is None:
+        when = datetime.datetime.now()
+    if isinstance(when, datetime.date) and not isinstance(when, datetime.datetime):
+        when = datetime.datetime(when.year, when.month, when.day)
+    return min(batch_for(when), 3)
+
+
+def guild_hall_for(day: datetime.date, sealed_count: int | None = None
+                   ) -> tuple[str, str, str]:
+    """(speaker, portrait, line) for the Guild Hall card on a day.
+    Speaker and line are seeded by the date, so restarts cannot
+    reroll who is on duty: the master most days, the clerk on about
+    a third. A diary owner always finds the master waiting, and his
+    line reads how much of their book has already turned to runes."""
+    rng = random.Random(day.toordinal())
+    stage = guild_hall_stage(day)
+    if sealed_count is not None:
+        return ("guildmaster", GUILD_HALL_PORTRAITS["guildmaster"],
+                guild_master_progress_line(sealed_count))
+    speaker = "guildmaster" if rng.random() < 0.7 else "clerk"
+    pool = GUILD_MASTER_LINES[stage] if speaker == "guildmaster" else CLERK_LINES[stage]
+    return speaker, GUILD_HALL_PORTRAITS[speaker], rng.choice(pool)

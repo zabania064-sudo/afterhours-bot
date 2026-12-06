@@ -647,8 +647,8 @@ class Prefix(commands.Cog):
         rest = args[1:]
         guild_id, author = message.guild.id, message.author
         if sub == "profile":
-            embed, refused = cog.profile_embed(guild_id, author)
-            return await message.reply(embed=embed,
+            embeds, refused = cog.profile_embeds(guild_id, author)
+            return await message.reply(embeds=embeds,
                                        files=cog.profile_files(guild_id, author.id),
                                        mention_author=False)
         if sub == "characters":
