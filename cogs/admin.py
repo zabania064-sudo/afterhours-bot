@@ -91,7 +91,9 @@ class Admin(commands.Cog):
             return
         db.add_wallet(interaction.guild_id, member.id, amount)
         embed = ui.embed(title="🎁 AHC given", color=ui.SUCCESS)
-        ui.stats(embed, [("Amount", ui.money(amount)), ("Member", member.mention)])
+        ui.portrait(embed, member)
+        ui.stats(embed, [("Amount", ui.money(amount)), ("Member", member.mention),
+                         ("New balance", ui.money(db.get_user(interaction.guild_id, member.id)["wallet"]))])
         await interaction.response.send_message(content=member.mention, embed=embed)
 
     @app_commands.command(name="take", description="[Staff] Remove AHC from a member's wallet")
@@ -105,7 +107,9 @@ class Admin(commands.Cog):
         removed = min(amount, user["wallet"])
         db.add_wallet(interaction.guild_id, member.id, -removed)
         embed = ui.embed(title="➖ AHC removed", color=ui.WARNING)
-        ui.stats(embed, [("Amount", ui.money(removed)), ("Member", member.mention)])
+        ui.portrait(embed, member)
+        ui.stats(embed, [("Amount", ui.money(removed)), ("Member", member.mention),
+                         ("New balance", ui.money(db.get_user(interaction.guild_id, member.id)["wallet"]))])
         await interaction.response.send_message(content=member.mention, embed=embed)
 
     @app_commands.command(name="setlevel", description="[Staff] Set a member's level (testing) — grants the rank role")

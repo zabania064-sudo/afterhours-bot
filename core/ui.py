@@ -21,7 +21,7 @@ ACCENT = discord.Color(0xA78BFA)    # moonlight violet — the signature
 SUCCESS = discord.Color(0x57F287)
 ERROR = discord.Color(0xED4245)
 WARNING = discord.Color(0xFEE75C)
-FOOTER_TEXT = "🌙 After Hours"
+FOOTER_TEXT = "🌙 ✦ After Hours ✦"
 
 _CODE = CONFIG["currency_code"]
 
@@ -37,6 +37,16 @@ def embed(title: str | None = None, description: str | None = None,
     """A house-style embed: accent color + the standard footer."""
     e = discord.Embed(title=title, description=description, color=color)
     e.set_footer(text=FOOTER_TEXT)
+    return e
+
+
+def portrait(e: discord.Embed, member) -> discord.Embed:
+    """Dress a member card with the member's avatar as the thumbnail —
+    the single flourish that makes a plain result box feel finished.
+    Guarded: test doubles and avatar-less members simply skip it."""
+    avatar = getattr(member, "display_avatar", None)
+    if avatar is not None and getattr(avatar, "url", None):
+        e.set_thumbnail(url=avatar.url)
     return e
 
 

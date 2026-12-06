@@ -37,6 +37,7 @@ class Economy(commands.Cog):
         bank = family.effective_bank(guild_id, member.id)
         merged = family.is_merged(db.get_marriage(guild_id, member.id))
         embed = ui.embed(title=f"💰 {member.display_name}'s balance")
+        ui.portrait(embed, member)
         ui.stats(embed, [
             ("Wallet", fmt(user["wallet"])),
             ("Joint bank" if merged else "Bank", fmt(bank)),

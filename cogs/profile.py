@@ -88,6 +88,7 @@ class Profile(commands.Cog):
         achievement detail, full family fields)."""
         user = db.get_user(guild.id, member.id)
         embed = ui.embed(title=f"🌙 {member.display_name}")
+        ui.portrait(embed, member)
         embed.add_field(name="Daily streak", value=f"{user['daily_streak']} day(s)", inline=True)
         embed.add_field(name="Messages", value=f"{user['msg_count']:,}", inline=True)
         embed.add_field(name="Lifetime earned", value=ui.money(user["total_earned"]), inline=True)
