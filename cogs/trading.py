@@ -14,11 +14,27 @@ from discord import app_commands
 from discord.ext import commands
 
 from core import db, loot, ui
+from core import rpg as rpg_logic
 from core.config import CONFIG
 from core.progress import check_achievements
 
 CODE = CONFIG["currency_code"]
 CATALOG = loot.catalog()
+# RPG gear and specials are soulbound: they never change hands, so a
+# trade naming one is refused before any parsing happens (parse_items
+# would reject the id as unknown and mask the real reason).
+RPG_ITEM_IDS = set(rpg_logic.GEAR) | set(rpg_logic.SPECIAL_ITEMS)
+
+
+def _contains_rpg_item(spec) -> bool:
+    """True when a trade side — a raw spec string ('rpg_iron_sword x2')
+    or an already-parsed {item_id: qty} dict — names an RPG item."""
+    if spec is None:
+        return False
+    if isinstance(spec, dict):
+        return any(item_id in RPG_ITEM_IDS for item_id in spec)
+    tokens = re.split(r"[,\s]+", str(spec).lower())
+    return any(tok in RPG_ITEM_IDS for tok in tokens if tok)
 TRADE_TIMEOUT = 120  # seconds the other side has to answer
 
 
@@ -189,6 +205,8 @@ class Trading(commands.Cog):
             return "You can't trade with yourself.", None
         if target.bot:
             return "Bots don't trade. Offer a human.", None
+        if _contains_rpg_item(your_items) or _contains_rpg_item(their_items):
+            return "That item is soulbound — RPG gear can't be traded.", None
         offer_items = your_items if isinstance(your_items, dict) else parse_items(your_items)
         request_items = their_items if isinstance(their_items, dict) else parse_items(their_items)
         if offer_items is None or request_items is None:

@@ -26,6 +26,9 @@ SECTIONS = [
                         "/punch", "/kick", "/bonk", "/bite", "/bully", "/yeet", "/poke", "/tickle",
                         "/highfive", "/wave", "/wink", "/stare", "/cry", "/blush", "/laugh", "/dance",
                         "/pout", "/smug", "/facepalm", "/sleep"]),
+    (6, "⚔️ RPG", ["/rpg start", "/rpg profile", "/rpg characters", "/rpg party", "/rpg recruit",
+                    "/rpg quest", "/rpg boss", "/rpg shop", "/rpg equip", "/rpg use", "/rpg titles",
+                    "/rpg leaderboard"]),
     (1, "🛠️ Staff", ["/give", "/take", "/setlevel", "/setupranks", "/settings", "/edit", "/editprice", "/resetsetting",
                      "/requests", "/approvepurchase", "/deny", "/setstaffchannel", "/linkrole",
                      "/addstaffrole", "/removestaffrole", "/addmodrole", "/removemodrole",
@@ -68,6 +71,8 @@ class Help(commands.Cog):
                                 "ahc disown @member", "ahc sibling @member brother",
                                 "ahc disownsibling @member",
                                 "ahc kiss @member", "ahc hug @member", "ahc slap @member", "ahc dance"]
+        if 6 in enabled:
+            prefix_examples += ["ahc rpg profile", "ahc rpg quest e", "ahc rpg shop", "ahc rpg recruit"]
         if prefix_examples:
             embed.add_field(name="⌨️ Prefix commands (no slash needed)",
                             value="Type them straight in chat: " + " · ".join(f"`{c}`" for c in prefix_examples),

@@ -13,6 +13,111 @@ DB_PATH = Path(__file__).resolve().parent.parent / "data" / "economy.db"
 _lock = threading.Lock()
 _conn: sqlite3.Connection | None = None
 
+# RPG add-on schema (kept as data so _connect stays readable). hp is the
+# character's stored HP at time hp_at; regen is applied lazily on read by
+# core.rpg (5% of max per minute out of combat).
+_RPG_SCHEMA = (
+    """
+    CREATE TABLE IF NOT EXISTS rpg_characters (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        guild_id   INTEGER NOT NULL,
+        user_id    INTEGER NOT NULL,
+        roster_id  TEXT    NOT NULL,
+        class_id   TEXT    NOT NULL,
+        rarity     TEXT    NOT NULL,
+        level      INTEGER NOT NULL DEFAULT 1,
+        xp         INTEGER NOT NULL DEFAULT 0,
+        hp         REAL    NOT NULL DEFAULT 0,
+        hp_at      REAL    NOT NULL DEFAULT 0,
+        fruit      REAL    NOT NULL DEFAULT 1.0,
+        atk_buff   INTEGER NOT NULL DEFAULT 0,
+        is_main    INTEGER NOT NULL DEFAULT 0,
+        created_at REAL    NOT NULL DEFAULT 0
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS rpg_party (
+        guild_id     INTEGER NOT NULL,
+        user_id      INTEGER NOT NULL,
+        slot         INTEGER NOT NULL,
+        character_id INTEGER NOT NULL,
+        PRIMARY KEY (guild_id, user_id, slot)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS rpg_equipment (
+        guild_id     INTEGER NOT NULL,
+        user_id      INTEGER NOT NULL,
+        character_id INTEGER NOT NULL,
+        slot         TEXT    NOT NULL,
+        item_id      TEXT    NOT NULL,
+        PRIMARY KEY (guild_id, user_id, character_id, slot)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS rpg_state (
+        guild_id          INTEGER NOT NULL,
+        user_id           INTEGER NOT NULL,
+        pity              INTEGER NOT NULL DEFAULT 0,
+        vendor_shopkeeper INTEGER NOT NULL DEFAULT 0,
+        vendor_blacksmith INTEGER NOT NULL DEFAULT 0,
+        hint_shopkeeper   INTEGER NOT NULL DEFAULT 0,
+        hint_blacksmith   INTEGER NOT NULL DEFAULT 0,
+        diary_owned       INTEGER NOT NULL DEFAULT 0,
+        diary_read        INTEGER NOT NULL DEFAULT 0,
+        worn_title        TEXT,
+        dk_last_clear     REAL    NOT NULL DEFAULT 0,
+        PRIMARY KEY (guild_id, user_id)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS rpg_cooldowns (
+        guild_id INTEGER NOT NULL,
+        user_id  INTEGER NOT NULL,
+        key      TEXT    NOT NULL,
+        until    REAL    NOT NULL DEFAULT 0,
+        PRIMARY KEY (guild_id, user_id, key)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS rpg_kills (
+        guild_id INTEGER NOT NULL,
+        user_id  INTEGER NOT NULL,
+        batch    INTEGER NOT NULL,
+        slot     INTEGER NOT NULL,
+        count    INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (guild_id, user_id, batch, slot)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS rpg_boss_kills (
+        guild_id INTEGER NOT NULL,
+        user_id  INTEGER NOT NULL,
+        boss_id  TEXT    NOT NULL,
+        count    INTEGER NOT NULL DEFAULT 0,
+        last_at  REAL    NOT NULL DEFAULT 0,
+        PRIMARY KEY (guild_id, user_id, boss_id)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS rpg_titles (
+        guild_id  INTEGER NOT NULL,
+        user_id   INTEGER NOT NULL,
+        title_id  TEXT    NOT NULL,
+        earned_at REAL    NOT NULL DEFAULT 0,
+        PRIMARY KEY (guild_id, user_id, title_id)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS rpg_server (
+        guild_id INTEGER NOT NULL,
+        key      TEXT    NOT NULL,
+        value    TEXT    NOT NULL DEFAULT '',
+        PRIMARY KEY (guild_id, key)
+    )
+    """,
+)
+
 # (guild_id, user_id) pairs this process has already inserted — get_user
 # can skip its INSERT OR IGNORE + commit for rows it knows exist (rows
 # are never deleted, so once known, always known in this process).
@@ -276,6 +381,11 @@ def _connect() -> sqlite3.Connection:
             )
             """
         )
+        # RPG add-on tables (sealed feature: its own tables, keyed the
+        # same (guild_id, user_id) way as everything else; the only
+        # shared surface is the users.wallet balance).
+        for stmt in _RPG_SCHEMA:
+            _conn.execute(stmt)
         # Indexes for the hot lookups: leaderboard sorts + rank position
         # (users), pending-request boards, and the family-tree queries.
         for stmt in (
@@ -1235,3 +1345,303 @@ def interact_count(guild_id: int, actor_id: int, target_id: int, action: str) ->
             (guild_id, actor_id, target_id, action),
         ).fetchone()
         return row["count"] if row else 0
+
+
+# ---------- RPG add-on: characters, party, gear, state ----------
+
+def rpg_get_state(guild_id: int, user_id: int) -> sqlite3.Row:
+    conn = _connect()
+    with _lock:
+        conn.execute(
+            "INSERT OR IGNORE INTO rpg_state (guild_id, user_id) VALUES (?, ?)",
+            (guild_id, user_id),
+        )
+        conn.commit()
+        return conn.execute(
+            "SELECT * FROM rpg_state WHERE guild_id = ? AND user_id = ?",
+            (guild_id, user_id),
+        ).fetchone()
+
+
+def rpg_update_state(guild_id: int, user_id: int, **fields) -> None:
+    if not fields:
+        return
+    rpg_get_state(guild_id, user_id)
+    conn = _connect()
+    cols = ", ".join(f"{k} = ?" for k in fields)
+    with _lock:
+        conn.execute(
+            f"UPDATE rpg_state SET {cols} WHERE guild_id = ? AND user_id = ?",
+            (*fields.values(), guild_id, user_id),
+        )
+        conn.commit()
+
+
+def rpg_create_character(guild_id: int, user_id: int, roster_id: str, class_id: str,
+                         rarity: str, hp: float, is_main: bool = False) -> int:
+    conn = _connect()
+    with _lock:
+        cur = conn.execute(
+            "INSERT INTO rpg_characters (guild_id, user_id, roster_id, class_id, rarity, "
+            "hp, hp_at, is_main, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (guild_id, user_id, roster_id, class_id, rarity, hp, now(),
+             1 if is_main else 0, now()),
+        )
+        conn.commit()
+        return cur.lastrowid
+
+
+def rpg_get_characters(guild_id: int, user_id: int) -> list[sqlite3.Row]:
+    conn = _connect()
+    with _lock:
+        return conn.execute(
+            "SELECT * FROM rpg_characters WHERE guild_id = ? AND user_id = ? "
+            "ORDER BY is_main DESC, id",
+            (guild_id, user_id),
+        ).fetchall()
+
+
+def rpg_get_character(character_id: int) -> sqlite3.Row | None:
+    conn = _connect()
+    with _lock:
+        return conn.execute(
+            "SELECT * FROM rpg_characters WHERE id = ?", (character_id,),
+        ).fetchone()
+
+
+def rpg_find_character(guild_id: int, user_id: int, roster_id: str) -> sqlite3.Row | None:
+    conn = _connect()
+    with _lock:
+        return conn.execute(
+            "SELECT * FROM rpg_characters WHERE guild_id = ? AND user_id = ? AND roster_id = ?",
+            (guild_id, user_id, roster_id),
+        ).fetchone()
+
+
+def rpg_main_character(guild_id: int, user_id: int) -> sqlite3.Row | None:
+    conn = _connect()
+    with _lock:
+        return conn.execute(
+            "SELECT * FROM rpg_characters WHERE guild_id = ? AND user_id = ? AND is_main = 1",
+            (guild_id, user_id),
+        ).fetchone()
+
+
+def rpg_update_character(character_id: int, **fields) -> None:
+    if not fields:
+        return
+    conn = _connect()
+    cols = ", ".join(f"{k} = ?" for k in fields)
+    with _lock:
+        conn.execute(
+            f"UPDATE rpg_characters SET {cols} WHERE id = ?",
+            (*fields.values(), character_id),
+        )
+        conn.commit()
+
+
+def rpg_get_party(guild_id: int, user_id: int) -> dict[int, int]:
+    """slot (2 or 3) -> character_id for the player's chosen teammates."""
+    conn = _connect()
+    with _lock:
+        rows = conn.execute(
+            "SELECT slot, character_id FROM rpg_party WHERE guild_id = ? AND user_id = ?",
+            (guild_id, user_id),
+        ).fetchall()
+        return {r["slot"]: r["character_id"] for r in rows}
+
+
+def rpg_set_party_slot(guild_id: int, user_id: int, slot: int, character_id: int) -> None:
+    conn = _connect()
+    with _lock:
+        # a character fills one slot only — clear it from any other slot
+        conn.execute(
+            "DELETE FROM rpg_party WHERE guild_id = ? AND user_id = ? AND character_id = ?",
+            (guild_id, user_id, character_id),
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO rpg_party (guild_id, user_id, slot, character_id) "
+            "VALUES (?, ?, ?, ?)",
+            (guild_id, user_id, slot, character_id),
+        )
+        conn.commit()
+
+
+def rpg_clear_party_slot(guild_id: int, user_id: int, slot: int) -> None:
+    conn = _connect()
+    with _lock:
+        conn.execute(
+            "DELETE FROM rpg_party WHERE guild_id = ? AND user_id = ? AND slot = ?",
+            (guild_id, user_id, slot),
+        )
+        conn.commit()
+
+
+def rpg_get_equipment(guild_id: int, user_id: int, character_id: int) -> dict[str, str]:
+    """slot -> item_id for one character's worn gear."""
+    conn = _connect()
+    with _lock:
+        rows = conn.execute(
+            "SELECT slot, item_id FROM rpg_equipment WHERE guild_id = ? AND user_id = ? "
+            "AND character_id = ?",
+            (guild_id, user_id, character_id),
+        ).fetchall()
+        return {r["slot"]: r["item_id"] for r in rows}
+
+
+def rpg_set_equipment(guild_id: int, user_id: int, character_id: int, slot: str,
+                      item_id: str | None) -> None:
+    conn = _connect()
+    with _lock:
+        if item_id is None:
+            conn.execute(
+                "DELETE FROM rpg_equipment WHERE guild_id = ? AND user_id = ? "
+                "AND character_id = ? AND slot = ?",
+                (guild_id, user_id, character_id, slot),
+            )
+        else:
+            conn.execute(
+                "INSERT OR REPLACE INTO rpg_equipment (guild_id, user_id, character_id, slot, item_id) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (guild_id, user_id, character_id, slot, item_id),
+            )
+        conn.commit()
+
+
+def rpg_cooldown_until(guild_id: int, user_id: int, key: str) -> float:
+    conn = _connect()
+    with _lock:
+        row = conn.execute(
+            "SELECT until FROM rpg_cooldowns WHERE guild_id = ? AND user_id = ? AND key = ?",
+            (guild_id, user_id, key),
+        ).fetchone()
+        return float(row["until"]) if row else 0.0
+
+
+def rpg_set_cooldown(guild_id: int, user_id: int, key: str, until: float) -> None:
+    conn = _connect()
+    with _lock:
+        conn.execute(
+            "INSERT OR REPLACE INTO rpg_cooldowns (guild_id, user_id, key, until) "
+            "VALUES (?, ?, ?, ?)",
+            (guild_id, user_id, key, until),
+        )
+        conn.commit()
+
+
+def rpg_add_kill(guild_id: int, user_id: int, batch: int, slot: int, n: int = 1) -> None:
+    """Record monster kills per (rotation batch, template slot) — the
+    rotation reskins names monthly, but kills are counted against the
+    template slot and the batch they were earned in, never the skin."""
+    conn = _connect()
+    with _lock:
+        conn.execute(
+            "INSERT INTO rpg_kills (guild_id, user_id, batch, slot, count) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT (guild_id, user_id, batch, slot) DO UPDATE SET count = count + excluded.count",
+            (guild_id, user_id, batch, slot, n),
+        )
+        conn.commit()
+
+
+def rpg_kill_count(guild_id: int, user_id: int, batch: int | None = None,
+                   slot: int | None = None) -> int:
+    """Total kills, optionally narrowed to one batch and/or one slot."""
+    conn = _connect()
+    query = "SELECT COALESCE(SUM(count), 0) AS n FROM rpg_kills WHERE guild_id = ? AND user_id = ?"
+    params: list = [guild_id, user_id]
+    if batch is not None:
+        query += " AND batch = ?"
+        params.append(batch)
+    if slot is not None:
+        query += " AND slot = ?"
+        params.append(slot)
+    with _lock:
+        row = conn.execute(query, params).fetchone()
+        return int(row["n"])
+
+
+def rpg_boss_record(guild_id: int, user_id: int, boss_id: str) -> sqlite3.Row | None:
+    conn = _connect()
+    with _lock:
+        return conn.execute(
+            "SELECT * FROM rpg_boss_kills WHERE guild_id = ? AND user_id = ? AND boss_id = ?",
+            (guild_id, user_id, boss_id),
+        ).fetchone()
+
+
+def rpg_record_boss_kill(guild_id: int, user_id: int, boss_id: str) -> int:
+    """Stamp a boss kill (also the boss's daily-cooldown clock).
+    Returns the new lifetime kill count for that boss."""
+    conn = _connect()
+    with _lock:
+        conn.execute(
+            "INSERT INTO rpg_boss_kills (guild_id, user_id, boss_id, count, last_at) "
+            "VALUES (?, ?, ?, 1, ?) "
+            "ON CONFLICT (guild_id, user_id, boss_id) DO UPDATE SET count = count + 1, last_at = excluded.last_at",
+            (guild_id, user_id, boss_id, now()),
+        )
+        conn.commit()
+        row = conn.execute(
+            "SELECT count FROM rpg_boss_kills WHERE guild_id = ? AND user_id = ? AND boss_id = ?",
+            (guild_id, user_id, boss_id),
+        ).fetchone()
+        return int(row["count"])
+
+
+def rpg_boss_last_at(guild_id: int, user_id: int, boss_id: str) -> float:
+    row = rpg_boss_record(guild_id, user_id, boss_id)
+    return float(row["last_at"]) if row else 0.0
+
+
+def rpg_add_title(guild_id: int, user_id: int, title_id: str) -> bool:
+    """Grant a title. Returns True only when newly earned."""
+    conn = _connect()
+    with _lock:
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO rpg_titles (guild_id, user_id, title_id, earned_at) "
+            "VALUES (?, ?, ?, ?)",
+            (guild_id, user_id, title_id, now()),
+        )
+        conn.commit()
+        return cur.rowcount > 0
+
+
+def rpg_get_titles(guild_id: int, user_id: int) -> list[str]:
+    conn = _connect()
+    with _lock:
+        rows = conn.execute(
+            "SELECT title_id FROM rpg_titles WHERE guild_id = ? AND user_id = ? ORDER BY earned_at",
+            (guild_id, user_id),
+        ).fetchall()
+        return [r["title_id"] for r in rows]
+
+
+def rpg_server_get(guild_id: int, key: str) -> str | None:
+    conn = _connect()
+    with _lock:
+        row = conn.execute(
+            "SELECT value FROM rpg_server WHERE guild_id = ? AND key = ?",
+            (guild_id, key),
+        ).fetchone()
+        return row["value"] if row else None
+
+
+def rpg_server_set(guild_id: int, key: str, value: str) -> None:
+    conn = _connect()
+    with _lock:
+        conn.execute(
+            "INSERT OR REPLACE INTO rpg_server (guild_id, key, value) VALUES (?, ?, ?)",
+            (guild_id, key, value),
+        )
+        conn.commit()
+
+
+def rpg_leaderboard(guild_id: int, limit: int = 10) -> list[sqlite3.Row]:
+    """Top main characters by level, then XP progress."""
+    conn = _connect()
+    with _lock:
+        return conn.execute(
+            "SELECT * FROM rpg_characters WHERE guild_id = ? AND is_main = 1 "
+            "ORDER BY level DESC, xp DESC, id LIMIT ?",
+            (guild_id, limit),
+        ).fetchall()

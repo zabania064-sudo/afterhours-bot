@@ -1,0 +1,400 @@
+"""After Hours RPG — pure game logic (no Discord, no DB).
+
+Definitions live in config.json under "rpg" (roster, gear, enemy
+templates and monthly skin batches, rank bands, bosses, titles); this
+module is the math over them: levels, stats, the daily market, the
+monthly rotation, recruitment rolls, and the worn book's rendering.
+Everything here takes plain values and returns plain values so the
+test harness can drive it with fixed seeds, like the rest of the bot.
+"""
+import datetime
+import random
+
+from core.config import CONFIG
+
+CFG = CONFIG["rpg"]
+CODE = CONFIG["currency_code"]
+
+CLASSES = CFG["classes"]
+RARITIES = CFG["rarities"]
+ROSTER = {c["id"]: c for c in CFG["roster"]}
+GEAR = {g["id"]: g for g in CFG["gear"]}
+SPECIAL_ITEMS = {g["id"]: g for g in CFG["special_items"]}
+TEMPLATES = CFG["templates"]          # index 0..7 = slots T1..T8
+BATCHES = CFG["batches"]               # 6 monthly skin batches
+RANKS = CFG["ranks"]
+RANK_ORDER = ["E", "D", "C", "B", "A", "S", "S+"]
+BOSSES = CFG["bosses"]
+TITLES = CFG["titles"]
+MARKET_CATEGORIES = ["Weapons", "Armor", "Accessories", "Consumables"]
+
+LEVEL_CAP = 50
+SLOT2_LEVEL = 20
+SLOT3_LEVEL = 40
+REGEN_PER_MINUTE = 0.05                # of max HP, out of combat
+PITY_PULLS = 10                        # a Rare+ is guaranteed within this many pulls
+
+# Diary gate thresholds (Amendment A §6 / Amendment B passages).
+GATE_SLIMES = 200        # batch 1, slot T1
+GATE_BATCH2 = 150        # any kills in the month-2 batch
+GATE_BATCH3 = 150        # any kills in the month-3 batch
+GATE_DRAGONS = 2         # any T8, any batch
+
+DIARY_ITEM = "rpg_heros_diary"
+FRUIT_ITEM = "rpg_fruit_yggdrasil"
+CROWN_ITEM = "rpg_demons_crown"
+KNIGHT_SWORD = "rpg_knights_sword"
+KNIGHT_ARMOR = "rpg_knight_armor"
+
+# Vendor hint thresholds: cumulative lifetime purchases AT that vendor.
+HINT_THRESHOLDS = {"shopkeeper": (50, 80), "blacksmith": (30, 60)}
+SHOPKEEPER_HINTS = [
+    "did u know theres a fruit that can make u almost immortal?",
+    "ye that fruit can cure anything and give u insane stats, too bad no one knows where is it",
+]
+BLACKSMITH_HINTS = [
+    "They say the old hero carried something off that battlefield on his head. "
+    "Never seen the like in any forge since.",
+    "Whatever crown that was, no hammer made it. Some things aren't forged. They're taken.",
+]
+VENDOR_HINTS = {"shopkeeper": SHOPKEEPER_HINTS, "blacksmith": BLACKSMITH_HINTS}
+VENDOR_NAMES = {"shopkeeper": "Marlow", "blacksmith": "Bram"}
+
+
+# ---------- levels & stats ----------
+
+def xp_to_next(level: int) -> int:
+    """Character XP needed to go from `level` to level + 1."""
+    return 100 + 45 * level + 5 * level * level
+
+
+def add_xp(level: int, xp: int, amount: int) -> tuple[int, int, int]:
+    """Add XP; returns (new_level, new_xp_progress, levels_gained).
+    XP progress is stored per-level (not cumulative); the cap eats any
+    overflow so a level-50 character just stays full."""
+    gained = 0
+    xp += max(0, amount)
+    while level < LEVEL_CAP and xp >= xp_to_next(level):
+        xp -= xp_to_next(level)
+        level += 1
+        gained += 1
+    if level >= LEVEL_CAP:
+        xp = 0
+    return level, xp, gained
+
+
+def base_stats(class_id: str, rarity: str) -> dict:
+    """A character's level-1 stats: the class block scaled by rarity."""
+    base = CLASSES[class_id]
+    mult = RARITIES[rarity]["mult"]
+    return {
+        "hp": round(base["hp"] * mult),
+        "atk": round(base["atk"] * mult),
+        "def": round(base["def"] * mult),
+        "spd": round(base["spd"] * mult),
+        "crit": base["crit"],
+    }
+
+
+def grown_stats(base: dict, level: int, fruit: float = 1.0) -> dict:
+    """Stats at a level: per-level growth as a % of base (HP +8, ATK +6,
+    DEF +5, SPD +2, CRIT +0.1 flat). `fruit` is the permanent base
+    multiplier from the Fruit of Yggdrasil (1.2 once eaten)."""
+    steps = max(0, level - 1)
+    return {
+        "hp": round(base["hp"] * fruit * (1 + 0.08 * steps)),
+        "atk": round(base["atk"] * fruit * (1 + 0.06 * steps)),
+        "def": round(base["def"] * fruit * (1 + 0.05 * steps)),
+        "spd": round(base["spd"] * fruit * (1 + 0.02 * steps)),
+        "crit": round(base["crit"] + 0.1 * steps, 1),
+    }
+
+
+def item_stats(item_id: str) -> dict:
+    """The stat block of a gear or special item ({} for non-gear)."""
+    entry = GEAR.get(item_id) or SPECIAL_ITEMS.get(item_id) or {}
+    return dict(entry.get("stats", {}))
+
+
+def gear_stats(equipment: dict) -> dict:
+    """Sum the stats of a character's worn gear (slot -> item_id)."""
+    total = {"hp": 0, "atk": 0, "def": 0, "spd": 0, "crit": 0, "dmg_pct": 0}
+    for item_id in equipment.values():
+        for key, value in item_stats(item_id).items():
+            total[key] = total.get(key, 0) + value
+    return total
+
+
+def title_buff(worn_title: str | None) -> dict:
+    """The buff of the one worn title: {"stat_pct", "exp_pct", "dmg_pct"}
+    (missing keys read as 0). Titles below the top tier are cosmetic."""
+    if not worn_title:
+        return {}
+    return dict(TITLES.get(worn_title, {}).get("buff", {}))
+
+
+def character_stats(char: dict, equipment: dict, worn_title: str | None = None) -> dict:
+    """A character's full battle stats: grown base + gear, with the
+    worn title's party-wide stat % applied last. `char` needs class_id,
+    rarity, level and fruit (a db row works). Returns max stats plus
+    dmg_pct (extra damage against entities, from gear/title)."""
+    stats = grown_stats(base_stats(char["class_id"], char["rarity"]),
+                        char["level"], char["fruit"])
+    gear = gear_stats(equipment)
+    buff = title_buff(worn_title)
+    stat_pct = 1 + buff.get("stat_pct", 0) / 100
+    out = {
+        "hp": round((stats["hp"] + gear["hp"]) * stat_pct),
+        "atk": round((stats["atk"] + gear["atk"]) * stat_pct),
+        "def": round((stats["def"] + gear["def"]) * stat_pct),
+        "spd": round((stats["spd"] + gear["spd"]) * stat_pct),
+        "crit": stats["crit"] + gear["crit"],
+        "dmg_pct": gear["dmg_pct"] + buff.get("dmg_pct", 0),
+    }
+    return out
+
+
+def effective_hp(stored_hp: float, hp_at: float, max_hp: int, now: float) -> float:
+    """Current HP with out-of-combat regen folded in: 5% of max per
+    minute since the stored value was written, capped at max."""
+    if stored_hp >= max_hp:
+        return float(max_hp)
+    minutes = max(0.0, (now - hp_at) / 60.0)
+    return min(float(max_hp), stored_hp + REGEN_PER_MINUTE * max_hp * minutes)
+
+
+def party_slots(main_level: int) -> int:
+    """How many party slots a main character's level unlocks (the main
+    character plus teammates): slot 2 at 20, slot 3 at 40."""
+    return 1 + (1 if main_level >= SLOT2_LEVEL else 0) + (1 if main_level >= SLOT3_LEVEL else 0)
+
+
+# ---------- the daily market ----------
+
+def market_for_date(day: datetime.date) -> dict:
+    """The day's market: one multiplier per category, seeded by the
+    date so a restart can never reroll it mid-day. Swing 0.7x-1.5x.
+    "index" is the average of the four — the number quest payouts use."""
+    rng = random.Random(f"ahc-rpg-market-{day.isoformat()}")
+    out = {cat: round(rng.uniform(0.7, 1.5), 2) for cat in MARKET_CATEGORIES}
+    out["index"] = round(sum(out[c] for c in MARKET_CATEGORIES) / len(MARKET_CATEGORIES), 3)
+    return out
+
+
+def market_today(now: datetime.datetime | None = None) -> dict:
+    return market_for_date((now or datetime.datetime.now()).date())
+
+
+def market_price(base_price: int, category: str, market: dict) -> int:
+    return max(1, round(base_price * market[category]))
+
+
+# ---------- monthly rotation ----------
+
+def batch_for(when: datetime.datetime | None = None, override: int | None = None) -> int:
+    """The active monster batch (1-6) for a moment in time: months
+    since the anchor month, cycling. `override` (the test hook) wins."""
+    if override:
+        return int(override)
+    when = when or datetime.datetime.now()
+    anchor_year, anchor_month = CFG["rotation_anchor"]
+    months = (when.year - anchor_year) * 12 + (when.month - anchor_month)
+    return months % len(BATCHES) + 1
+
+
+def enemy_for(batch: int, slot: int) -> dict:
+    """One enemy: the template stats for the slot, wearing the batch's
+    skin for that slot. `slot` is 1-8 (T1-T8)."""
+    template = TEMPLATES[slot - 1]
+    return {
+        "name": BATCHES[batch - 1][slot - 1],
+        "slot": slot,
+        "batch": batch,
+        "hp": template["hp"],
+        "atk": template["atk"],
+        "def": template["def"],
+        "spd": 5 + slot,
+        "crit": 5,
+    }
+
+
+# ---------- ranks, bosses, unlocks ----------
+
+RANK_BOSS = {"E": "boss_e", "D": "boss_d", "C": "boss_c", "B": "boss_b",
+             "A": "boss_a", "S": "boss_s", "S+": "dragon"}
+BOSS_RANK = {v: k for k, v in RANK_BOSS.items()}
+
+
+def rank_unlocked(main_level: int, rank: str, boss_kills: set[str]) -> tuple[bool, str]:
+    """(unlocked, why_not). A rank needs its level band AND the
+    previous rank's boss beaten (E needs nothing but level 1)."""
+    spec = RANKS[rank]
+    if main_level < spec["min_level"]:
+        return False, f"needs character level {spec['min_level']}"
+    idx = RANK_ORDER.index(rank)
+    if idx > 0:
+        prev = RANK_ORDER[idx - 1]
+        if RANK_BOSS[prev] not in boss_kills:
+            return False, f"beat the {prev}-rank boss ({BOSSES[RANK_BOSS[prev]]['name']}) first"
+    return True, ""
+
+
+# ---------- recruitment ----------
+
+def roll_recruit(rng: random.Random, pity: int) -> tuple[dict, int, bool]:
+    """One recruitment pull. Returns (roster_entry, new_pity, forced):
+    when the pity counter says this pull is the PITY_PULLS-th dry one,
+    the rarity is forced to Rare or better (odds renormalized inside
+    the Rare+ pool). Pulling Rare+ resets the counter either way."""
+    forced = pity >= PITY_PULLS - 1
+    if forced:
+        pool = [(r, RARITIES[r]["odds"]) for r in ("rare", "epic", "legendary")]
+        total = sum(w for _, w in pool)
+        roll = rng.uniform(0, total)
+        rarity = pool[-1][0]
+        acc = 0.0
+        for name, weight in pool:
+            acc += weight
+            if roll <= acc:
+                rarity = name
+                break
+    else:
+        roll = rng.uniform(0, 100)
+        acc = 0.0
+        rarity = "common"
+        for name in ("common", "uncommon", "rare", "epic", "legendary"):
+            acc += RARITIES[name]["odds"]
+            if roll <= acc:
+                rarity = name
+                break
+    new_pity = 0 if rarity in ("rare", "epic", "legendary") else pity + 1
+    choices = [c for c in CFG["roster"] if c["rarity"] == rarity]
+    return rng.choice(choices), new_pity, forced
+
+
+def dup_exp(rarity: str) -> int:
+    """A duplicate recruit converts into this much EXP for that character."""
+    return RARITIES[rarity]["dup_exp"]
+
+
+# ---------- vendor hints & lore ----------
+
+def hint_line(vendor: str, lifetime_purchases: int, stage_shown: int) -> tuple[str | None, int]:
+    """The vendor aside owed at this purchase count, if a new stage was
+    crossed since the last one shown: (line, new_stage). Lines are
+    staged flavor — the second lands one threshold after the first."""
+    thresholds = HINT_THRESHOLDS[vendor]
+    stage = sum(1 for t in thresholds if lifetime_purchases >= t)
+    if stage > stage_shown:
+        return VENDOR_HINTS[vendor][stage - 1], stage
+    return None, stage_shown
+
+
+def shopkeeper_lore(batch: int, diary_owned: bool, day_of_year: int) -> str:
+    """Marlow's rotating line for the shop's greeting slot. The beats
+    loop until the book is found; the undead-month beat takes over
+    while the third rotation runs."""
+    if diary_owned:
+        return "Back again? The shelves are full and the market's the market. You know how it goes."
+    if batch == 3:
+        return ("Word is a powerful undead's been spotted carrying a book. A book, on a corpse. "
+                "Wonder if it's the one I've been looking for.")
+    if day_of_year % 2 == 0:
+        return ("Two hundred years ago a brave hero banished the Demon King from this realm, "
+                "all on his own. Lately the dead aren't staying in their graves. Makes a man think.")
+    return ("If I had that hero's diary, I could tell you how he did it. "
+            "Book like that, a man could kill a king with it.")
+
+
+# ---------- the worn book ----------
+
+DIARY_OPENING = (
+    "If you are reading this, the book has chosen your hands after mine. I wrote what I did "
+    "in plain words, so a stranger could walk the same road. But know this: the book remembers "
+    "the reader. What you have already done, it will not say in words."
+)
+
+# (gate_id, plain passage, sealed passage) — the sealed text is the
+# passage as the book renders it for a reader who has DONE the deed.
+DIARY_PASSAGES = [
+    ("slimes",
+     "For a season I killed slimes in the wet fields, day and night, until my arms forgot "
+     "how to tremble. The last tally I carved on my door was two hundred. He breaks bodies "
+     "first. Mine would not break.",
+     "ᛋᛚᛁᛗᛖᛋ ⁂ ᛏᚹᛟ ᚺᚢᚾᛞᚱᛖᛞ ☽ ᛖᚾᛞᚢᚱᚨᚾᚲᛖ †"),
+    ("mutated",
+     "Then the twisted ones came, the mutated and the demon-touched, wearing his corruption "
+     "like a second skin. I hunted one hundred and fifty of them, so that when his poison "
+     "reached for me, it would find no stranger.",
+     "ᛞᛖᛗᚾᚾᛋ ⁂ ᚾᚾᛖ ᚺᚢᚾᛞᚱᛖᛞ ᚨᚾᛞ ᚠᛁᚠᛏᚤ ☽ ᚲᚾᚱᚱᚢᛈᛏᛁᚾᚾ †"),
+    ("undead",
+     "The dead rose next, and I put one hundred and fifty of them back into the ground. "
+     "A man who fears graves will end up kneeling in one, and I had a king to meet.",
+     "ᚢᚾᛞᛖᚨᛞ ⁂ ᚾᚾᛖ ᚺᚢᚾᛞᚱᛖᛞ ᚨᚾᛞ ᚠᛁᚠᛏᚤ ☽ ᚾᚾ ᚠᛖᚨᚱ †"),
+    ("dragon",
+     "Twice I faced the great wyrm, and twice I walked out of its fire. Once is luck. "
+     "Twice is a lesson, and he learns his lessons.",
+     "ᛞᚱᚨᚷᚾᚾ ⁂ ᛏᚹᛁᚲᛖ ☽ ᚠᛁᚱᛖ †"),
+    ("knight_gear",
+     "I carried the Knight's own blade and wore the Knight's own armor, the steel that "
+     "held the line on the night he was banished. His magic slides off what it already "
+     "failed to break once.",
+     "ᛋᚹᚾᚱᛞ ᚨᚾᛞ ᛋᛏᛖᛖᛚ ⁂ ᛏᚺᛖ ᛚᛁᚾᛖ ᚺᛖᛚᛞ ☽ ᛋᚢᚱᚹᛁᚹᛖ †"),
+    ("companion",
+     "Before the end I raised up a companion stronger than the war itself, blood-sworn "
+     "to my banner, and then I sent them home. Some doors a man opens alone, but no man "
+     "arrives at them alone.",
+     "ᚲᚾᛗᛈᚨᚾᛁᚾᚾ ⁂ ᛖᛈᛁᚲ ᛒᛚᚾᚾᛞ ☽ ᚨᛚᚾᚾᛖ ᚨᛏ ᛏᚺᛖ ᛞᚾᚾᚱ †"),
+]
+
+DIARY_FINAL_BODY = (
+    "I called him myself. I went down alone to the drowned chapel beneath the town, where "
+    "the old circle sleeps under black water, the ground where he was banished. I set the "
+    "Knight's steel at the heart of the circle. I read my deeds aloud to the dark, every "
+    "one of them, holding nothing back, because the circle weighs a man by what he has "
+    "actually done. What I carried: the Knight's blade and armor, three red vials, and "
+    "nothing I was not willing to lose."
+)
+DIARY_FINAL_LINE_PLAIN = "Then I spoke his name backwards, and the floor of the world opened."
+DIARY_FINAL_LINE_SEALED = "ᚾᚨᛗᛖ ⁂ ᛒᚨᚲᚲᚹᚨᚱᛞᛋ ☽ ᛏᚺᛖ ᚠᛚᚾᚾᚱ ᚾᛈᛖᚾᛋ †"
+
+
+def gate_status(snapshot: dict) -> dict[str, bool]:
+    """The six deed-gates, from a progress snapshot:
+    {slime_kills, batch2_kills, batch3_kills, dragon_kills,
+     knight_sword, knight_armor, epic_companion}."""
+    return {
+        "slimes": snapshot["slime_kills"] >= GATE_SLIMES,
+        "mutated": snapshot["batch2_kills"] >= GATE_BATCH2,
+        "undead": snapshot["batch3_kills"] >= GATE_BATCH3,
+        "dragon": snapshot["dragon_kills"] >= GATE_DRAGONS,
+        "knight_gear": bool(snapshot["knight_sword"] and snapshot["knight_armor"]),
+        "companion": bool(snapshot["epic_companion"]),
+    }
+
+
+def render_diary(snapshot: dict) -> list[dict]:
+    """The book as THIS reader sees it: one dict per page —
+    {title, body, sealed}. A passage renders sealed the moment its
+    gate is complete for this player, including deeds done before the
+    book was ever found (the tracking was always running). The final
+    page's last line stays sealed until every gate is complete, and
+    only then does the page offer the summon (can_summon)."""
+    gates = gate_status(snapshot)
+    pages = [{"title": "The Hero's Diary", "body": DIARY_OPENING, "sealed": False}]
+    for i, (gate_id, plain, sealed) in enumerate(DIARY_PASSAGES, start=1):
+        done = gates[gate_id]
+        pages.append({
+            "title": f"Page {i + 1}",
+            "body": sealed if done else plain,
+            "sealed": done,
+        })
+    all_done = all(gates.values())
+    pages.append({
+        "title": "The Last Page",
+        "body": DIARY_FINAL_BODY + "\n\n" + (DIARY_FINAL_LINE_PLAIN if all_done
+                                             else DIARY_FINAL_LINE_SEALED),
+        "sealed": not all_done,
+        "can_summon": all_done,
+    })
+    return pages

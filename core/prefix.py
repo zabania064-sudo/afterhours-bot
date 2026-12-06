@@ -70,6 +70,8 @@ COMMANDS = {
     "disown": "disown",
     "sibling": "sibling",
     "disownsibling": "disownsibling",
+    # phase 6 — RPG (subcommands ride along as args: "ahc rpg quest e")
+    "rpg": "rpg",
     # phase 5 — interact actions (canonical name == the word)
     "kiss": "kiss",
     "hug": "hug",

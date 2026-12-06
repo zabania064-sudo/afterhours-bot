@@ -212,13 +212,15 @@ def main():
     check("the registry lists the six pickaxes under Tools at shop prices",
           [e["id"] for e in tools] == [pid for pid, *_ in ladder]
           and all(e["buy_price"] == price for e, (_, price, *_) in zip(tools, ladder)))
-    check("Tools numbers come after every existing category",
-          [e["number"] for e in tools] == list(range(total - 5, total + 1))
-          and registry.by_number(total)["id"] == "pickaxe_obsidian"
-          and registry.by_number(total - 6)["category"] == "Mining")
+    rpg_count = len(CONFIG["rpg"]["gear"]) + len(CONFIG["rpg"]["special_items"])
+    check("Tools numbers come after the original categories, RPG shelf last",
+          [e["number"] for e in tools] == list(range(total - rpg_count - 5, total - rpg_count + 1))
+          and registry.by_number(total - rpg_count)["id"] == "pickaxe_obsidian"
+          and registry.by_number(total - rpg_count - 6)["category"] == "Mining"
+          and registry.by_number(total)["category"] == "RPG")
     check("pickaxes resolve by name and by number like everything else",
           registry.resolve("Obsidian Pickaxe")[0]["id"] == "pickaxe_obsidian"
-          and registry.resolve(f"#{total - 5}")[0]["id"] == "pickaxe_wooden"
+          and registry.resolve(f"#{total - rpg_count - 5}")[0]["id"] == "pickaxe_wooden"
           and registry.obtain_text(tools[0]) == "Buy in /shop (Tools shelf)")
 
     print(f"\nALL {len(PASS)} CHECKS PASSED")

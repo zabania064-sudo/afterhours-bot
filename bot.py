@@ -23,6 +23,7 @@ PHASE_COGS = {
     3: ["cogs.gambling", "cogs.leaderboard", "cogs.achievements", "cogs.missions", "cogs.help", "cogs.revive", "cogs.minigames"],
     4: ["cogs.fishing", "cogs.mining", "cogs.inventory", "cogs.trading"],
     5: ["cogs.marriage", "cogs.interact"],
+    6: ["cogs.rpg"],
 }
 COGS = [cog for phase, cogs in PHASE_COGS.items() if phase in CONFIG["enabled_phases"] for cog in cogs]
 

@@ -36,7 +36,7 @@ def parse_query(args: list[str]) -> tuple[str | None, str | None]:
 # ellipsis, like the boards.
 _COLUMNS = [("#", 4), ("Item", 27), ("Price", 11, "r"), ("Get", 5)]
 _GET = {"Shop": "Shop", "Rings": "Rings", "Tools": "Tools",
-        "Fishing": "Fish", "Mining": "Mine"}
+        "Fishing": "Fish", "Mining": "Mine", "RPG": "RPG"}
 
 
 def _row(entry: dict) -> tuple[str, str, str, str]:
@@ -45,8 +45,10 @@ def _row(entry: dict) -> tuple[str, str, str, str]:
     source word."""
     if entry["buy_price"] is not None:
         price = f"{entry['buy_price']:,}"
-    else:
+    elif entry["sell_price"] is not None:
         price = f"sells {entry['sell_price']:,}"
+    else:
+        price = "not sold"
     return (f"#{entry['number']}", entry["name"], price, _GET[entry["source"]])
 
 

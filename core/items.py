@@ -27,7 +27,51 @@ from core.config import CONFIG
 
 _CODE = CONFIG["currency_code"]
 
-CATEGORIES = ["Shop", "Rings", "Fishing", "Mining", "Tools"]
+CATEGORIES = ["Shop", "Rings", "Fishing", "Mining", "Tools", "RPG"]
+
+# RPG gear emoji by equipment slot (special items override by id below).
+_RPG_SLOT_EMOJI = {"weapon": "⚔️", "armor": "🛡️", "accessory": "💍", "consumable": "🧪"}
+_RPG_SPECIAL_EMOJI = {"rpg_heros_diary": "📖", "rpg_fruit_yggdrasil": "🍎",
+                      "rpg_demons_crown": "👑"}
+
+
+def _rpg_description(entry: dict) -> str:
+    """One line for an RPG entry, built from its stat block the way the
+    RPG shop shows it ("+35 ATK"); consumables describe their effect,
+    and the one-off specials keep the flavor line config gives them."""
+    stats = entry.get("stats", {})
+    if stats:
+        parts = []
+        for key, value in stats.items():
+            if key == "dmg_pct":
+                parts.append(f"+{value}% damage")
+            elif key == "crit":
+                parts.append(f"+{value}% CRIT")
+            else:
+                parts.append(f"+{value} {key.upper()}")
+        return ", ".join(parts)
+    if entry.get("heal"):
+        return f"Restores {entry['heal']} HP when used."
+    if entry.get("atk_buff_pct"):
+        return f"+{entry['atk_buff_pct']}% ATK for one battle when used."
+    return entry.get("description", "")
+
+
+def _rpg_entry(entry: dict, special: bool) -> dict:
+    item_id = entry["id"]
+    emoji = _RPG_SPECIAL_EMOJI.get(item_id) or _RPG_SLOT_EMOJI.get(entry.get("slot"), "")
+    return {
+        "id": item_id,
+        "name": entry["name"],
+        "category": "RPG",
+        "description": _rpg_description(entry),
+        "buy_price": None,
+        "sell_price": None,
+        "source": "RPG",
+        "emoji": emoji,
+        "tradeable": False,
+        "rpg_special": special,
+    }
 
 
 def _shop_entry(item: dict) -> dict:
@@ -43,6 +87,7 @@ def _shop_entry(item: dict) -> dict:
         "sell_price": None,
         "source": bucket,
         "emoji": "💍" if is_ring else "⛏️" if is_tool else "",
+        "tradeable": True,
     }
 
 
@@ -57,6 +102,7 @@ def _loot_entry(entry: dict) -> dict:
         "sell_price": entry["sell_price"],
         "source": bucket,
         "emoji": entry.get("emoji", ""),
+        "tradeable": True,
     }
 
 
@@ -71,6 +117,15 @@ def registry() -> dict[str, dict]:
         items[entry["id"]] = entry
     for entry in loot.catalog().values():
         items[entry["id"]] = _loot_entry(entry)
+    # RPG gear and specials ride LAST (the "RPG" bucket sorts last in
+    # CATEGORIES), so every pre-RPG catalogue number stays exactly as
+    # it was. They are soulbound: listed, never sold by /buy, never
+    # tradeable — the RPG shop is their only storefront.
+    rpg_cfg = CONFIG.get("rpg", {})
+    for entry in rpg_cfg.get("gear", []):
+        items[entry["id"]] = _rpg_entry(entry, special=False)
+    for entry in rpg_cfg.get("special_items", []):
+        items[entry["id"]] = _rpg_entry(entry, special=True)
     for number, entry in enumerate(_ordered(items.values()), start=1):
         entry["number"] = number
     return items
@@ -180,6 +235,10 @@ def obtain_text(entry: dict) -> str:
         return "Buy in /shop"
     if entry["source"] == "Fishing":
         return "Not sold — catch with /fish"
+    if entry["source"] == "RPG":
+        if entry.get("rpg_special"):
+            return "Not sold anywhere"
+        return "Sold at the RPG shop (/rpg shop)"
     return "Not sold — mine with /mining"
 
 
@@ -187,6 +246,9 @@ def buy_refusal(entry: dict) -> str:
     """Why this catalogue item can't be bought, and how it IS obtained
     — the refusal /buy and ahc buy share for ids that aren't sold
     (a fish, an ore)."""
+    if entry["source"] == "RPG" and not entry.get("rpg_special"):
+        return (f"**{entry['name']}** isn't sold in the shop — "
+                f"buy it at the RPG shop with /rpg shop.")
     if entry["source"] == "Fishing":
         how = "catch it with /fish"
     elif entry["source"] == "Mining":

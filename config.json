@@ -4,7 +4,8 @@
     2,
     3,
     4,
-    5
+    5,
+    6
   ],
   "chat_reward": {
     "cooldown_seconds": 60,
@@ -1117,5 +1118,711 @@
           "solo_text": "fell asleep"
         }
       }
+    },
+  "rpg": {
+    "test_owner_id": 0,
+    "recruit_cost": 1000,
+    "classes": {
+      "warrior": {
+        "name": "Warrior",
+        "hp": 120,
+        "atk": 14,
+        "def": 10,
+        "spd": 6,
+        "crit": 5
+      },
+      "assassin": {
+        "name": "Assassin",
+        "hp": 90,
+        "atk": 18,
+        "def": 6,
+        "spd": 12,
+        "crit": 20
+      },
+      "mage": {
+        "name": "Mage",
+        "hp": 85,
+        "atk": 17,
+        "def": 5,
+        "spd": 9,
+        "crit": 8
+      }
+    },
+    "rarities": {
+      "common": {
+        "mult": 1.0,
+        "odds": 55,
+        "dup_exp": 40
+      },
+      "uncommon": {
+        "mult": 1.12,
+        "odds": 28,
+        "dup_exp": 80
+      },
+      "rare": {
+        "mult": 1.28,
+        "odds": 12,
+        "dup_exp": 160
+      },
+      "epic": {
+        "mult": 1.5,
+        "odds": 4,
+        "dup_exp": 320
+      },
+      "legendary": {
+        "mult": 1.8,
+        "odds": 1,
+        "dup_exp": 640
+      }
+    },
+    "roster": [
+      {
+        "id": "tomas",
+        "name": "Tomas",
+        "class": "warrior",
+        "rarity": "common"
+      },
+      {
+        "id": "berta",
+        "name": "Berta",
+        "class": "warrior",
+        "rarity": "uncommon"
+      },
+      {
+        "id": "kael",
+        "name": "Kael",
+        "class": "warrior",
+        "rarity": "rare"
+      },
+      {
+        "id": "seraphine",
+        "name": "Seraphine",
+        "class": "warrior",
+        "rarity": "epic"
+      },
+      {
+        "id": "aurelion",
+        "name": "Aurelion",
+        "class": "warrior",
+        "rarity": "legendary"
+      },
+      {
+        "id": "pip",
+        "name": "Pip",
+        "class": "assassin",
+        "rarity": "common"
+      },
+      {
+        "id": "vex",
+        "name": "Vex",
+        "class": "assassin",
+        "rarity": "uncommon"
+      },
+      {
+        "id": "mora",
+        "name": "Mora",
+        "class": "assassin",
+        "rarity": "rare"
+      },
+      {
+        "id": "nyx",
+        "name": "Nyx",
+        "class": "assassin",
+        "rarity": "epic"
+      },
+      {
+        "id": "umbra",
+        "name": "Umbra",
+        "class": "assassin",
+        "rarity": "legendary"
+      },
+      {
+        "id": "elba",
+        "name": "Elba",
+        "class": "mage",
+        "rarity": "common"
+      },
+      {
+        "id": "rune",
+        "name": "Rune",
+        "class": "mage",
+        "rarity": "uncommon"
+      },
+      {
+        "id": "celeste",
+        "name": "Celeste",
+        "class": "mage",
+        "rarity": "rare"
+      },
+      {
+        "id": "orin",
+        "name": "Orin",
+        "class": "mage",
+        "rarity": "epic"
+      },
+      {
+        "id": "vespera",
+        "name": "Vespera",
+        "class": "mage",
+        "rarity": "legendary"
+      }
+    ],
+    "templates": [
+      {
+        "hp": 30,
+        "atk": 5,
+        "def": 0
+      },
+      {
+        "hp": 50,
+        "atk": 8,
+        "def": 2
+      },
+      {
+        "hp": 75,
+        "atk": 12,
+        "def": 3
+      },
+      {
+        "hp": 110,
+        "atk": 16,
+        "def": 5
+      },
+      {
+        "hp": 150,
+        "atk": 20,
+        "def": 8
+      },
+      {
+        "hp": 220,
+        "atk": 30,
+        "def": 12
+      },
+      {
+        "hp": 350,
+        "atk": 45,
+        "def": 18
+      },
+      {
+        "hp": 800,
+        "atk": 70,
+        "def": 25
+      }
+    ],
+    "batches": [
+      [
+        "Slime",
+        "Wild Goblin",
+        "Forest Wolf",
+        "Goblin Warrior",
+        "Skeleton Soldier",
+        "Orc Berserker",
+        "Dark Knight",
+        "Ancient Dragon"
+      ],
+      [
+        "Acid Ooze",
+        "Imp",
+        "Hellhound",
+        "Mutated Brute",
+        "Plague Revenant",
+        "Demon Marauder",
+        "Demon Knight",
+        "Pit Dragon"
+      ],
+      [
+        "Zombie",
+        "Ghoul",
+        "Undead Wolf",
+        "Skeleton Warrior",
+        "Wraith Soldier",
+        "Revenant Berserker",
+        "Death Knight",
+        "Bone Dragon"
+      ],
+      [
+        "Vine Ooze",
+        "Feral Goblin",
+        "Sabertooth",
+        "Headhunter",
+        "Stone Golem",
+        "Dire Bear",
+        "Beastlord",
+        "Forest Dragon"
+      ],
+      [
+        "Oil Slime",
+        "Scrap Imp",
+        "Scrap Hound",
+        "Forge Guard",
+        "Rune Golem",
+        "Siege Golem",
+        "Clockwork Knight",
+        "Mecha Dragon"
+      ],
+      [
+        "Void Ooze",
+        "Void Imp",
+        "Shadow Wolf",
+        "Void Cultist",
+        "Void Revenant",
+        "Abyss Berserker",
+        "Void Knight",
+        "Void Dragon"
+      ]
+    ],
+    "rotation_anchor": [
+      2026,
+      12
+    ],
+    "ranks": {
+      "E": {
+        "min_level": 1,
+        "max_level": 5,
+        "pay": [
+          100,
+          500
+        ],
+        "exp": 40,
+        "cooldown": 300,
+        "slots": [
+          1,
+          2
+        ],
+        "size": [
+          1,
+          2
+        ]
+      },
+      "D": {
+        "min_level": 6,
+        "max_level": 10,
+        "pay": [
+          550,
+          1000
+        ],
+        "exp": 90,
+        "cooldown": 600,
+        "slots": [
+          1,
+          2,
+          3
+        ],
+        "size": [
+          1,
+          2
+        ]
+      },
+      "C": {
+        "min_level": 11,
+        "max_level": 15,
+        "pay": [
+          1200,
+          3000
+        ],
+        "exp": 180,
+        "cooldown": 1200,
+        "slots": [
+          2,
+          3,
+          4
+        ],
+        "size": [
+          2,
+          2
+        ]
+      },
+      "B": {
+        "min_level": 16,
+        "max_level": 22,
+        "pay": [
+          3500,
+          8000
+        ],
+        "exp": 320,
+        "cooldown": 1800,
+        "slots": [
+          3,
+          4,
+          5
+        ],
+        "size": [
+          2,
+          2
+        ]
+      },
+      "A": {
+        "min_level": 23,
+        "max_level": 30,
+        "pay": [
+          10000,
+          25000
+        ],
+        "exp": 550,
+        "cooldown": 3600,
+        "slots": [
+          4,
+          5,
+          6
+        ],
+        "size": [
+          2,
+          3
+        ]
+      },
+      "S": {
+        "min_level": 31,
+        "max_level": 40,
+        "pay": [
+          50000,
+          150000
+        ],
+        "exp": 900,
+        "cooldown": 7200,
+        "slots": [
+          5,
+          6,
+          7
+        ],
+        "size": [
+          2,
+          3
+        ]
+      },
+      "S+": {
+        "min_level": 41,
+        "max_level": 50,
+        "pay": [
+          500000,
+          1000000
+        ],
+        "exp": 1500,
+        "cooldown": 86400,
+        "slots": [
+          8
+        ],
+        "size": [
+          1,
+          1
+        ]
+      }
+    },
+    "bosses": {
+      "boss_e": {
+        "name": "King Slime",
+        "rank": "E",
+        "hp": 120,
+        "atk": 10,
+        "def": 2,
+        "title": "title_slimebane"
+      },
+      "boss_d": {
+        "name": "Goblin Warlord",
+        "rank": "D",
+        "hp": 200,
+        "atk": 16,
+        "def": 5,
+        "title": "title_goblin_scourge"
+      },
+      "boss_c": {
+        "name": "Skeleton Captain",
+        "rank": "C",
+        "hp": 320,
+        "atk": 22,
+        "def": 8,
+        "title": "title_bonebreaker"
+      },
+      "boss_b": {
+        "name": "Orc War Chief",
+        "rank": "B",
+        "hp": 480,
+        "atk": 30,
+        "def": 12,
+        "title": "title_orcslayer"
+      },
+      "boss_a": {
+        "name": "Fallen Paladin",
+        "rank": "A",
+        "hp": 700,
+        "atk": 38,
+        "def": 16,
+        "title": "title_knights_end"
+      },
+      "boss_s": {
+        "name": "Elder Wyvern",
+        "rank": "S",
+        "hp": 1000,
+        "atk": 48,
+        "def": 20,
+        "title": "title_wyvern_hunter"
+      },
+      "dragon": {
+        "name": "Ancient Dragon",
+        "rank": "S+",
+        "hp": 800,
+        "atk": 70,
+        "def": 25,
+        "title": "title_dragonslayer"
+      },
+      "archivist": {
+        "name": "The Archivist",
+        "rank": "S",
+        "hp": 650,
+        "atk": 46,
+        "def": 18,
+        "title": null
+      }
+    },
+    "titles": {
+      "title_slimebane": {
+        "name": "Slimebane",
+        "buff": {}
+      },
+      "title_goblin_scourge": {
+        "name": "Goblin Scourge",
+        "buff": {}
+      },
+      "title_bonebreaker": {
+        "name": "Bonebreaker",
+        "buff": {}
+      },
+      "title_orcslayer": {
+        "name": "Orcslayer",
+        "buff": {}
+      },
+      "title_knights_end": {
+        "name": "Knight's End",
+        "buff": {}
+      },
+      "title_wyvern_hunter": {
+        "name": "Wyvern Hunter",
+        "buff": {
+          "stat_pct": 5
+        }
+      },
+      "title_dragonslayer": {
+        "name": "Dragonslayer",
+        "buff": {}
+      },
+      "title_hero": {
+        "name": "Hero",
+        "buff": {
+          "stat_pct": 5,
+          "exp_pct": 5
+        }
+      },
+      "title_dk_slayer": {
+        "name": "The Demon King Slayer",
+        "buff": {
+          "stat_pct": 5,
+          "dmg_pct": 10
+        }
+      }
+    },
+    "gear": [
+      {
+        "id": "rpg_wooden_sword",
+        "name": "Wooden Sword",
+        "slot": "weapon",
+        "category": "Weapons",
+        "vendor": "blacksmith",
+        "price": 100,
+        "stats": {
+          "atk": 5
+        }
+      },
+      {
+        "id": "rpg_iron_sword",
+        "name": "Iron Sword",
+        "slot": "weapon",
+        "category": "Weapons",
+        "vendor": "blacksmith",
+        "price": 300,
+        "stats": {
+          "atk": 10
+        }
+      },
+      {
+        "id": "rpg_steel_sword",
+        "name": "Steel Sword",
+        "slot": "weapon",
+        "category": "Weapons",
+        "vendor": "blacksmith",
+        "price": 700,
+        "stats": {
+          "atk": 20
+        }
+      },
+      {
+        "id": "rpg_knights_sword",
+        "name": "Knight's Sword",
+        "slot": "weapon",
+        "category": "Weapons",
+        "vendor": "blacksmith",
+        "price": 1500,
+        "stats": {
+          "atk": 35
+        }
+      },
+      {
+        "id": "rpg_dragonbone_blade",
+        "name": "Dragonbone Blade",
+        "slot": "weapon",
+        "category": "Weapons",
+        "vendor": "blacksmith",
+        "price": 3500,
+        "stats": {
+          "atk": 55
+        }
+      },
+      {
+        "id": "rpg_cloth_armor",
+        "name": "Cloth Armor",
+        "slot": "armor",
+        "category": "Armor",
+        "vendor": "blacksmith",
+        "price": 100,
+        "stats": {
+          "def": 3
+        }
+      },
+      {
+        "id": "rpg_leather_armor",
+        "name": "Leather Armor",
+        "slot": "armor",
+        "category": "Armor",
+        "vendor": "blacksmith",
+        "price": 250,
+        "stats": {
+          "def": 7
+        }
+      },
+      {
+        "id": "rpg_iron_armor",
+        "name": "Iron Armor",
+        "slot": "armor",
+        "category": "Armor",
+        "vendor": "blacksmith",
+        "price": 600,
+        "stats": {
+          "def": 15
+        }
+      },
+      {
+        "id": "rpg_knight_armor",
+        "name": "Knight Armor",
+        "slot": "armor",
+        "category": "Armor",
+        "vendor": "blacksmith",
+        "price": 1500,
+        "stats": {
+          "def": 25
+        }
+      },
+      {
+        "id": "rpg_dragonscale",
+        "name": "Dragonscale Armor",
+        "slot": "armor",
+        "category": "Armor",
+        "vendor": "blacksmith",
+        "price": 3500,
+        "stats": {
+          "def": 40
+        }
+      },
+      {
+        "id": "rpg_copper_ring",
+        "name": "Copper Ring",
+        "slot": "accessory",
+        "category": "Accessories",
+        "vendor": "shopkeeper",
+        "price": 200,
+        "stats": {
+          "atk": 3
+        }
+      },
+      {
+        "id": "rpg_vitality_pendant",
+        "name": "Vitality Pendant",
+        "slot": "accessory",
+        "category": "Accessories",
+        "vendor": "shopkeeper",
+        "price": 500,
+        "stats": {
+          "hp": 50
+        }
+      },
+      {
+        "id": "rpg_lucky_charm",
+        "name": "Lucky Charm",
+        "slot": "accessory",
+        "category": "Accessories",
+        "vendor": "shopkeeper",
+        "price": 800,
+        "stats": {
+          "crit": 2
+        }
+      },
+      {
+        "id": "rpg_small_potion",
+        "name": "Small Potion",
+        "slot": "consumable",
+        "category": "Consumables",
+        "vendor": "shopkeeper",
+        "price": 50,
+        "stats": {},
+        "heal": 30
+      },
+      {
+        "id": "rpg_health_potion",
+        "name": "Health Potion",
+        "slot": "consumable",
+        "category": "Consumables",
+        "vendor": "shopkeeper",
+        "price": 120,
+        "stats": {},
+        "heal": 75
+      },
+      {
+        "id": "rpg_strength_potion",
+        "name": "Strength Potion",
+        "slot": "consumable",
+        "category": "Consumables",
+        "vendor": "shopkeeper",
+        "price": 200,
+        "stats": {},
+        "atk_buff_pct": 20
+      }
+    ],
+    "special_items": [
+      {
+        "id": "rpg_heros_diary",
+        "name": "The Hero's Diary",
+        "description": "A worn, heavy book. The pages feel warmer than they should."
+      },
+      {
+        "id": "rpg_fruit_yggdrasil",
+        "name": "Fruit of Yggdrasil",
+        "description": "It hums, faintly, like a struck bell. Eating it is a decision you make once."
+      },
+      {
+        "id": "rpg_demons_crown",
+        "name": "Demon's Crown",
+        "description": "Black iron, cold in any light. It fits whoever it chooses.",
+        "slot": "accessory",
+        "stats": {
+          "atk": 90,
+          "crit": 8,
+          "dmg_pct": 20
+        }
+      }
+    ],
+    "dk": {
+      "hp": 2500,
+      "atk": 110,
+      "def": 35,
+      "reward_ahc": 3000000,
+      "cooldown_seconds": 5184000
     }
+  }
 }

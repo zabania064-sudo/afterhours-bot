@@ -433,9 +433,10 @@ def main():
 
     print("== item catalogue: the registry ==")
     reg = registry.registry()
-    check("registry aggregates shop + catches + ores, nothing duplicated",
+    check("registry aggregates shop + catches + ores + the RPG shelf, nothing duplicated",
           len(reg) == len(CONFIG["shop"]["items"]) + len(CONFIG["fishing"]["catches"])
-          + len(CONFIG["mining"]["ores"]))
+          + len(CONFIG["mining"]["ores"])
+          + len(CONFIG["rpg"]["gear"]) + len(CONFIG["rpg"]["special_items"]))
     check("shop entry carries its buy price and no sell price",
           reg["personal_role"]["buy_price"] == 5000 and reg["personal_role"]["sell_price"] is None
           and reg["personal_role"]["category"] == "Shop" and reg["personal_role"]["source"] == "Shop")

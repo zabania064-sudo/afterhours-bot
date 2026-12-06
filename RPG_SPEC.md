@@ -1,0 +1,186 @@
+# AFTER HOURS RPG — Consolidated Spec (v1, 2026-12-06)
+
+Base: the customer's development plan (format kept). Amendments: Grimm's decisions during the 2026-12-06 replan, recorded over the audit in RPG_PLAN_AUDIT.md. Status: design spec, NOT built. Items marked [OPEN] still need a decision or numbers. Items marked [MYU DRAFT] are Myu's proposals awaiting Grimm's verdict.
+
+## 1. Shape of the game
+
+- Single player. Each member plays their own RPG inside the bot; the only cross-player surfaces are the leaderboard, the unique titles/roles, and server broadcasts.
+- Core loop: recruit characters, form a party, equip them, take a guild quest, watch an automatic battle, earn AHC and EXP, grow, climb ranks.
+- The RPG is a sealed add-on: its own cog and tables, touching the existing bot only through the shared AHC balance. The existing bot does not change. The RPG shop sells from the SAME item catalogue as the main shop, fronted by vendor NPCs (shopkeeper, blacksmith).
+- No second currency, no energy system, no crafting, no guild wars. RPG gear is flagged non-tradeable in the existing trading system.
+
+## 2. Characters and party
+
+- Original pixel-art characters created by us (the plan supplied no roster). Classes: Warrior (tank), Assassin (single-target damage/crit), Mage (magic damage + the party's healing).
+- Rarity tiers: Common, Uncommon, Rare, Epic, Legendary. Rarity affects base stats/skill strength, but a well-equipped lower-rarity character stays useful.
+- Recruitment model: players collect characters through recruitment and choose who fills the party slots. (Recruitment cost and rarity rates [OPEN].)
+- Party = the player's main character + 2 NPC teammates. Slot 2 unlocks at level 20, slot 3 at level 40. Level cap 50.
+- Every character needs a pixel sprite. Every enemy needs two: alive and corpse (victory display).
+
+## 3. Stats, levels, HP
+
+- Stats tracked: HP, ATK, DEF, SPD, CRIT. Level-up growth is automatic (growth values [OPEN]). Character EXP curve to 50 [OPEN].
+- HP recovery, three routes that stack: slow regeneration while out of combat (rate [OPEN]); potions for instant recovery; Mage healing during battle.
+
+## 4. Quests and ranks
+
+- Ranks and level bands (from the plan): E 1-5, D 6-10, C 11-15, B 16-22, A 23-30, S 31-40, S+ 41-50.
+- Higher ranks unlock by completing the previous rank's progression plus the level requirement. S+ boss access additionally requires an equipment threshold, shown before the attempt is spent.
+- Encounters are composed from the rank's enemy pool; enemies per fight 1-3 [MYU DRAFT, unconfirmed]. Quest cooldowns / daily attempt limits [OPEN]. Defeat consequences (consolation EXP? attempt consumed?) [OPEN].
+
+## 5. Payouts and the daily market
+
+- Quest AHC payouts roll inside a per-rank band, then the daily market multiplier applies:
+  - E: 100-500 | D: 550-1,000 | C: 1,200-3,000 [MYU DRAFT] | B: 3,500-8,000 [MYU DRAFT] | A: 10,000-25,000 [MYU DRAFT] | S: 50,000-150,000 [MYU DRAFT] | S+: 500,000-1,000,000 (special boss quest, extreme requirements only)
+  - Anchors E, D and S+ are Grimm's; C through S are Myu's interpolation of his curve.
+- EXP per rank [OPEN].
+- Daily market: per-category price multipliers rolled once per day, seeded by the date (no mid-day reroll on restart), swing capped at roughly 0.7x to 1.5x. Applies to RPG gear prices AND quest payouts (high market = grind day, low market = buying day). RPG-only: it never touches fish/ore sell prices or the main economy. [OPEN: exact category list, and whether the payout uses one global market index or the category values.]
+
+## 6. Battle engine
+
+- Automatic turn-based battles, resolved instantly in one calculation burst and posted as one concise result (party HP, enemy HP, key events, outcome). No per-attack input, no action menu (Pokémon-style manual play was considered and rejected). SPD sets turn order; damage formula has a floor of 1; class behaviors: Warrior protects the lowest-HP ally or attacks, Assassin focuses the most vulnerable target, Mage heals a low ally when needed, else magic attack.
+- Effect hooks built in from the start: checkpoints where special rules step in (damage about to land, spell cast, attack landed, HP threshold crossed, turn start). New boss effects plug into checkpoints instead of reopening the engine.
+- Turn cap: 100 turns; at the cap, higher remaining HP percentage wins.
+- One active battle per player; no equipment changes mid-battle; rewards processed exactly once.
+- Victory display: the defeated enemy's pixel corpse sprite plus a victory message naming it ("Congratulations, you've defeated the dragon" style).
+- Animation: launch is instant + summary. Later, an auto-play replay (message edits, no input) may be added, boss fights first. Manual animated battles are out.
+
+## 7. Enemies and the monthly rotation
+
+- Launch roster = the plan's 8 stat templates: Slime 30/5, Wild Goblin 50/8, Forest Wolf 75/12, Goblin Warrior 110/16, Skeleton Soldier 150/20, Orc Berserker 220/30, Dark Knight 350/45, Ancient Dragon 800/70 (HP/ATK). Enemy DEF values [OPEN]; EXP/AHC per enemy is superseded by the rank payout bands for AHC, EXP still [OPEN].
+- Monthly rotation: every month the 8 templates get a new skin batch (new races, names, sprites): batch 1 = the defaults, batch 2 = mutated monsters and demons, a different batch each month after. Stats never change, so balance never needs retesting. Cost is art: 16 sprites per batch (alive + corpse x 8).
+- Kill counters are tracked per stat template, not per skin, so a reskinned slime still counts as a slime kill.
+
+## 8. Bosses and special effects
+
+- S+ boss: the Ancient Dragon, carrying special effects that act as build checks, not stat checks: magic cancel, HP inflation, damage multiplier, damage reflect, stun, life drain, a second phase, and more in that family. Each effect punishes a one-dimensional party.
+- Per-tier bosses: titles are granted for boss kills per tier (section 10), so each rank needs a designated boss [OPEN: only the S+ dragon is defined so far].
+
+## 9. The Demon King (endgame special encounter)
+
+- Above S+. There is no given trigger: the summoning must be discovered.
+- Eligibility gates (per player): lifetime kill quotas spread ACROSS monthly batches (e.g. 200 slimes from batch 1, 150 monsters from a different month's batch, and so on; full quota list [OPEN]), the dragon killed at least 2 times, and specific required items and recruited characters owned (the hero's diary is the centerpiece required item).
+- The clue chain: the RPG shopkeeper seeds lore across visits. Beat 1 (buying): 200 years ago (in-world scale: 200 years = 2 real months) a brave hero banished the Demon King alone, and the undead are rising from their graves again. Beat 2 (buying equipment): if he had the hero's diary, he could kill the Demon King, pointing players at the diary. Beat 3 (when the undead rotation month arrives): a powerful undead has been spotted holding a book. The lines loop until players kill that boss undead, which drops the adventurer's book, the hero's diary, whose story reveals the summoning.
+- Rewards: the FIRST clearer in server history gets 3,000,000 AHC + the Fruit of Yggdrasil + the Demon's Crown + the titles "Hero" and "The Demon King Slayer" + the matching Discord roles, broadcast server-wide with the clearer mentioned. Every other clear pays 3,000,000 AHC only, claimable at most once per player per 2 months (cooldown starts on a clear). The Crown and Fruit never drop again for anyone.
+- Demon King stats [OPEN: must sit above the dragon and assume the effect-hook toolkit].
+
+## 10. Titles and roles
+
+- Killing a tier's boss grants a title themed on what was killed. Titles grant the matching Discord role.
+- Buffs only at the top: the S-tier title carries a stat buff (size [OPEN]); the two Demon King titles carry a small stats buff (size [OPEN]). All titles below S are cosmetic.
+- One worn/active title at a time (implied by buff titles; [MYU DRAFT] reading, unconfirmed).
+- "Hero" and "The Demon King Slayer" are unique: one holder in server history, the first Demon King clearer.
+
+## 11. SSS items [MYU DRAFT stats, pending Grimm's verdict]
+
+- Demon's Crown (accessory, one-of-one): +90 ATK, +20% damage against all entities, +8% CRIT. The entity-damage multiplier exists on no shop item.
+- Fruit of Yggdrasil (consumable, one-of-one): eating it fully restores one character, cures all status, and permanently raises that character's base HP/ATK/DEF/SPD by 20%.
+
+## 12. Vendor hint system
+
+- The unique items are hinted subtly, as staged vendor dialogue triggered by CUMULATIVE lifetime purchases at that vendor (not single bulk buys). No item names stated as rewards, no checklist language.
+- The potion seller teases the Fruit: at 50 lifetime potion purchases, "did u know theres a fruit that can make u almost immortal?"; at the next threshold (~30 more), "ye that fruit can cure anything and give u insane stats, too bad no one knows where is it" (Grimm's draft lines).
+- The blacksmith gives the parallel tease for the Crown on weapon purchases (lines [OPEN: to be drafted in the same voice]).
+- Threshold exactness [OPEN: stage counts per vendor].
+
+## 13. Still open (the gap list)
+
+1. Character EXP curve to 50, per-level stat growth, EXP awarded per rank.
+2. Enemy DEF values; encounter group sizes (1-3 proposed).
+3. Quest cooldowns / daily attempt limits per rank; defeat consequences.
+4. Recruitment: cost, rarity rates, where it happens.
+5. Per-tier bosses for ranks E through S (titles depend on them).
+6. Demon King: full kill-quota list per monthly batch, required items/characters list, his own stats.
+7. Buff sizes: S-tier title, the two legendary titles.
+8. Out-of-combat HP regen rate.
+9. Market: category list; payout index (global vs per-category).
+10. Confirmation of the C, B, A, S payout bands and the SSS item stats (Myu drafts above).
+11. Worn-title rule (one active title) confirmation.
+
+---
+
+## Amendment A (2026-12-06 15:23): monthly rotation, boss effect kits, gap decisions
+
+Delegated by Grimm: Myu decides the monthly monster batches; Demon King and dragon effect kits capped (10 and 6) using common RPG boss design (researched: charm/corruption, life drain, summon adds, stat drain, silence, DoT, stun/petrify, multi-phase, enrage, near-total resistances are the genre standards); gap list answered with Myu's recommendations, pending Grimm's veto.
+
+### Monthly batches (slots T1-T8 keep the template stats 30/5, 50/8, 75/12, 110/16, 150/20, 220/30, 350/45, 800/70)
+
+- Month 1, Default: Slime, Wild Goblin, Forest Wolf, Goblin Warrior, Skeleton Soldier, Orc Berserker, Dark Knight, Ancient Dragon.
+- Month 2, Mutated and Demons: Acid Ooze, Imp, Hellhound, Mutated Brute, Plague Revenant, Demon Marauder, Demon Knight, Pit Dragon.
+- Month 3, Undead (the diary month; the shopkeeper rumor beat fires here): Zombie, Ghoul, Undead Wolf, Skeleton Warrior, Wraith Soldier, Revenant Berserker, Death Knight, Bone Dragon. The diary carrier is a special T7-class boss undead, the Archivist, whose drop is the hero's diary.
+- Month 4, Wilds: Vine Ooze, Feral Goblin, Sabertooth, Headhunter, Stone Golem, Dire Bear, Beastlord, Forest Dragon.
+- Month 5, Ancient Constructs: Oil Slime, Scrap Imp, Scrap Hound, Forge Guard, Rune Golem, Siege Golem, Clockwork Knight, Mecha Dragon.
+- Month 6, Abyss: Void Ooze, Void Imp, Shadow Wolf, Void Cultist, Void Revenant, Abyss Berserker, Void Knight, Void Dragon.
+- After month 6 the cycle can repeat or new batches get authored. Kills always count per slot, so every month's T8 counts toward the dragon-kills gate.
+
+### S+ Ancient Dragon: 6 effects
+
+1. Magic Cancel. 2. Damage Reflect. 3. Life Drain. 4. Stun (breath). 5. HP Inflation. 6. Second Phase (the old damage multiplier folds into phase 2, where his damage rises; it is not a separate 7th effect).
+
+### Demon King: 10 effects
+
+1. Magic Cancel. 2. Damage Reflect. 3. Life Drain (drains the party, heals him). 4. Silence (blocks the Mage's healing for 2 turns). 5. Curse (party ATK and DEF reduced). 6. Charm (one party member attacks allies for 2 turns). 7. Corruption (party-wide damage over time). 8. Summon Adds (calls 2 demon minions mid-fight). 9. Enrage (under 30% HP, damage ramps). 10. Second Phase (rises once at 0 HP, restored, full kit unleashed).
+His base stats: HP 2,500, ATK 110, DEF 35 (above the dragon's 800/70/25).
+
+### Gap decisions (Myu's recommendations)
+
+1. EXP: character xp to next level = 100 + 45L + 5L^2. EXP per quest clear by rank: E 40, D 90, C 180, B 320, A 550, S 900, S+ 1,500. Stat growth per level, as % of base: HP +8, ATK +6, DEF +5, SPD +2, CRIT +0.1 (so level 50 is roughly 4-5x level 1, matching the enemy ladder).
+2. Enemy DEF by slot T1-T8: 0, 2, 3, 5, 8, 12, 18, 25. Encounter sizes: E/D 1-2 enemies, C/B 2, A/S 2-3, boss fights solo.
+3. Cooldowns per quest by rank: E 5m, D 10m, C 20m, B 30m, A 1h, S 2h; rank bosses 1/day; S+ dragon 1/day. Defeat: attempt consumed, cooldown halved, consolation EXP 25% of the clear value, no AHC.
+4. Recruitment: 1,000 AHC per recruit. Rarity odds: Common 55%, Uncommon 28%, Rare 12%, Epic 4%, Legendary 1%. Pity: a Rare or better is guaranteed within 10 pulls. A duplicate converts into EXP for that same character.
+5. Per-tier bosses and titles: E King Slime "Slimebane", D Goblin Warlord "Goblin Scourge", C Skeleton Captain "Bonebreaker", B Orc War Chief "Orcslayer", A Fallen Paladin "Knight's End", S Elder Wyvern "Wyvern Hunter", S+ Ancient Dragon "Dragonslayer".
+6. Demon King gates, full list: 200 slimes (month 1 batch), 150 kills in the month 2 batch, 150 kills in the month 3 batch, dragon (any T8) killed 2 times, the hero's diary owned, Knight's Sword and Knight Armor owned, at least one Epic or better character recruited.
+7. Title buffs: S-tier title +5% all stats while worn. "Hero": +5% all stats and +5% EXP gain. "The Demon King Slayer": +5% all stats and +10% damage against entities.
+8. Out-of-combat regen: 5% of max HP per minute (near-death to full in about 20 minutes; potions stay relevant for back-to-back quests).
+9. Market categories: Weapons, Armor, Accessories, Consumables, one multiplier each. Quest payouts use one global index: the average of the four.
+10. The C, B, A, S payout bands and the SSS item stats stand as drafted in sections 5 and 11.
+11. Worn title: one active title at a time, changeable anytime outside battle.
+
+## Amendment B — the Hero's Diary, silent tracking, secret test command (Grimm, 2026-12-06 15:41)
+
+### Build order
+Grimm ordered the build on 2026-12-06 so he can test early. The pending 547-check deploy stays his separate call.
+
+### The book rules (Grimm's clarification, supersedes any earlier gating read)
+- Kill requirements track SILENTLY from the start. A player does NOT need the book to earn progress: kills count whether or not the player owns or has even heard of the diary.
+- The Demon King QUEST (the summon/fight) is locked until the player has OBTAINED the diary AND READ it. Kills alone never open the fight.
+- The diary renders per-player: each requirement is a passage of the hero's story in plain words while incomplete, and turns into a glyph/rune SEALED form once THAT PLAYER has completed it. Because tracking is silent, a player who killed 200 slimes before ever finding the book sees the slime passage already sealed the first time they open it.
+- The diary's last page tells how the hero summoned the King: what he did, where, and what he carried to survive. The final line (the summoning words) stays glyph-sealed until ALL requirements are complete; when they are, it reads plain and the book offers the summon (the fight trigger lives in the book, no public Demon King command).
+- SECRECY: the Demon King is Grimm's secret feature. The server owners do not know. No help text, command listing, or test output may mention it.
+
+### Temporary test command (Grimm's order)
+- A TEMPORARY, owner-only command (working name /rpg testreq) lists the requirements for everything Grimm needs to test: party slot unlocks, rank unlocks, each tier boss, the dragon, recruitment, titles.
+- It must NOT include the Demon King requirement. Marked TEMPORARY in code, built to be deleted in one cut.
+
+### The Hero's Diary — narrative text (written by Myu, placed in the book)
+
+Opening page:
+"If you are reading this, the book has chosen your hands after mine. I wrote what I did in plain words, so a stranger could walk the same road. But know this: the book remembers the reader. What you have already done, it will not say in words."
+
+Passage 1 — Slimes, 200 (batch 1):
+Plain: "For a season I killed slimes in the wet fields, day and night, until my arms forgot how to tremble. The last tally I carved on my door was two hundred. He breaks bodies first. Mine would not break."
+Sealed: "ᛋᛚᛁᛗᛖᛋ ⁂ ᛏᚹᛟ ᚺᚢᚾᛞᚱᛖᛞ ☽ ᛖᚾᛞᚢᚱᚨᚾᚲᛖ †"
+
+Passage 2 — Mutated and demon-touched, 150 (batch 2):
+Plain: "Then the twisted ones came, the mutated and the demon-touched, wearing his corruption like a second skin. I hunted one hundred and fifty of them, so that when his poison reached for me, it would find no stranger."
+Sealed: "ᛞᛖᛗᚾᚾᛋ ⁂ ᚾᚾᛖ ᚺᚢᚾᛞᚱᛖᛞ ᚨᚾᛞ ᚠᛁᚠᛏᚤ ☽ ᚲᚾᚱᚱᚢᛈᛏᛁᚾᚾ †"
+
+Passage 3 — Undead, 150 (batch 3):
+Plain: "The dead rose next, and I put one hundred and fifty of them back into the ground. A man who fears graves will end up kneeling in one, and I had a king to meet."
+Sealed: "ᚢᚾᛞᛖᚨᛞ ⁂ ᚾᚾᛖ ᚺᚢᚾᛞᚱᛖᛞ ᚨᚾᛞ ᚠᛁᚠᛏᚤ ☽ ᚾᚾ ᚠᛖᚨᚱ †"
+
+Passage 4 — The dragon, twice (any T8):
+Plain: "Twice I faced the great wyrm, and twice I walked out of its fire. Once is luck. Twice is a lesson, and he learns his lessons."
+Sealed: "ᛞᚱᚨᚷᚾᚾ ⁂ ᛏᚹᛁᚲᛖ ☽ ᚠᛁᚱᛖ †"
+
+Passage 5 — Knight's Sword and Knight Armor:
+Plain: "I carried the Knight's own blade and wore the Knight's own armor, the steel that held the line on the night he was banished. His magic slides off what it already failed to break once."
+Sealed: "ᛋᚹᚾᚱᛞ ᚨᚾᛞ ᛋᛏᛖᛖᛚ ⁂ ᛏᚺᛖ ᛚᛁᚾᛖ ᚺᛖᛚᛞ ☽ ᛋᚢᚱᚹᛁᚹᛖ †"
+
+Passage 6 — A mighty companion (Epic or better recruited):
+Plain: "Before the end I raised up a companion stronger than the war itself, blood-sworn to my banner, and then I sent them home. Some doors a man opens alone, but no man arrives at them alone."
+Sealed: "ᚲᚾᛗᛈᚨᚾᛁᚾᚾ ⁂ ᛖᛈᛁᚲ ᛒᛚᚾᚾᛞ ☽ ᚨᛚᚾᚾᛖ ᚨᛏ ᛏᚺᛖ ᛞᚾᚾᚱ †"
+
+Final page — the summoning:
+"I called him myself. I went down alone to the drowned chapel beneath the town, where the old circle sleeps under black water, the ground where he was banished. I set the Knight's steel at the heart of the circle. I read my deeds aloud to the dark, every one of them, holding nothing back, because the circle weighs a man by what he has actually done. What I carried: the Knight's blade and armor, three red vials, and nothing I was not willing to lose. Then I spoke his name backwards, and the floor of the world opened."
+(The backwards-name line is the glyph-sealed final line until all requirements are complete; then it renders plain and the summon opens.)

@@ -19,11 +19,12 @@ from pathlib import Path
 import discord
 from discord.ext import commands
 
-from core import items, loot, ui
+from core import db, items, loot, ui
 from core.config import CONFIG
 from core.prefix import canonical, parse
 from cogs.catalogue import CatalogueView, parse_query
 from cogs.minigames import TICTACTOE_PRIZE
+from cogs.rpg import RecruitView, ShopView
 from cogs.shop import CATEGORIES
 from cogs.trading import parse_trade_spec
 
@@ -633,6 +634,61 @@ class Prefix(commands.Cog):
         refusal = await cog.begin_mergebank(message.channel, message.author)
         if refusal:
             return await self._error(message, refusal)
+
+    # ---- RPG (phase 6) ----
+
+    async def cmd_rpg(self, message: discord.Message, args: list[str]):
+        cog = self.bot.get_cog("RPG")
+        if cog is None:
+            return
+        usage = ("`ahc rpg <profile|characters|party|recruit|quest <rank>|boss [id]|shop|titles|lb>` "
+                 "— e.g. `ahc rpg quest e`")
+        sub = args[0].lower() if args else "profile"
+        rest = args[1:]
+        guild_id, author = message.guild.id, message.author
+        if sub == "profile":
+            embed, refused = cog.profile_embed(guild_id, author)
+            return await message.reply(embed=embed, mention_author=False)
+        if sub == "characters":
+            embed, refused = cog.characters_embed(guild_id, author)
+            return await message.reply(embed=embed, mention_author=False)
+        if sub == "party":
+            embed, refused = cog.party_embed(guild_id, author)
+            return await message.reply(embed=embed, mention_author=False)
+        if sub == "recruit":
+            embed, refused = cog.do_recruit(guild_id, author)
+            if refused:
+                return await message.reply(embed=embed, mention_author=False)
+            return await message.reply(embed=embed, view=RecruitView(cog, author.id),
+                                       mention_author=False)
+        if sub == "quest":
+            if not rest or rest[0].upper() not in ("E", "D", "C", "B", "A", "S"):
+                return await self._error(message, f"Give a quest rank E to S — {usage}")
+            embed, refused = cog.do_quest(guild_id, author, rest[0].upper())
+            return await message.reply(embed=embed, mention_author=False)
+        if sub == "boss":
+            if not rest:
+                embed, refused = cog.boss_list_embed(guild_id, author)
+                return await message.reply(embed=embed, mention_author=False)
+            token = rest[0].lower()
+            rank_map = {"e": "boss_e", "d": "boss_d", "c": "boss_c",
+                        "b": "boss_b", "a": "boss_a", "s": "boss_s"}
+            boss_id = rank_map.get(token, token)
+            embed, refused = await cog.do_boss(guild_id, message.guild, author, boss_id)
+            return await message.reply(embed=embed, mention_author=False)
+        if sub == "shop":
+            if db.rpg_main_character(guild_id, author.id) is None:
+                return await self._error(message, "Start your adventure first with /rpg start.")
+            embed = cog.shop_embed(guild_id, author.id)
+            return await message.reply(embed=embed, view=ShopView(cog, guild_id, author.id),
+                                       mention_author=False)
+        if sub == "titles":
+            embed, refused = cog.titles_embed(guild_id, author)
+            return await message.reply(embed=embed, mention_author=False)
+        if sub == "lb":
+            return await message.reply(embed=cog.leaderboard_embed(guild_id, guild=message.guild),
+                                       mention_author=False)
+        return await self._error(message, f"I don't know that RPG command — {usage}")
 
     async def cmd_familytree(self, message: discord.Message, args: list[str]):
         cog = self.bot.get_cog("Marriage")

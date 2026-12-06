@@ -79,6 +79,25 @@ phases are live; a phase's commands don't exist in the server until it's approve
   per-pair counters — and the **UI overhaul**: one house style
   (`core/ui.py`, moonlight-violet accent, 🌙 footer, boxed results)
   across every cog.
+- **Phase 6 — the RPG (BUILT 2026-12-06):** a sealed add-on (`cogs/rpg.py`,
+  its own `rpg_*` tables, design in `RPG_SPEC.md`) that touches the rest
+  of the bot only through the shared AHC wallet. /rpg start picks a class
+  (Warrior / Assassin / Mage — the Mage heals); characters level to 50 on
+  their own EXP curve, party slots open at levels 20 and 40, and
+  /rpg recruit pulls from a 15-character roster (five rarities, a Rare+
+  guaranteed within 10 pulls, duplicates convert to EXP). /rpg quest runs
+  instant auto-battles across ranks E–S (level band + the previous rank's
+  boss to unlock), /rpg boss holds the per-tier bosses and their titles
+  (titles grant matching Discord roles; the S-tier title buffs the party
+  while worn). The /rpg shop is fronted by two vendors over the shared
+  catalogue with a daily market — prices and quest payouts ride
+  date-seeded multipliers (0.7x–1.5x), so a restart can never reroll the
+  day — and the vendors keep lifetime counters and long memories. Enemy
+  names rotate monthly across six batches on fixed stat templates; kills
+  are counted per template, never per skin. RPG gear sits in the
+  catalogue under its own shelf and is soulbound: it cannot be traded.
+  Prefix mirrors: `ahc rpg profile`, `ahc rpg quest e`, `ahc rpg shop`,
+  `ahc rpg recruit`, …
 - **Prefix commands** *(built, alongside slash)*: typing `ahc <command>` in
   chat runs the same code as the slash version. Every member-facing
   command has a prefix form:

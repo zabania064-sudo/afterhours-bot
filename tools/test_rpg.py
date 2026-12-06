@@ -1,0 +1,501 @@
+"""RPG assertion harness: levels/stats, market, rotation, recruitment,
+the battle engine and boss effects, the Hero's Diary, the RPG DB layer,
+and the item registry's RPG shelf.
+
+Standalone (no pytest in this repo):  python3 tools/test_rpg.py
+Uses a throwaway SQLite DB in a temp dir — never the production data/.
+Exits non-zero on the first failed guarantee.
+"""
+import datetime
+import os
+import random
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from core import db  # noqa: E402
+
+SCRATCH = tempfile.mkdtemp(prefix="ahc-test-", dir=str(Path.home() / "workspace"))
+db.DB_PATH = Path(SCRATCH) / "test.db"
+
+from core import items as registry  # noqa: E402
+from core import rpg  # noqa: E402
+from core import rpg_battle as rb  # noqa: E402
+
+G, A, B, C = 111, 4001, 4002, 4003  # guild, users A/B/C
+PASS = []
+
+
+def check(name, cond, detail=""):
+    if not cond:
+        raise AssertionError(f"FAIL: {name} {detail}")
+    PASS.append(name)
+    print(f"  ok: {name}")
+
+
+def approx(a, b, tol=0.01):
+    return abs(a - b) <= tol
+
+
+def main():
+    print("== levels & stats ==")
+    check("xp_to_next(1) is 150", rpg.xp_to_next(1) == 150)
+    check("xp_to_next follows 100 + 45L + 5L^2",
+          rpg.xp_to_next(2) == 210 and rpg.xp_to_next(10) == 1050
+          and rpg.xp_to_next(49) == 14310)
+    check("add_xp exact level-up leaves no progress",
+          rpg.add_xp(1, 0, 150) == (2, 0, 1))
+    check("add_xp rolls over into the next level's progress",
+          rpg.add_xp(1, 100, 200) == (2, 150, 1))
+    check("add_xp chains multiple level-ups",
+          rpg.add_xp(1, 0, 150 + 210 + 280) == (4, 0, 3))
+    check("add_xp at the cap eats all overflow",
+          rpg.add_xp(49, 0, 14310 + 99999) == (50, 0, 1)
+          and rpg.add_xp(50, 0, 500) == (50, 0, 0))
+    check("add_xp ignores negative amounts", rpg.add_xp(1, 10, -50) == (1, 10, 0))
+
+    base_w = rpg.base_stats("warrior", "common")
+    check("warrior common base stats are the class block",
+          base_w == {"hp": 120, "atk": 14, "def": 10, "spd": 6, "crit": 5}, str(base_w))
+    check("rarity scales base stats (legendary assassin x1.8)",
+          rpg.base_stats("assassin", "legendary")
+          == {"hp": 162, "atk": 32, "def": 11, "spd": 22, "crit": 20})
+    grown50 = rpg.grown_stats(base_w, 50)
+    check("level-50 warrior grown stats",
+          grown50 == {"hp": 590, "atk": 55, "def": 34, "spd": 12, "crit": 9.9}, str(grown50))
+    check("level-50 growth is roughly 4-5x level 1",
+          4.0 <= grown50["hp"] / base_w["hp"] <= 5.0
+          and 3.5 <= grown50["atk"] / base_w["atk"] <= 4.5)
+    check("the fruit multiplies the grown base by 1.2",
+          rpg.grown_stats(base_w, 1, fruit=1.2)
+          == {"hp": 144, "atk": 17, "def": 12, "spd": 7, "crit": 5.0})
+
+    hero = {"class_id": "warrior", "rarity": "common", "level": 1, "fruit": 1.0}
+    kit = {"weapon": "rpg_knights_sword", "armor": "rpg_knight_armor",
+           "accessory": "rpg_vitality_pendant"}
+    plain = rpg.character_stats(hero, kit)
+    check("character_stats stacks gear on the grown base",
+          plain == {"hp": 170, "atk": 49, "def": 35, "spd": 6, "crit": 5.0, "dmg_pct": 0},
+          str(plain))
+    buffed = rpg.character_stats(hero, kit, "title_wyvern_hunter")
+    check("the worn Wyvern Hunter title adds +5% to every stat",
+          buffed == {"hp": 178, "atk": 51, "def": 37, "spd": 6, "crit": 5.0, "dmg_pct": 0},
+          str(buffed))
+    check("a cosmetic title changes nothing",
+          rpg.character_stats(hero, kit, "title_slimebane") == plain)
+    check("the Demon's Crown flows through gear stats (atk/crit/dmg_pct)",
+          rpg.character_stats(hero, {"accessory": "rpg_demons_crown"})
+          == {"hp": 120, "atk": 104, "def": 10, "spd": 6, "crit": 13.0, "dmg_pct": 20})
+
+    t0 = 1_000_000.0
+    check("regen: 0 HP stored 20 minutes ago is full again",
+          rpg.effective_hp(0, t0, 200, t0 + 20 * 60) == 200.0)
+    check("regen: 0 HP stored 10 minutes ago is at ~50%",
+          rpg.effective_hp(0, t0, 200, t0 + 10 * 60) == 100.0)
+    check("regen stacks on the stored value and caps at max",
+          rpg.effective_hp(50, t0, 200, t0 + 10 * 60) == 150.0
+          and rpg.effective_hp(250, t0, 200, t0) == 200.0
+          and rpg.effective_hp(0, t0, 200, t0 + 999 * 60) == 200.0)
+    check("party slots unlock at levels 20 and 40",
+          [rpg.party_slots(lv) for lv in (1, 19, 20, 39, 40, 50)] == [1, 1, 2, 2, 3, 3])
+
+    print("== the daily market ==")
+    day1 = datetime.date(2026, 12, 6)
+    board = rpg.market_for_date(day1)
+    check("market_for_date is deterministic (same date, identical board)",
+          board == rpg.market_for_date(day1))
+    check("the 2026-12-06 board is the seeded board",
+          board == {"Weapons": 1.11, "Armor": 1.46, "Accessories": 0.75,
+                    "Consumables": 1.13, "index": 1.113}, str(board))
+    sweep_ok = True
+    for offset in range(60):
+        m = rpg.market_for_date(day1 + datetime.timedelta(days=offset))
+        sweep_ok &= all(0.7 <= m[c] <= 1.5 for c in rpg.MARKET_CATEGORIES)
+        sweep_ok &= m["index"] == round(
+            sum(m[c] for c in rpg.MARKET_CATEGORIES) / len(rpg.MARKET_CATEGORIES), 3)
+    check("every category stays in [0.7, 1.5] and index is the mean (60 days)", sweep_ok)
+    check("two different dates give different boards",
+          rpg.market_for_date(day1) != rpg.market_for_date(datetime.date(2026, 12, 7)))
+    check("market_price applies the category multiplier with rounding",
+          rpg.market_price(100, "Weapons", board) == 111
+          and rpg.market_price(333, "Armor", board) == 486)
+    check("market_price never drops below 1",
+          rpg.market_price(10, "Weapons", {"Weapons": 0.01}) == 1)
+
+    print("== monthly rotation & ranks ==")
+    check("batch_for is anchored on Dec 2026 and wraps after batch 6",
+          rpg.batch_for(datetime.datetime(2026, 12, 15)) == 1
+          and rpg.batch_for(datetime.datetime(2027, 1, 15)) == 2
+          and rpg.batch_for(datetime.datetime(2027, 2, 15)) == 3
+          and rpg.batch_for(datetime.datetime(2027, 6, 15)) == 1)
+    check("the batch override wins over the calendar",
+          rpg.batch_for(datetime.datetime(2026, 12, 15), override=5) == 5)
+    check("enemy_for(1, 1) is the template Slime",
+          rpg.enemy_for(1, 1) == {"name": "Slime", "slot": 1, "batch": 1, "hp": 30,
+                                  "atk": 5, "def": 0, "spd": 6, "crit": 5})
+    check("enemy_for(1, 8) is the Ancient Dragon on the T8 template",
+          rpg.enemy_for(1, 8) == {"name": "Ancient Dragon", "slot": 8, "batch": 1,
+                                  "hp": 800, "atk": 70, "def": 25, "spd": 13, "crit": 5})
+    check("enemy_for reskins keep the template stats",
+          rpg.enemy_for(2, 4) == {"name": "Mutated Brute", "slot": 4, "batch": 2,
+                                  "hp": 110, "atk": 16, "def": 5, "spd": 9, "crit": 5}
+          and rpg.enemy_for(3, 7) == {"name": "Death Knight", "slot": 7, "batch": 3,
+                                      "hp": 350, "atk": 45, "def": 18, "spd": 12, "crit": 5}
+          and rpg.enemy_for(6, 3) == {"name": "Shadow Wolf", "slot": 3, "batch": 6,
+                                      "hp": 75, "atk": 12, "def": 3, "spd": 8, "crit": 5})
+    check("RANK_BOSS maps every rank to its boss",
+          rpg.RANK_BOSS == {"E": "boss_e", "D": "boss_d", "C": "boss_c", "B": "boss_b",
+                            "A": "boss_a", "S": "boss_s", "S+": "dragon"})
+    check("rank E unlocks at level 1 with no boss gate",
+          rpg.rank_unlocked(1, "E", set()) == (True, ""))
+    check("rank D is level-gated below 6",
+          rpg.rank_unlocked(5, "D", {"boss_e"})[0] is False)
+    check("rank D is boss-gated until King Slime falls",
+          rpg.rank_unlocked(6, "D", set())[0] is False
+          and rpg.rank_unlocked(6, "D", {"boss_e"}) == (True, ""))
+    check("rank S+ needs level 41 and the S boss beaten",
+          rpg.rank_unlocked(41, "S+", {"boss_e", "boss_d", "boss_c", "boss_b",
+                                       "boss_a"})[0] is False
+          and rpg.rank_unlocked(41, "S+", {"boss_e", "boss_d", "boss_c", "boss_b",
+                                           "boss_a", "boss_s"}) == (True, ""))
+
+    print("== recruitment ==")
+
+    class CommonRng(random.Random):
+        """uniform() always lands at 10% of the range: inside the
+        common band (0-55) on a normal pull, and inside Rare's slice
+        of the renormalized Rare+ pool on a forced pull."""
+
+        def uniform(self, a, b):
+            return a + 0.10 * (b - a)
+
+    class RareRng(random.Random):
+        """uniform() lands at 89% of the range: the Rare band (83-95)."""
+
+        def uniform(self, a, b):
+            return a + 0.89 * (b - a)
+
+    rng = CommonRng(7)
+    pity = 0
+    pulls_ok = True
+    for expected_pity in range(1, 10):
+        entry, pity, forced = rpg.roll_recruit(rng, pity)
+        pulls_ok &= (entry["rarity"] == "common" and pity == expected_pity
+                     and forced is False)
+    check("rigged-common pulls stay common and pity climbs 1..9", pulls_ok)
+    entry, pity, forced = rpg.roll_recruit(rng, pity)
+    check("the 10th dry pull is forced Rare+ and resets pity",
+          forced is True and entry["rarity"] in ("rare", "epic", "legendary")
+          and pity == 0, f"{entry['rarity']} pity={pity} forced={forced}")
+    entry, pity, forced = rpg.roll_recruit(RareRng(3), 5)
+    check("a natural Rare+ roll resets pity without being forced",
+          entry["rarity"] == "rare" and pity == 0 and forced is False)
+    check("dup_exp pays the config values per rarity",
+          [rpg.dup_exp(r) for r in ("common", "uncommon", "rare", "epic", "legendary")]
+          == [40, 80, 160, 320, 640])
+    check("vendor hints stage at the lifetime thresholds",
+          rpg.hint_line("shopkeeper", 49, 0) == (None, 0)
+          and rpg.hint_line("shopkeeper", 50, 0) == (rpg.SHOPKEEPER_HINTS[0], 1)
+          and rpg.hint_line("shopkeeper", 79, 1) == (None, 1)
+          and rpg.hint_line("shopkeeper", 80, 1) == (rpg.SHOPKEEPER_HINTS[1], 2)
+          and rpg.hint_line("blacksmith", 30, 0) == (rpg.BLACKSMITH_HINTS[0], 1)
+          and rpg.hint_line("blacksmith", 60, 1) == (rpg.BLACKSMITH_HINTS[1], 2))
+
+    print("== battle engine ==")
+
+    def member(name, cls, cid, **over):
+        stats = {"hp": 2000, "atk": 250, "def": 60, "spd": 25, "crit": 10, "dmg_pct": 0}
+        stats.update(over)
+        return rb.party_combatant(name, cls, stats, cid)
+
+    party = [member("Warda", "warrior", 101), member("Ash", "assassin", 102),
+             member("Mira", "mage", 103)]
+    pack = [rb.enemy_combatant(rpg.enemy_for(1, 1)) for _ in range(3)]
+    result = rb.run_battle(party, pack, random.Random(123))
+    check("a strong party beats a pack of T1 slimes",
+          result["winner"] == "party", str(result["winner"]))
+    check("the result shape: party_hp keyed by char id, enemies carry dead flags",
+          set(result["party_hp"]) == {101, 102, 103}
+          and len(result["enemies"]) == 3
+          and all(e["dead"] is True and e["hp"] == 0.0 and e["name"] == "Slime"
+                  for e in result["enemies"])
+          and all(hp > 0 for hp in result["party_hp"].values()))
+
+    mage = rb.party_combatant("Mira", "mage",
+                              {"hp": 500, "atk": 100, "def": 5, "spd": 9,
+                               "crit": 0, "dmg_pct": 0}, 201)
+    dragon = rb.boss_combatant("dragon")
+    duel = rb.Battle([mage], [dragon], random.Random(1))
+    dealt = duel.deal_damage(mage, dragon, mage.atk, "magic")
+    check("Magic Cancel: a mage's spell deals 0 to the dragon",
+          dealt == 0.0 and dragon.hp == dragon.max_hp == 800)
+
+    bruiser = rb.party_combatant("Warda", "warrior",
+                                 {"hp": 5000, "atk": 100, "def": 10, "spd": 6,
+                                  "crit": 0, "dmg_pct": 0}, 202)
+    dragon2 = rb.boss_combatant("dragon")
+    duel2 = rb.Battle([bruiser], [dragon2], random.Random(5))
+    dealt = duel2.deal_damage(bruiser, dragon2, 100, "physical")
+    check("Damage Reflect: the attacker loses 30% of the damage dealt",
+          dealt > 0 and approx(5000 - bruiser.hp, dealt * 0.30),
+          f"dealt={dealt} lost={5000 - bruiser.hp}")
+
+    dummy = rb.party_combatant("Dummy", "warrior",
+                               {"hp": 100000, "atk": 600, "def": 10, "spd": 6,
+                                "crit": 0, "dmg_pct": 0}, 203)
+    dragon3 = rb.boss_combatant("dragon")
+    duel3 = rb.Battle([dummy], [dragon3], random.Random(5))
+    duel3.deal_damage(dummy, dragon3, 600, "physical")
+    check("Dragon Second Phase: below 50% HP its atk_mult rises to 1.3x",
+          0 < dragon3.hp_pct <= 0.5 and approx(dragon3.atk_mult, 1.3, tol=1e-9),
+          f"hp_pct={dragon3.hp_pct} atk_mult={dragon3.atk_mult}")
+    duel3.deal_damage(dummy, dragon3, 10, "physical")
+    check("Dragon Second Phase fires only once",
+          approx(dragon3.atk_mult, 1.3, tol=1e-9))
+
+    check("dragon_effects() is exactly the 6-effect kit",
+          [type(e).__name__ for e in rb.dragon_effects()]
+          == ["MagicCancel", "DamageReflect", "LifeDrain", "StunBreath",
+              "HPInflation", "DragonSecondPhase"])
+    check("king_effects() is exactly the 10-effect kit",
+          [type(e).__name__ for e in rb.king_effects()]
+          == ["MagicCancel", "DamageReflect", "LifeDrain", "Silence", "Curse",
+              "Charm", "Corruption", "SummonAdds", "Enrage", "KingSecondPhase"])
+
+    king = rb.boss_combatant("dk")
+    healer = rb.party_combatant("Mira", "mage",
+                                {"hp": 500, "atk": 50, "def": 5, "spd": 9,
+                                 "crit": 0, "dmg_pct": 0}, 401)
+    court = rb.Battle([healer], [king], random.Random(2))
+    rb.Silence().turn_start(court, king, 1)
+    check("Silence at round 1 sets the mage's silenced to 2", healer.silenced == 2)
+    healer.silenced = 0
+    rb.Silence().turn_start(court, king, 2)
+    check("Silence does not fire on round 2", healer.silenced == 0)
+
+    king.hp = king.max_hp * 0.6
+    adds = rb.SummonAdds()
+    adds.after_damage(court, king)
+    check("SummonAdds at <=66% HP adds exactly 2 Demon Minions",
+          len(court.enemies) == 3
+          and [e.name for e in court.enemies[1:]] == ["Demon Minion", "Demon Minion"])
+    adds.after_damage(court, king)
+    check("SummonAdds does not re-add at the same threshold", len(court.enemies) == 3)
+
+    phase = [e for e in king.effects if isinstance(e, rb.KingSecondPhase)][0]
+    king.hp = 0.0
+    revived = phase.on_death(court, king)
+    check("King Second Phase revives him at exactly 50% HP, once",
+          revived is True and king.hp == king.max_hp * 0.5 == 1250.0)
+    check("King Second Phase's second call returns False, HP untouched",
+          phase.on_death(court, king) is False and king.hp == 1250.0)
+
+    def giant(name, side, cls, ref, spd):
+        return rb.Combatant(name, side, cls,
+                            {"hp": 1000000, "atk": 1, "def": 0, "spd": spd, "crit": 0},
+                            ref=ref)
+
+    p1 = giant("P", "party", "warrior", 301, 10)
+    e1 = giant("E", "enemy", "monster", (1, 1), 5)
+    p1.hp = 999000.0  # party starts a hair under full: the enemy wins the % tiebreak
+    capped = rb.run_battle([p1], [e1], random.Random(9))
+    check("turn cap: the stalemate ends at round 100, higher HP % (enemy) wins",
+          capped["rounds"] == 100 and capped["winner"] == "enemy",
+          f"rounds={capped['rounds']} winner={capped['winner']}")
+    p2 = giant("P", "party", "warrior", 301, 10)
+    e2 = giant("E", "enemy", "monster", (1, 1), 5)
+    e2.hp = 999000.0
+    capped2 = rb.run_battle([p2], [e2], random.Random(9))
+    check("turn cap: with the enemy pre-damaged the party wins the % tiebreak",
+          capped2["rounds"] == 100 and capped2["winner"] == "party",
+          f"rounds={capped2['rounds']} winner={capped2['winner']}")
+
+    print("== the Hero's Diary ==")
+
+    def snap(**over):
+        base = {"slime_kills": 0, "batch2_kills": 0, "batch3_kills": 0,
+                "dragon_kills": 0, "knight_sword": False, "knight_armor": False,
+                "epic_companion": False}
+        base.update(over)
+        return base
+
+    check("the slime gate opens at exactly 200 kills",
+          rpg.gate_status(snap(slime_kills=199))["slimes"] is False
+          and rpg.gate_status(snap(slime_kills=200))["slimes"] is True)
+    check("the batch gates open at exactly 150 kills",
+          rpg.gate_status(snap(batch2_kills=149))["mutated"] is False
+          and rpg.gate_status(snap(batch2_kills=150))["mutated"] is True
+          and rpg.gate_status(snap(batch3_kills=150))["undead"] is True)
+    check("the dragon gate needs 2 kills",
+          rpg.gate_status(snap(dragon_kills=1))["dragon"] is False
+          and rpg.gate_status(snap(dragon_kills=2))["dragon"] is True)
+    check("the knight_gear gate needs BOTH the sword and the armor",
+          rpg.gate_status(snap(knight_sword=True))["knight_gear"] is False
+          and rpg.gate_status(snap(knight_armor=True))["knight_gear"] is False
+          and rpg.gate_status(snap(knight_sword=True, knight_armor=True))["knight_gear"]
+          is True)
+
+    pages = rpg.render_diary(snap())
+    check("an untouched reader gets 8 pages, every passage unsealed",
+          len(pages) == 8 and all(p["sealed"] is False for p in pages[1:7])
+          and all(p["body"] == plain for p, (_, plain, _) in zip(pages[1:7],
+                                                                 rpg.DIARY_PASSAGES)))
+    check("the final page starts sealed and offers no summon",
+          pages[7]["sealed"] is True and pages[7]["can_summon"] is False
+          and pages[7]["body"].endswith(rpg.DIARY_FINAL_LINE_SEALED))
+
+    pages = rpg.render_diary(snap(slime_kills=200))
+    check("kills before the book: only the slime passage is sealed",
+          pages[1]["sealed"] is True and pages[1]["body"] == rpg.DIARY_PASSAGES[0][2]
+          and all(p["sealed"] is False for p in pages[2:7])
+          and pages[7]["can_summon"] is False)
+
+    full = snap(slime_kills=200, batch2_kills=150, batch3_kills=150, dragon_kills=2,
+                knight_sword=True, knight_armor=True, epic_companion=True)
+    pages = rpg.render_diary(full)
+    check("a complete reader sees every passage sealed",
+          all(p["sealed"] is True for p in pages[1:7])
+          and all(p["body"] == sealed for p, (_, _, sealed) in zip(pages[1:7],
+                                                                    rpg.DIARY_PASSAGES)))
+    check("the final line reads plain and the summon opens",
+          pages[7]["body"] == rpg.DIARY_FINAL_BODY + "\n\n" + rpg.DIARY_FINAL_LINE_PLAIN
+          and pages[7]["sealed"] is False and pages[7]["can_summon"] is True)
+
+    print("== DB layer ==")
+    main_id = db.rpg_create_character(G, A, "tomas", "warrior", "common", 120,
+                                      is_main=True)
+    recruit_id = db.rpg_create_character(G, A, "nyx", "assassin", "epic", 135)
+    check("create returns ids and the characters read back",
+          main_id > 0 and recruit_id > main_id
+          and [r["roster_id"] for r in db.rpg_get_characters(G, A)] == ["tomas", "nyx"])
+    row = db.rpg_get_character(main_id)
+    check("the main character row carries its fields",
+          row["class_id"] == "warrior" and row["rarity"] == "common"
+          and row["level"] == 1 and row["xp"] == 0 and row["hp"] == 120
+          and row["is_main"] == 1 and row["fruit"] == 1.0)
+    check("find/main lookups resolve the right rows",
+          db.rpg_find_character(G, A, "nyx")["id"] == recruit_id
+          and db.rpg_main_character(G, A)["id"] == main_id
+          and db.rpg_find_character(G, A, "nobody") is None)
+
+    check("a fresh party is empty", db.rpg_get_party(G, A) == {})
+    db.rpg_set_party_slot(G, A, 2, recruit_id)
+    check("party slot set/get", db.rpg_get_party(G, A) == {2: recruit_id})
+    db.rpg_set_party_slot(G, A, 3, recruit_id)
+    check("a character moving slots leaves the old slot empty",
+          db.rpg_get_party(G, A) == {3: recruit_id})
+    db.rpg_clear_party_slot(G, A, 3)
+    check("party slot clear", db.rpg_get_party(G, A) == {})
+
+    check("a fresh character wears no equipment",
+          db.rpg_get_equipment(G, A, main_id) == {})
+    db.rpg_set_equipment(G, A, main_id, "weapon", "rpg_iron_sword")
+    db.rpg_set_equipment(G, A, main_id, "armor", "rpg_iron_armor")
+    check("equipment set/get",
+          db.rpg_get_equipment(G, A, main_id)
+          == {"weapon": "rpg_iron_sword", "armor": "rpg_iron_armor"})
+    db.rpg_set_equipment(G, A, main_id, "weapon", "rpg_steel_sword")
+    check("equipment replace in the same slot",
+          db.rpg_get_equipment(G, A, main_id)["weapon"] == "rpg_steel_sword")
+    db.rpg_set_equipment(G, A, main_id, "weapon", None)
+    check("equipment clear with None leaves the other slots",
+          db.rpg_get_equipment(G, A, main_id) == {"armor": "rpg_iron_armor"})
+
+    check("an unset cooldown reads 0.0", db.rpg_cooldown_until(G, A, "quest:E") == 0.0)
+    db.rpg_set_cooldown(G, A, "quest:E", 1234.5)
+    check("cooldown set/read round-trips", db.rpg_cooldown_until(G, A, "quest:E") == 1234.5)
+    db.rpg_set_cooldown(G, A, "quest:E", 999.0)
+    check("cooldown overwrite wins", db.rpg_cooldown_until(G, A, "quest:E") == 999.0)
+
+    db.rpg_add_kill(G, A, 1, 1, 3)
+    db.rpg_add_kill(G, A, 1, 1)
+    db.rpg_add_kill(G, A, 1, 2, 2)
+    db.rpg_add_kill(G, A, 2, 1, 5)
+    check("kill counts: unfiltered total", db.rpg_kill_count(G, A) == 11)
+    check("kill counts: filtered by batch",
+          db.rpg_kill_count(G, A, batch=1) == 6 and db.rpg_kill_count(G, A, batch=2) == 5
+          and db.rpg_kill_count(G, A, batch=3) == 0)
+    check("kill counts: filtered by slot",
+          db.rpg_kill_count(G, A, slot=1) == 9 and db.rpg_kill_count(G, A, slot=2) == 2)
+    check("kill counts: filtered by batch and slot",
+          db.rpg_kill_count(G, A, batch=1, slot=1) == 4
+          and db.rpg_kill_count(G, A, batch=2, slot=2) == 0)
+
+    check("an unrecorded boss has no record and no last_at",
+          db.rpg_boss_record(G, A, "boss_e") is None
+          and db.rpg_boss_last_at(G, A, "boss_e") == 0.0)
+    check("the first boss kill returns count 1",
+          db.rpg_record_boss_kill(G, A, "boss_e") == 1)
+    check("the second boss kill returns count 2 and stamps last_at",
+          db.rpg_record_boss_kill(G, A, "boss_e") == 2
+          and db.rpg_boss_record(G, A, "boss_e")["count"] == 2
+          and db.rpg_boss_last_at(G, A, "boss_e") > 0
+          and db.rpg_boss_last_at(G, A, "boss_e")
+          == db.rpg_boss_record(G, A, "boss_e")["last_at"])
+
+    check("titles: first grant is True, the repeat is False",
+          db.rpg_add_title(G, A, "title_slimebane") is True
+          and db.rpg_add_title(G, A, "title_slimebane") is False)
+    db.rpg_add_title(G, A, "title_dragonslayer")
+    check("titles read back in earn order",
+          db.rpg_get_titles(G, A) == ["title_slimebane", "title_dragonslayer"])
+
+    state = db.rpg_get_state(G, B)
+    check("state defaults: pity 0, diary flags 0, no worn title",
+          state["pity"] == 0 and state["diary_owned"] == 0 and state["diary_read"] == 0
+          and state["worn_title"] is None and state["vendor_shopkeeper"] == 0
+          and state["dk_last_clear"] == 0)
+    db.rpg_update_state(G, B, pity=7, diary_owned=1, worn_title="title_hero")
+    state = db.rpg_get_state(G, B)
+    check("state update round-trips",
+          state["pity"] == 7 and state["diary_owned"] == 1
+          and state["worn_title"] == "title_hero")
+
+    check("rpg_server: a missing key reads None", db.rpg_server_get(G, "dk_first") is None)
+    db.rpg_server_set(G, "dk_first", str(B))
+    check("rpg_server set/get round-trips", db.rpg_server_get(G, "dk_first") == str(B))
+    db.rpg_server_set(G, "dk_first", str(C))
+    check("rpg_server overwrite wins", db.rpg_server_get(G, "dk_first") == str(C))
+
+    db.rpg_update_character(main_id, level=10, xp=50)
+    b_main = db.rpg_create_character(G, B, "berta", "warrior", "uncommon", 134,
+                                     is_main=True)
+    db.rpg_update_character(b_main, level=10, xp=200)
+    c_main = db.rpg_create_character(G, C, "orin", "mage", "epic", 128, is_main=True)
+    db.rpg_update_character(c_main, level=12, xp=0)
+    db.rpg_update_character(recruit_id, level=50, xp=0)  # a recruit must never rank
+    board_rows = db.rpg_leaderboard(G)
+    check("the leaderboard orders mains by level, then xp, and skips recruits",
+          [r["user_id"] for r in board_rows] == [C, B, A]
+          and all(r["is_main"] == 1 for r in board_rows),
+          str([r["user_id"] for r in board_rows]))
+
+    print("== item registry: the RPG shelf ==")
+    reg = registry.registry()
+    gear_ids = [g["id"] for g in rpg.CFG["gear"]]
+    special_ids = [g["id"] for g in rpg.CFG["special_items"]]
+    rpg_ids = gear_ids + special_ids
+    check("the registry contains every RPG gear and special item id",
+          all(i in reg for i in rpg_ids),
+          str([i for i in rpg_ids if i not in reg]))
+    check("RPG entries sit in the RPG category and are not tradeable",
+          all(reg[i]["category"] == "RPG" and reg[i]["tradeable"] is False
+              for i in rpg_ids))
+    check("pre-existing items are untouched: personal_role is #1 and tradeable",
+          reg["personal_role"]["number"] == 1 and reg["personal_role"]["tradeable"] is True)
+    non_rpg = sum(1 for i in reg if i not in rpg_ids)
+    check("the registry grew by exactly len(gear) + len(special_items)",
+          len(reg) - non_rpg == len(gear_ids) + len(special_ids),
+          f"total={len(reg)} non_rpg={non_rpg} expected_growth={len(rpg_ids)}")
+
+    print(f"\nALL {len(PASS)} CHECKS PASSED")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    finally:
+        import shutil
+        shutil.rmtree(SCRATCH, ignore_errors=True)
