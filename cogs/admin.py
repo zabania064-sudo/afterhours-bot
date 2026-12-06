@@ -41,6 +41,43 @@ async def order_rank_block(guild: discord.Guild, block: list) -> bool:
     return [r.id for r in landed[1:len(block) + 1]] == [r.id for r in ordered_block]
 
 
+async def ensure_rank_roles(guild: discord.Guild) -> dict:
+    """Create/fix the rank ladder's roles in one guild: missing roles
+    created with their ladder colors, duplicates and unworn retired
+    roles cleaned, the block parked at the bottom of the role list.
+    Shared by /setupranks (which reports it) and /setup (which folds
+    it into the one-shot checklist)."""
+    created, existing, cleaned, recolored = [], [], 0, 0
+    rank_roles = []
+    for entry in CFG["ranks"]:
+        name = f"Lv {entry['level']} {entry['role']}"
+        color = discord.Colour.from_str(entry["color"]) if entry.get("color") else discord.Colour.default()
+        matches = [r for r in guild.roles if r.name == name]
+        if matches:
+            role = matches[0]
+            existing.append(name)
+            for dup in matches[1:]:  # self-heal duplicates from earlier double runs
+                await dup.delete(reason="Duplicate rank role")
+                cleaned += 1
+            if role.colour != color:
+                await role.edit(colour=color, reason="Rank ladder color")
+                recolored += 1
+        else:
+            role = await guild.create_role(name=name, colour=color, mentionable=False)
+            created.append(name)
+        rank_roles.append(role)
+    # Retired rank names: delete the role only while nobody wears it;
+    # wearers keep theirs until their next level-up swaps it off.
+    for legacy in CFG.get("legacy_ranks", []):
+        for role in [r for r in guild.roles if r.name == legacy]:
+            if not role.members:
+                await role.delete(reason="Retired rank role name")
+                cleaned += 1
+    parked = await order_rank_block(guild, rank_roles)
+    return {"created": created, "existing": existing, "cleaned": cleaned,
+            "recolored": recolored, "parked": parked, "roles": rank_roles}
+
+
 class Admin(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -106,37 +143,13 @@ class Admin(commands.Cog):
     @app_commands.check(staff_check)
     async def setupranks(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
-        created, existing, cleaned, recolored = [], [], 0, 0
-        rank_roles = []
-        for entry in CFG["ranks"]:
-            name = f"Lv {entry['level']} {entry['role']}"
-            color = discord.Colour.from_str(entry["color"]) if entry.get("color") else discord.Colour.default()
-            matches = [r for r in interaction.guild.roles if r.name == name]
-            if matches:
-                role = matches[0]
-                existing.append(name)
-                for dup in matches[1:]:  # self-heal duplicates from earlier double runs
-                    await dup.delete(reason="Duplicate rank role")
-                    cleaned += 1
-                if role.colour != color:
-                    await role.edit(colour=color, reason="Rank ladder color")
-                    recolored += 1
-            else:
-                role = await interaction.guild.create_role(name=name, colour=color, mentionable=False)
-                created.append(name)
-            rank_roles.append(role)
-        # Retired rank names: delete the role only while nobody wears it;
-        # wearers keep theirs until their next level-up swaps it off.
-        for legacy in CFG.get("legacy_ranks", []):
-            for role in [r for r in interaction.guild.roles if r.name == legacy]:
-                if not role.members:
-                    await role.delete(reason="Retired rank role name")
-                    cleaned += 1
+        result = await ensure_rank_roles(interaction.guild)
+        created, existing = result["created"], result["existing"]
+        cleaned, recolored = result["cleaned"], result["recolored"]
         # Park the block at the BOTTOM of the role list: any personal
         # or purchased role sits above it, so its color always wins
         # the member's display name color.
-        parked = await order_rank_block(interaction.guild, rank_roles)
-        if not parked:
+        if not result["parked"]:
             existing.append("(the role order could not be fully forced: drag the rank "
                             "block to the very bottom of the role list in Server Settings)")
         embed = ui.embed(
@@ -154,6 +167,73 @@ class Admin(commands.Cog):
             embed.add_field(name="Recolored", value=f"{recolored} role(s) set to the ladder colors.", inline=False)
         if cleaned:
             embed.add_field(name="Cleaned up", value=f"{cleaned} duplicate role(s) removed.", inline=False)
+        await interaction.followup.send(embed=embed)
+
+    @app_commands.command(name="setup", description="[Staff] One-shot server setup: rank roles, staff channel, both boards")
+    @app_commands.check(staff_check)
+    async def setup_all(self, interaction: discord.Interaction,
+                        channel: discord.TextChannel | None = None):
+        await interaction.response.defer(ephemeral=True)
+        guild = interaction.guild
+        channel = channel or interaction.channel
+        done, attention = [], []
+
+        # 1. Rank roles: created/fixed, colors set, block parked.
+        result = await ensure_rank_roles(guild)
+        bits = []
+        if result["created"]:
+            bits.append(f"{len(result['created'])} created")
+        if result["recolored"]:
+            bits.append(f"{result['recolored']} recolored")
+        if result["cleaned"]:
+            bits.append(f"{result['cleaned']} cleaned")
+        done.append(("🎖️ Rank roles",
+                     ", ".join(bits) if bits else "all present, colors right"))
+        if not result["parked"]:
+            attention.append("Rank role order could not be forced — drag the rank "
+                             "block to the very bottom in Server Settings → Roles.")
+        me = guild.me
+        top_rank = max((r.position for r in result["roles"]), default=0)
+        if me is not None and me.top_role.position <= top_rank:
+            attention.append("The bot's own role sits at or below the rank roles, so "
+                             "it cannot assign them — drag the bot's role above the "
+                             "rank block in Server Settings → Roles.")
+
+        # 2. Staff channel + both boards reposted fresh there.
+        db.set_override(guild.id, "staff_channel_id", str(channel.id))
+        db.clear_override(guild.id, "board_message_id")
+        db.clear_override(guild.id, "family_board_message_id")
+        shop = self.bot.get_cog("Shop")
+        if shop is not None:
+            await shop._refresh_board(guild)
+        marriage = self.bot.get_cog("Marriage")
+        if marriage is not None:
+            await marriage._refresh_board(guild)
+        done.append(("📌 Staff channel", f"{channel.mention} — shop board and "
+                                         "family board are live there"))
+
+        # 3. Access: report only, /setup cannot pick roles for you.
+        overrides = db.get_overrides(guild.id)
+        if overrides.get("key_role_id"):
+            access = "Key Role set — only its holders run staff commands"
+        elif overrides.get("staff_role_ids"):
+            access = "staff roles configured"
+        else:
+            access = "owner + Manage Server fallback (nothing configured)"
+        done.append(("🔑 Staff access", access))
+        if not overrides.get("key_role_id") and not overrides.get("staff_role_ids"):
+            attention.append("No Key Role or staff roles yet — /setkeyrole or "
+                             "/addstaffrole tightens who can run staff commands.")
+
+        embed = ui.embed(title="🛠️ Server setup", color=ui.SUCCESS,
+                         description="Everything prepared. Re-running /setup is "
+                                     "safe — it fixes and reposts, never duplicates.")
+        for name, value in done:
+            embed.add_field(name=name, value=f"✓ {value}", inline=False)
+        if attention:
+            embed.add_field(name="Needs your hand",
+                            value="\n".join(f"• {line}" for line in attention),
+                            inline=False)
         await interaction.followup.send(embed=embed)
 
     # ---------- live economy settings ----------
