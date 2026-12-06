@@ -1163,11 +1163,11 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
 
     def profile_embeds(self, guild_id: int, member):
         """([profile embed], refused): ONE card (Grimm, 2026-12-06):
-        the Guild Hall rides at the top of the adventure card itself —
         the on-duty speaker's portrait as the small author icon, their
-        line as a blockquote above the divider — and the character's
-        sprite keeps the thumbnail. Callers attach profile_files()
-        (both pictures)."""
+        narrative opening the card in the title's place, a ===== rule,
+        then the adventure lowered beneath it. The character's sprite
+        keeps the thumbnail. Callers attach profile_files() (both
+        pictures)."""
         embed, refused = self.profile_embed(guild_id, member)
         if refused:
             return [embed], True
@@ -1176,12 +1176,17 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
                         else "The Desk Clerk")
         embed.set_author(name="❖ The Guild Hall",
                          icon_url=f"attachment://{portrait}")
-        # The line rides as the first field, not the description: fields
-        # span the card's full width, so the quote never squeezes into
-        # the narrow column beside the sprite thumbnail, and the card
-        # keeps its own single divider further down.
-        embed.insert_field_at(0, name=speaker_name,
-                              value=f"> *\"{line}\"*", inline=False)
+        # The narrative takes the title's place (Grimm, 2026-12-06):
+        # the speaker's line opens the card, a ===== rule separates it
+        # from the adventure, and the profile proper (its old title
+        # demoted to a bold section head) sits lowered beneath. The
+        # sprite keeps the thumbnail, top right beside the narrative.
+        adventure_title = embed.title
+        embed.title = None
+        embed.description = (
+            f"**{speaker_name}**\n> *\"{line}\"*\n\n"
+            "════════════════\n\n"
+            f"**{adventure_title}**\n" + (embed.description or ""))
         return [embed], False
 
     def profile_files(self, guild_id: int, user_id: int) -> list:
