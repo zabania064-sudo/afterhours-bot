@@ -300,7 +300,9 @@ class ShopView(discord.ui.View):
         button.label = "Shopkeeper" if self.forge_first else "The Forge"
         embed = self.cog.shop_embed(interaction.guild_id, interaction.user.id,
                                     forge_first=self.forge_first)
-        await interaction.response.edit_message(embed=embed, view=self)
+        await interaction.response.edit_message(
+            embed=embed, view=self,
+            attachments=self.cog.shop_files(self.forge_first))
 
     @discord.ui.button(label="Inventory", style=discord.ButtonStyle.secondary)
     async def inventory(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -1056,12 +1058,15 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
 
     # ---------- shared flows: the RPG shop ----------
 
-    def shop_files(self) -> list:
-        """Fresh portrait attachments for a shop message: both vendors
-        ride along so the thumbnail can flip between them when the
-        Forge button swaps which shop the embed shows."""
-        return [discord.File(ASSETS / "shopkeeper.png", filename="shopkeeper.png"),
-                discord.File(ASSETS / "blacksmith.png", filename="blacksmith.png")]
+    def shop_files(self, forge_first: bool = False) -> list:
+        """The open shop's portrait as the message's ONLY attachment:
+        the embed references it as its thumbnail, which absorbs it
+        into the embed. A second, unreferenced portrait renders as a
+        giant standalone picture above the embed (Grimm's screenshot,
+        2026-12-06), so the Forge button swaps the attachment when it
+        swaps the shop."""
+        name = "blacksmith.png" if forge_first else "shopkeeper.png"
+        return [discord.File(ASSETS / name, filename=name)]
 
     def profile_files(self, guild_id: int, user_id: int) -> list:
         """The main character's class sprite, for the adventure
@@ -1077,11 +1082,12 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         vendor's pixel portrait rides as the embed thumbnail, his spoken
         line is the description, the market board is a monospace table,
         ===== rules split the sections, and his stock is one aligned
-        table per category (name, stat, price) that never wraps
-        mid-price. Marlow sells potions and general goods; Bram sells
+        table per category: item and stat on the left, today's final
+        price right-aligned, one short line per item so a phone
+        screen never wraps a row in half. Marlow sells potions and general goods; Bram sells
         weapons and armor. The Forge button flips which shop this is,
         and Buy only ever lists the wares of the shop you stand in.
-        The caller attaches both portrait files (shop_files())."""
+        The caller attaches the one portrait file (shop_files())."""
         market = rpg_logic.market_today()
         batch = _active_batch(guild_id)
         state = db.rpg_get_state(guild_id, user_id)
@@ -1116,18 +1122,15 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
                 if item["vendor"] != vendor or item["category"] != cat:
                     continue
                 price = rpg_logic.market_price(item["price"], cat, market)
-                price_text = (f"{item['price']:,} → {price:,}" if price != item["price"]
-                              else f"{price:,}")
                 stat = _stat_note(item).replace("Restores ", "+").replace(" for one battle", "")
-                rows.append((item["name"], stat, price_text))
+                rows.append((f"{item['name']} {stat}", f"{price:,}"))
             if not rows:
                 continue
-            w_name = max(len(r[0]) for r in rows)
-            w_stat = max(len(r[1]) for r in rows)
-            w_price = max(len(r[2]) for r in rows)
+            w_left = max(len(r[0]) for r in rows)
+            w_price = max(len(r[1]) for r in rows)
             body = "\n".join(
-                f"{n.ljust(w_name)}  {s.ljust(w_stat)}  {p.rjust(w_price)}"
-                for n, s, p in rows)
+                f"{left.ljust(w_left)}  {p.rjust(w_price)}"
+                for left, p in rows)
             embed.add_field(name=f"❖ {cat}", value=f"```\n{body}\n```", inline=False)
         wallet = db.get_user(guild_id, user_id)["wallet"]
         embed.set_footer(text=f"Your balance: {wallet:,} {CODE} • Prices in {CODE} • After Hours")
