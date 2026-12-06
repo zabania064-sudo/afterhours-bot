@@ -648,7 +648,9 @@ class Prefix(commands.Cog):
         guild_id, author = message.guild.id, message.author
         if sub == "profile":
             embed, refused = cog.profile_embed(guild_id, author)
-            return await message.reply(embed=embed, mention_author=False)
+            return await message.reply(embed=embed,
+                                       files=cog.profile_files(guild_id, author.id),
+                                       mention_author=False)
         if sub == "characters":
             embed, refused = cog.characters_embed(guild_id, author)
             return await message.reply(embed=embed, mention_author=False)
@@ -681,7 +683,7 @@ class Prefix(commands.Cog):
                 return await self._error(message, "Start your adventure first with /rpg start.")
             embed = cog.shop_embed(guild_id, author.id)
             return await message.reply(embed=embed, view=ShopView(cog, guild_id, author.id),
-                                       mention_author=False)
+                                       files=cog.shop_files(), mention_author=False)
         if sub == "titles":
             embed, refused = cog.titles_embed(guild_id, author)
             return await message.reply(embed=embed, mention_author=False)

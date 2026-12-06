@@ -12,6 +12,7 @@ import datetime
 import math
 import random
 import time
+from pathlib import Path
 
 import discord
 from discord import app_commands
@@ -24,6 +25,7 @@ from core.config import CONFIG
 
 CODE = CONFIG["currency_code"]
 CFG = rpg_logic.CFG
+ASSETS = Path(__file__).resolve().parent.parent / "assets"
 QUEST_RANKS = ["E", "D", "C", "B", "A", "S"]   # S+ is reached through its boss, not a quest
 
 
@@ -139,7 +141,9 @@ class StartView(discord.ui.View):
                                 float(base_hp), is_main=True)
         self.stop()
         embed, _ = self.cog.profile_embed(guild_id, user)
-        await interaction.response.edit_message(embed=embed, view=None)
+        await interaction.response.edit_message(
+            embed=embed, view=None,
+            attachments=self.cog.profile_files(guild_id, user.id))
 
     @discord.ui.button(label="Warrior", style=discord.ButtonStyle.primary)
     async def warrior(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -218,18 +222,20 @@ class TitlesView(discord.ui.View):
 
 
 class ShopBuyView(discord.ui.View):
-    """The shop's buy picker (ephemeral): every piece of gear in one
+    """The shop's buy picker (ephemeral): the open shop's gear in one
     select, priced at today's market. Picking one runs the shared
     purchase, and a vendor aside owed at that lifetime count rides
     along in the same private reply."""
 
-    def __init__(self, cog, guild_id: int, author_id: int):
+    def __init__(self, cog, guild_id: int, author_id: int, vendor: str = "shopkeeper"):
         super().__init__(timeout=300)
         self.cog = cog
         self.author_id = author_id
         market = rpg_logic.market_today()
         options = []
         for item in rpg_logic.GEAR.values():
+            if item["vendor"] != vendor:
+                continue
             price = rpg_logic.market_price(item["price"], item["category"], market)
             options.append(discord.SelectOption(
                 label=f"{item['name']} — {price:,} AHC"[:100], value=item["id"],
@@ -278,15 +284,20 @@ class ShopView(discord.ui.View):
 
     @discord.ui.button(label="Buy", style=discord.ButtonStyle.primary)
     async def buy(self, interaction: discord.Interaction, button: discord.ui.Button):
+        vendor = "blacksmith" if self.forge_first else "shopkeeper"
+        keeper = "Bram" if self.forge_first else "Marlow"
         await interaction.response.send_message(
             embed=ui.embed(title="❖ What'll it be?",
-                           description="Pick from the shelves. Prices are today's market prices."),
-            view=ShopBuyView(self.cog, interaction.guild_id, interaction.user.id),
+                           description=f"Pick from {keeper}'s shelves. "
+                                       "Prices are today's market prices."),
+            view=ShopBuyView(self.cog, interaction.guild_id, interaction.user.id,
+                             vendor=vendor),
             ephemeral=True)
 
     @discord.ui.button(label="The Forge", style=discord.ButtonStyle.secondary)
     async def forge(self, interaction: discord.Interaction, button: discord.ui.Button):
         self.forge_first = not self.forge_first
+        button.label = "Shopkeeper" if self.forge_first else "The Forge"
         embed = self.cog.shop_embed(interaction.guild_id, interaction.user.id,
                                     forge_first=self.forge_first)
         await interaction.response.edit_message(embed=embed, view=self)
@@ -735,9 +746,13 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         return embed, StartView(self, member.id)
 
     def profile_embed(self, guild_id: int, member):
-        """(embed, refused): the main character block, the fighting
-        party under it, and the wallet — shared by /rpg profile, /rpg
-        start (returning players) and the prefix command."""
+        """(embed, refused): the adventure screen, system-style
+        (Grimm, 2026-12-06): the main character's class sprite as the
+        thumbnail, class/level/title as the head line, a monospace
+        STATUS block (HP and XP as bars, combat stats in one row), a
+        ===== rule, then the fighting party with HP bars. Shared by
+        /rpg profile, /rpg start (returning players) and the prefix
+        command; callers attach the class sprite (profile_files())."""
         main = db.rpg_main_character(guild_id, member.id)
         if main is None:
             return ui.result("You have no main character yet. Start with /rpg start.",
@@ -749,15 +764,22 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         current = self._current_hp(main, stats["hp"], now)
         user = db.get_user(guild_id, member.id)
         embed = ui.embed(title=f"✦ {member.display_name}'s adventure")
-        title_name = rpg_logic.TITLES[worn]["name"] if worn and worn in rpg_logic.TITLES else "None"
-        ui.stats(embed, [
-            ("Class", f"**{rpg_logic.CLASSES[main['class_id']]['name']}**"),
-            ("Level", f"**{main['level']}**"),
-            ("XP", f"**{main['xp']:,}** / {rpg_logic.xp_to_next(main['level']):,}"),
-            ("HP", f"**{int(round(current)):,}** / {stats['hp']:,}"),
-            ("Worn title", f"**{title_name}**"),
-            ("Wallet", ui.money(user["wallet"])),
-        ])
+        embed.set_thumbnail(url=f"attachment://{main['class_id']}.png")
+        title_name = rpg_logic.TITLES[worn]["name"] if worn and worn in rpg_logic.TITLES else None
+        head = (f"**{rpg_logic.CLASSES[main['class_id']]['name']}** · "
+                f"Lv **{main['level']}**")
+        if title_name:
+            head += f" · ❖ {title_name}"
+        embed.description = head
+        xp_need = rpg_logic.xp_to_next(main["level"])
+        status = (
+            f"HP  {_hp_bar(current, stats['hp'])}  {int(round(current)):,} / {stats['hp']:,}\n"
+            f"XP  {_hp_bar(main['xp'], xp_need)}  {main['xp']:,} / {xp_need:,}\n"
+            f"ATK {stats['atk']} · DEF {stats['def']} · SPD {stats['spd']} · "
+            f"CRIT {stats['crit']}%"
+        )
+        embed.add_field(name="❖ STATUS", value=f"```\n{status}\n```", inline=False)
+        embed.add_field(name="════════════════", value="​", inline=False)
         fighters, refusal = self.assemble_party(guild_id, member)
         lines = []
         if fighters:
@@ -766,6 +788,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
                 hp = fighter["combatant"].hp
                 lines.append(f"**{fighter['name']}** — Lv {row['level']} "
                              f"{rpg_logic.CLASSES[row['class_id']]['name']} · "
+                             f"`{_hp_bar(hp, fighter['stats']['hp'], 6)}` "
                              f"{int(round(hp)):,} / {fighter['stats']['hp']:,} HP")
         party_map = db.rpg_get_party(guild_id, member.id)
         slots = rpg_logic.party_slots(main["level"])
@@ -776,7 +799,8 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
             elif slot not in party_map:
                 lines.append(f"Slot {slot} — empty (set it with /rpg party)")
         if lines:
-            embed.add_field(name="Party", value="\n".join(lines)[:1024], inline=False)
+            embed.add_field(name="❖ PARTY", value="\n".join(lines)[:1024], inline=False)
+        embed.add_field(name="❖ WALLET", value=ui.money(user["wallet"]), inline=False)
         return embed, False
 
     def characters_embed(self, guild_id: int, member):
@@ -1032,27 +1056,52 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
 
     # ---------- shared flows: the RPG shop ----------
 
+    def shop_files(self) -> list:
+        """Fresh portrait attachments for a shop message: both vendors
+        ride along so the thumbnail can flip between them when the
+        Forge button swaps which shop the embed shows."""
+        return [discord.File(ASSETS / "shopkeeper.png", filename="shopkeeper.png"),
+                discord.File(ASSETS / "blacksmith.png", filename="blacksmith.png")]
+
+    def profile_files(self, guild_id: int, user_id: int) -> list:
+        """The main character's class sprite, for the adventure
+        screen's thumbnail; empty when there is no character yet."""
+        main = db.rpg_main_character(guild_id, user_id)
+        if main is None:
+            return []
+        name = f"{main['class_id']}.png"
+        return [discord.File(ASSETS / name, filename=name)]
+
     def shop_embed(self, guild_id: int, user_id: int, forge_first: bool = False) -> discord.Embed:
-        """Marlow's storefront, system-style: the market board as a
-        monospace table, then each vendor as his own field — his spoken
-        line in a quote block up top, so the NPC reads as a person
-        talking and not as a section header, and his stock as aligned
-        monospace rows (name, stat, price) that never wrap mid-price.
-        The Forge button flips which vendor leads."""
+        """One vendor at a time, system-style (Grimm, 2026-12-06): the
+        vendor's pixel portrait rides as the embed thumbnail, his spoken
+        line is the description, the market board is a monospace table,
+        ===== rules split the sections, and his stock is one aligned
+        table per category (name, stat, price) that never wraps
+        mid-price. Marlow sells potions and general goods; Bram sells
+        weapons and armor. The Forge button flips which shop this is,
+        and Buy only ever lists the wares of the shop you stand in.
+        The caller attaches both portrait files (shop_files())."""
         market = rpg_logic.market_today()
         batch = _active_batch(guild_id)
         state = db.rpg_get_state(guild_id, user_id)
         today = datetime.date.today()
-        marlow_line = rpg_logic.shopkeeper_lore(batch, bool(state["diary_owned"]),
-                                                today.timetuple().tm_yday)
-        w_mult, a_mult = market["Weapons"], market["Armor"]
-        if w_mult == a_mult:
-            bram_line = "Fair prices at the forge today. Market's in a rare good mood."
+        if forge_first:
+            w_mult, a_mult = market["Weapons"], market["Armor"]
+            if w_mult == a_mult:
+                line = "Fair prices at the forge today. Market's in a rare good mood."
+            else:
+                dear, cheap = ("Steel", "armor") if w_mult > a_mult else ("Armor", "steel")
+                line = f"{dear}'s dear today, {cheap}'s cheap. Market's mood, not mine."
+            title, portrait = "❖ Bram's Forge", "blacksmith.png"
+            vendor, categories = "blacksmith", ["Weapons", "Armor"]
         else:
-            dear, cheap = ("Steel", "armor") if w_mult > a_mult else ("Armor", "steel")
-            bram_line = f"{dear}'s dear today, {cheap}'s cheap. Market's mood, not mine."
-        embed = ui.embed(title="❖ Marlow's General Store",
-                         description="The town shop. Prices follow today's market and reset at dawn.")
+            line = rpg_logic.shopkeeper_lore(batch, bool(state["diary_owned"]),
+                                             today.timetuple().tm_yday)
+            title, portrait = "❖ Marlow's General Store", "shopkeeper.png"
+            vendor, categories = "shopkeeper", ["Accessories", "Consumables"]
+        embed = ui.embed(title=title, description=f"> *\"{line}\"*")
+        embed.set_thumbnail(url=f"attachment://{portrait}")
         market_rows = []
         for cat in rpg_logic.MARKET_CATEGORIES:
             mult = market[cat]
@@ -1060,40 +1109,26 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
             market_rows.append(f"{cat.ljust(13)}x{mult:.2f} {marker}")
         embed.add_field(name="❖ Today's Market",
                         value="```\n" + "\n".join(market_rows) + "\n```", inline=False)
-
-        def shelf(vendor: str, categories) -> str:
-            blocks = []
-            for cat in categories:
-                rows = []
-                for item in rpg_logic.GEAR.values():
-                    if item["vendor"] != vendor or item["category"] != cat:
-                        continue
-                    price = rpg_logic.market_price(item["price"], cat, market)
-                    price_text = (f"{item['price']:,} → {price:,}" if price != item["price"]
-                                  else f"{price:,}")
-                    stat = _stat_note(item).replace("Restores ", "+").replace(" for one battle", "")
-                    rows.append((item["name"], stat, price_text))
-                if not rows:
+        embed.add_field(name="════════════════", value="​", inline=False)
+        for cat in categories:
+            rows = []
+            for item in rpg_logic.GEAR.values():
+                if item["vendor"] != vendor or item["category"] != cat:
                     continue
-                w_name = max(len(r[0]) for r in rows)
-                w_stat = max(len(r[1]) for r in rows)
-                w_price = max(len(r[2]) for r in rows)
-                body = "\n".join(
-                    f"{n.ljust(w_name)}  {s.ljust(w_stat)}  {p.rjust(w_price)}"
-                    for n, s, p in rows)
-                blocks.append(f"**{cat}**\n```\n{body}\n```")
-            return "\n".join(blocks)
-
-        sections = [
-            ("❖ Marlow — Shopkeeper",
-             f"> *\"{marlow_line}\"*\n" + shelf("shopkeeper", ["Accessories", "Consumables"])),
-            ("❖ Bram — Blacksmith",
-             f"> *\"{bram_line}\"*\n" + shelf("blacksmith", ["Weapons", "Armor"])),
-        ]
-        if forge_first:
-            sections.reverse()
-        for name, value in sections:
-            embed.add_field(name=name, value=value[:1024], inline=False)
+                price = rpg_logic.market_price(item["price"], cat, market)
+                price_text = (f"{item['price']:,} → {price:,}" if price != item["price"]
+                              else f"{price:,}")
+                stat = _stat_note(item).replace("Restores ", "+").replace(" for one battle", "")
+                rows.append((item["name"], stat, price_text))
+            if not rows:
+                continue
+            w_name = max(len(r[0]) for r in rows)
+            w_stat = max(len(r[1]) for r in rows)
+            w_price = max(len(r[2]) for r in rows)
+            body = "\n".join(
+                f"{n.ljust(w_name)}  {s.ljust(w_stat)}  {p.rjust(w_price)}"
+                for n, s, p in rows)
+            embed.add_field(name=f"❖ {cat}", value=f"```\n{body}\n```", inline=False)
         wallet = db.get_user(guild_id, user_id)["wallet"]
         embed.set_footer(text=f"Your balance: {wallet:,} {CODE} • Prices in {CODE} • After Hours")
         return embed
@@ -1350,7 +1385,9 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
     @app_commands.command(name="start", description="Start your adventure, or see your profile")
     async def start(self, interaction: discord.Interaction):
         embed, view = self.start_payload(interaction.guild_id, interaction.user)
-        await interaction.response.send_message(embed=embed, view=view)
+        await interaction.response.send_message(
+            embed=embed, view=view,
+            files=self.profile_files(interaction.guild_id, interaction.user.id))
 
     @app_commands.command(name="profile", description="Your main character, party and wallet")
     async def profile(self, interaction: discord.Interaction):
@@ -1361,7 +1398,9 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         state = db.rpg_get_state(interaction.guild_id, interaction.user.id)
         view = ProfileView(self, interaction.guild_id, interaction.user,
                            bool(state["diary_owned"]))
-        await interaction.response.send_message(embed=embed, view=view)
+        await interaction.response.send_message(
+            embed=embed, view=view,
+            files=self.profile_files(interaction.guild_id, interaction.user.id))
 
     @app_commands.command(name="characters", description="Every character you have recruited")
     async def characters(self, interaction: discord.Interaction):
@@ -1413,7 +1452,8 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
             return
         embed = self.shop_embed(interaction.guild_id, interaction.user.id)
         view = ShopView(self, interaction.guild_id, interaction.user.id)
-        await interaction.response.send_message(embed=embed, view=view)
+        await interaction.response.send_message(embed=embed, view=view,
+                                                files=self.shop_files())
 
     @app_commands.command(name="equip", description="Equip a gear item on one of your characters")
     async def equip(self, interaction: discord.Interaction, character: str, item: str):
