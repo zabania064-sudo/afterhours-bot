@@ -289,8 +289,8 @@ class Admin(commands.Cog):
             access = "owner + Manage Server fallback (nothing configured)"
         done.append(("🔑 Staff access", access))
         if not overrides.get("key_role_id") and not overrides.get("staff_role_ids"):
-            attention.append("No Key Role or staff roles yet — /setkeyrole or "
-                             "/addstaffrole tightens who can run staff commands.")
+            attention.append("No Key Role or staff roles yet — /keyrole or "
+                             "/staffrole tightens who can run staff commands.")
 
         embed = ui.embed(title="🛠️ Server setup", color=ui.SUCCESS,
                          description="Everything prepared. Re-running /setup is "
@@ -433,24 +433,24 @@ class Admin(commands.Cog):
 
     # ---------- staff roles: who may use AHC's staff commands ----------
 
-    @app_commands.command(name="addstaffrole", description="[Staff] Allow a role to use AHC's staff commands")
+    @app_commands.command(name="staffrole", description="[Staff] Add or remove a role from AHC's staff roles")
     @app_commands.check(staff_check)
-    async def addstaffrole(self, interaction: discord.Interaction, role: discord.Role):
+    @app_commands.choices(action=[app_commands.Choice(name="Add", value="add"),
+                                  app_commands.Choice(name="Remove", value="remove")])
+    async def staffrole(self, interaction: discord.Interaction,
+                        action: app_commands.Choice[str], role: discord.Role):
         ids = list(cfg_for(interaction.guild_id).get("staff_role_ids") or [])
-        if role.id in ids:
+        if action.value == "add":
+            if role.id in ids:
+                await interaction.response.send_message(
+                    embed=ui.result(f"{role.mention} is already a staff role.", refused=True), ephemeral=True)
+                return
+            ids.append(role.id)
+            db.set_override(interaction.guild_id, "staff_role_ids", ",".join(str(i) for i in ids))
             await interaction.response.send_message(
-                embed=ui.result(f"{role.mention} is already a staff role.", refused=True), ephemeral=True)
+                embed=ui.result(f"🛡️ {role.mention} can now use AHC's staff commands in this server.",
+                                title="🛡️ Staff role added"), ephemeral=True)
             return
-        ids.append(role.id)
-        db.set_override(interaction.guild_id, "staff_role_ids", ",".join(str(i) for i in ids))
-        await interaction.response.send_message(
-            embed=ui.result(f"🛡️ {role.mention} can now use AHC's staff commands in this server.",
-                            title="🛡️ Staff role added"), ephemeral=True)
-
-    @app_commands.command(name="removestaffrole", description="[Staff] Remove a role from AHC's staff roles")
-    @app_commands.check(staff_check)
-    async def removestaffrole(self, interaction: discord.Interaction, role: discord.Role):
-        ids = list(cfg_for(interaction.guild_id).get("staff_role_ids") or [])
         if role.id not in ids:
             await interaction.response.send_message(
                 embed=ui.result(f"{role.mention} isn't a staff role.", refused=True), ephemeral=True)
@@ -466,24 +466,24 @@ class Admin(commands.Cog):
             embed=ui.result(f"🛡️ {role.mention} removed. {note}", title="🛡️ Staff role removed"),
             ephemeral=True)
 
-    @app_commands.command(name="addmodrole", description="[Staff] Give a role purchase duty only (/requests, /approvepurchase, /deny)")
+    @app_commands.command(name="modrole", description="[Staff] Add or remove a role's purchase duty (/requests, /approvepurchase, /deny)")
     @app_commands.check(staff_check)
-    async def addmodrole(self, interaction: discord.Interaction, role: discord.Role):
+    @app_commands.choices(action=[app_commands.Choice(name="Add", value="add"),
+                                  app_commands.Choice(name="Remove", value="remove")])
+    async def modrole(self, interaction: discord.Interaction,
+                      action: app_commands.Choice[str], role: discord.Role):
         ids = list(cfg_for(interaction.guild_id).get("mod_role_ids") or [])
-        if role.id in ids:
+        if action.value == "add":
+            if role.id in ids:
+                await interaction.response.send_message(
+                    embed=ui.result(f"{role.mention} is already a mod role.", refused=True), ephemeral=True)
+                return
+            ids.append(role.id)
+            db.set_override(interaction.guild_id, "mod_role_ids", ",".join(str(i) for i in ids))
             await interaction.response.send_message(
-                embed=ui.result(f"{role.mention} is already a mod role.", refused=True), ephemeral=True)
+                embed=ui.result(f"🛠️ {role.mention} now has **purchase duty**: /requests, /approvepurchase, "
+                                f"/deny — nothing else.", title="🛠️ Mod role added"), ephemeral=True)
             return
-        ids.append(role.id)
-        db.set_override(interaction.guild_id, "mod_role_ids", ",".join(str(i) for i in ids))
-        await interaction.response.send_message(
-            embed=ui.result(f"🛠️ {role.mention} now has **purchase duty**: /requests, /approvepurchase, "
-                            f"/deny — nothing else.", title="🛠️ Mod role added"), ephemeral=True)
-
-    @app_commands.command(name="removemodrole", description="[Staff] Remove a role's purchase duty")
-    @app_commands.check(staff_check)
-    async def removemodrole(self, interaction: discord.Interaction, role: discord.Role):
-        ids = list(cfg_for(interaction.guild_id).get("mod_role_ids") or [])
         if role.id not in ids:
             await interaction.response.send_message(
                 embed=ui.result(f"{role.mention} isn't a mod role.", refused=True), ephemeral=True)
@@ -497,19 +497,24 @@ class Admin(commands.Cog):
             embed=ui.result(f"🛠️ {role.mention} no longer has purchase duty.", title="🛠️ Mod role removed"),
             ephemeral=True)
 
-    @app_commands.command(name="setkeyrole", description="[Staff] Set the Key Role — the ONLY role that can use AHC staff commands")
+    @app_commands.command(name="keyrole", description="[Staff] Set or remove the Key Role — the ONLY role that can use AHC staff commands")
     @app_commands.check(key_check)
-    async def setkeyrole(self, interaction: discord.Interaction, role: discord.Role):
-        db.set_override(interaction.guild_id, "key_role_id", str(role.id))
-        await interaction.response.send_message(
-            embed=ui.result(
-                f"🔑 {role.mention} is now the **Key Role**. Only its holders can use or edit AHC's staff commands — "
-                "admin permissions no longer substitute. The server owner can always change or remove the key.",
-                title="🔑 Key Role set"), ephemeral=True)
-
-    @app_commands.command(name="removekeyrole", description="[Staff] Remove the Key Role (staff roles / permissions decide again)")
-    @app_commands.check(key_check)
-    async def removekeyrole(self, interaction: discord.Interaction):
+    @app_commands.choices(action=[app_commands.Choice(name="Set", value="set"),
+                                  app_commands.Choice(name="Remove", value="remove")])
+    async def keyrole(self, interaction: discord.Interaction,
+                      action: app_commands.Choice[str], role: discord.Role | None = None):
+        if action.value == "set":
+            if role is None:
+                await interaction.response.send_message(
+                    embed=ui.result("Pick the role to set as the Key Role.", refused=True), ephemeral=True)
+                return
+            db.set_override(interaction.guild_id, "key_role_id", str(role.id))
+            await interaction.response.send_message(
+                embed=ui.result(
+                    f"🔑 {role.mention} is now the **Key Role**. Only its holders can use or edit AHC's staff commands — "
+                    "admin permissions no longer substitute. The server owner can always change or remove the key.",
+                    title="🔑 Key Role set"), ephemeral=True)
+            return
         if not cfg_for(interaction.guild_id).get("key_role_id"):
             await interaction.response.send_message(
                 embed=ui.result("No Key Role is set in this server.", refused=True), ephemeral=True)

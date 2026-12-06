@@ -2,11 +2,11 @@
 
 Gate order:
 1. **Key Role** — if the server has set one (config "key_role_id" or
-   /setkeyrole), ONLY its holders pass. Admins included: admin permissions
+   /keyrole), ONLY its holders pass. Admins included: admin permissions
    do not substitute for the key. (Recovery is never lost: the server owner
    can always manage the key itself — see can_manage_key — and can simply
    re-grant the role, since the owner controls all roles.)
-2. **Staff roles** — if any are configured (/addstaffrole), holders pass.
+2. **Staff roles** — if any are configured (/staffrole), holders pass.
 3. **Owner** — passes when no key is set.
 4. **Fallback** — with nothing configured, the Manage Server permission.
 """
@@ -47,7 +47,7 @@ def is_mod(interaction) -> bool:
 
 
 def can_manage_key(interaction) -> bool:
-    """Gate for /setkeyrole and /removekeyrole themselves: the server owner
+    """Gate for /keyrole itself: the server owner
     always can (the recovery path), a current key holder can, and while no
     key is set any staff member can set the first one."""
     if interaction.guild is None or interaction.guild_id is None:
