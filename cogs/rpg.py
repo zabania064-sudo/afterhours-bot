@@ -1148,7 +1148,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         image, their line as a blockquote, the speaker in the footer."""
         speaker, portrait, line = self._guild_hall(guild_id, user_id)
         embed = ui.embed(title="❖ The Guild Hall", description=f"> *\"{line}\"*")
-        embed.set_image(url=f"attachment://{portrait}")
+        embed.set_thumbnail(url=f"attachment://{portrait}")
         embed.set_footer(text="The Guild Master" if speaker == "guildmaster"
                          else "The Desk Clerk")
         return embed
@@ -1167,7 +1167,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
                 "▸ The market moves every day, so buy when it is kind and sell when it is not.\n"
                 "▸ The vendors talk, and their talk is worth hearing.\n\n"
                 f"> *\"{rpg_logic.REGISTRATION_LINE}\"*"))
-        embed.set_image(url="attachment://guildmaster.png")
+        embed.set_thumbnail(url="attachment://guildmaster.png")
         embed.set_footer(text="The Guild Master")
         return embed
 
