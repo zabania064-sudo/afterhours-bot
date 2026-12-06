@@ -490,6 +490,21 @@ def main():
           len(reg) - non_rpg == len(gear_ids) + len(special_ids),
           f"total={len(reg)} non_rpg={non_rpg} expected_growth={len(rpg_ids)}")
 
+    check("fortune gate: a dominant party gets 5 faces",
+          rpg.quest_win_faces(300, 100, 0) == 5)
+    check("fortune gate: an even match gets 4 faces",
+          rpg.quest_win_faces(100, 100, 0) == 4)
+    check("fortune gate: a stretched party gets 3 faces",
+          rpg.quest_win_faces(70, 100, 0) == 3)
+    check("fortune gate: an outmatched party gets 2 faces",
+          rpg.quest_win_faces(40, 100, 0) == 2)
+    check("fortune gate: each defeat adds a face",
+          rpg.quest_win_faces(100, 100, 1) == 5)
+    check("fortune gate: defeats stack to a guaranteed clear at 6",
+          rpg.quest_win_faces(40, 100, 4) == 6)
+    check("fortune gate: faces never exceed 6",
+          rpg.quest_win_faces(300, 100, 9) == 6)
+
     print(f"\nALL {len(PASS)} CHECKS PASSED")
 
 

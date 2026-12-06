@@ -68,6 +68,28 @@ def xp_to_next(level: int) -> int:
     return 100 + 45 * level + 5 * level * level
 
 
+def quest_win_faces(party_power: float, enemy_power: float, loss_streak: int) -> int:
+    """The quest fortune gate (Grimm, 2026-12-06): how many faces of
+    a hidden d6 a won quest fight needs to actually clear. Stats tilt
+    the die: a dominant party starts at 5 faces, an even match at 4,
+    a stretched party at 3, an outmatched one at 2. Every consecutive
+    defeat at the rank adds a face, so the win is guaranteed by the
+    time the count reaches 6. Quests only; boss fights never roll."""
+    if enemy_power <= 0:
+        base = 5
+    else:
+        ratio = party_power / enemy_power
+        if ratio >= 1.5:
+            base = 5
+        elif ratio >= 0.9:
+            base = 4
+        elif ratio >= 0.6:
+            base = 3
+        else:
+            base = 2
+    return max(1, min(6, base + max(0, loss_streak)))
+
+
 def add_xp(level: int, xp: int, amount: int) -> tuple[int, int, int]:
     """Add XP; returns (new_level, new_xp_progress, levels_gained).
     XP progress is stored per-level (not cumulative); the cap eats any

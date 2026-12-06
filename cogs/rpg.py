@@ -113,6 +113,12 @@ def _hp_bar(current: float, maximum: float, width: int = 10) -> str:
     return "█" * filled + "░" * (width - filled)
 
 
+def _side_power(combatants) -> float:
+    """One side's strength for the quest fortune gate: attack leads,
+    defense and health back it up."""
+    return sum(c.atk * 5 + c.defense * 3 + c.spd + c.max_hp / 10 for c in combatants)
+
+
 PROFILE_RANKS = ["Novice", "Adventurer", "Veteran", "Elite", "Master", "Legend"]
 PROFILE_TIER_COLORS = {1: 0x4C9BE8, 2: 0x7C5CFF, 3: 0xE08A3C,
                        4: 0xC19A3D, 5: 0xFFD700}
@@ -947,7 +953,11 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
     def do_quest(self, guild_id: int, member, rank: str):
         """(embed, refused): one guild quest. The attempt stamps the
         rank cooldown up front; a defeat rewrites it to half and pays
-        a quarter of the EXP as consolation, with no AHC."""
+        a quarter of the EXP as consolation, with no AHC. A won fight
+        still faces the fortune gate (quests only, never bosses): a
+        hidden d6 weighted by the strength matchup, and every defeat
+        at the rank adds a face to the next roll until the clear is
+        guaranteed."""
         user_id = member.id
         main = db.rpg_main_character(guild_id, user_id)
         if main is None:
@@ -973,6 +983,14 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         enemies = [rpg_battle.enemy_combatant(rpg_logic.enemy_for(batch, rng.choice(spec["slots"])))
                    for _ in range(size)]
         result = rpg_battle.run_battle([f["combatant"] for f in fighters], enemies, rng)
+        if result["winner"] == "party":
+            faces = rpg_logic.quest_win_faces(
+                _side_power([f["combatant"] for f in fighters]), _side_power(enemies),
+                db.rpg_quest_losses(guild_id, user_id, rank))
+            if rng.randint(1, 6) > faces:
+                result = dict(result, winner="enemy", log=[
+                    "✦ Victory was in hand — then the fight turned, "
+                    "and the party was driven back."])
         self.persist_battle(guild_id, user_id, fighters, result)
         self.record_kills(guild_id, user_id, result)
         enemy_names = ", ".join(e["name"] for e in result["enemies"])
@@ -980,12 +998,15 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
             payout = int(round(rng.randint(spec["pay"][0], spec["pay"][1])
                                * rpg_logic.market_today()["index"]))
             db.add_wallet(guild_id, user_id, payout, earned=True)
+            db.rpg_set_quest_losses(guild_id, user_id, rank, 0)
             level_lines = self.grant_exp(guild_id, user_id, fighters, spec["exp"])
             rewards = [f"+{ui.money(payout)}", f"+**{spec['exp']:,}** EXP to each fighter"]
             rewards += level_lines
             title = f"✦ QUEST CLEARED — RANK {rank}"
         else:
             db.rpg_set_cooldown(guild_id, user_id, key, now + spec["cooldown"] // 2)
+            db.rpg_set_quest_losses(guild_id, user_id, rank,
+                                    db.rpg_quest_losses(guild_id, user_id, rank) + 1)
             consolation = int(spec["exp"] * 0.25)
             level_lines = self.grant_exp(guild_id, user_id, fighters, consolation)
             rewards = [f"+**{consolation:,}** EXP to each fighter (consolation, no AHC)"]

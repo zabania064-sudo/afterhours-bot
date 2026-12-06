@@ -80,6 +80,15 @@ _RPG_SCHEMA = (
     )
     """,
     """
+    CREATE TABLE IF NOT EXISTS rpg_quest_streaks (
+        guild_id INTEGER NOT NULL,
+        user_id  INTEGER NOT NULL,
+        rank     TEXT    NOT NULL,
+        losses   INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (guild_id, user_id, rank)
+    )
+    """,
+    """
     CREATE TABLE IF NOT EXISTS rpg_kills (
         guild_id INTEGER NOT NULL,
         user_id  INTEGER NOT NULL,
@@ -1558,6 +1567,31 @@ def rpg_kill_count(guild_id: int, user_id: int, batch: int | None = None,
     with _lock:
         row = conn.execute(query, params).fetchone()
         return int(row["n"])
+
+
+def rpg_quest_losses(guild_id: int, user_id: int, rank: str) -> int:
+    """Consecutive quest defeats at one rank: the fortune gate's pity
+    count. A clear at the rank resets it to zero."""
+    conn = _connect()
+    with _lock:
+        row = conn.execute(
+            "SELECT losses FROM rpg_quest_streaks "
+            "WHERE guild_id = ? AND user_id = ? AND rank = ?",
+            (guild_id, user_id, rank),
+        ).fetchone()
+        return int(row["losses"]) if row else 0
+
+
+def rpg_set_quest_losses(guild_id: int, user_id: int, rank: str, losses: int) -> None:
+    conn = _connect()
+    with _lock:
+        conn.execute(
+            "INSERT INTO rpg_quest_streaks (guild_id, user_id, rank, losses) "
+            "VALUES (?, ?, ?, ?) ON CONFLICT (guild_id, user_id, rank) "
+            "DO UPDATE SET losses = excluded.losses",
+            (guild_id, user_id, rank, max(0, int(losses))),
+        )
+        conn.commit()
 
 
 def rpg_boss_record(guild_id: int, user_id: int, boss_id: str) -> sqlite3.Row | None:
