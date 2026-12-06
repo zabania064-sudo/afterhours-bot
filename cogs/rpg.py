@@ -113,6 +113,26 @@ def _hp_bar(current: float, maximum: float, width: int = 10) -> str:
     return "█" * filled + "░" * (width - filled)
 
 
+PROFILE_RANKS = ["Novice", "Adventurer", "Veteran", "Elite", "Master", "Legend"]
+PROFILE_TIER_COLORS = {1: 0x4C9BE8, 2: 0x7C5CFF, 3: 0xE08A3C,
+                       4: 0xC19A3D, 5: 0xFFD700}
+
+
+def _profile_tier(level: int) -> int:
+    """The adventure screen's flash tier (Grimm, 2026-12-06): the
+    higher the main character's level, the flashier the profile.
+    0: Lv 1-9, 1: 10-19, 2: 20-29, 3: 30-39, 4: 40-49, 5: Lv 50."""
+    return min(5, level // 10)
+
+
+def _sprite_filename(main) -> str:
+    """The class sprite file for a main character: plain at low
+    levels, silver-framed from tier 2, gold-framed from tier 4."""
+    tier = _profile_tier(main["level"])
+    suffix = "_gold" if tier >= 4 else "_silver" if tier >= 2 else ""
+    return f"{main['class_id']}{suffix}.png"
+
+
 class StartView(discord.ui.View):
     """The class pick for a brand-new adventurer: three buttons, one
     main character. Only the member who ran /rpg start can pick."""
@@ -765,23 +785,37 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         stats = self._stats(guild_id, member.id, main, worn)
         current = self._current_hp(main, stats["hp"], now)
         user = db.get_user(guild_id, member.id)
-        embed = ui.embed(title=f"✦ {member.display_name}'s adventure")
-        embed.set_thumbnail(url=f"attachment://{main['class_id']}.png")
+        tier = _profile_tier(main["level"])
+        glyph = "★" if tier >= 4 else "❖" if tier >= 2 else "✦"
+        embed = ui.embed(title=f"{glyph} {member.display_name}'s adventure")
+        if tier >= 1:
+            embed.color = discord.Color(PROFILE_TIER_COLORS[tier])
+        embed.set_thumbnail(url=f"attachment://{_sprite_filename(main)}")
         title_name = rpg_logic.TITLES[worn]["name"] if worn and worn in rpg_logic.TITLES else None
         head = (f"**{rpg_logic.CLASSES[main['class_id']]['name']}** · "
-                f"Lv **{main['level']}**")
+                f"Lv **{main['level']}** · {PROFILE_RANKS[tier]}")
         if title_name:
             head += f" · ❖ {title_name}"
         embed.description = head
         xp_need = rpg_logic.xp_to_next(main["level"])
-        status = (
-            f"HP  {_hp_bar(current, stats['hp'])}  {int(round(current)):,} / {stats['hp']:,}\n"
-            f"XP  {_hp_bar(main['xp'], xp_need)}  {main['xp']:,} / {xp_need:,}\n"
+        status_lines = [
+            f"HP  {_hp_bar(current, stats['hp'])}  {int(round(current)):,} / {stats['hp']:,}",
+            f"XP  {_hp_bar(main['xp'], xp_need)}  {main['xp']:,} / {xp_need:,}",
             f"ATK {stats['atk']} · DEF {stats['def']} · SPD {stats['spd']} · "
-            f"CRIT {stats['crit']}%"
-        )
-        embed.add_field(name="❖ STATUS", value=f"```\n{status}\n```", inline=False)
-        embed.add_field(name="════════════════", value="​", inline=False)
+            f"CRIT {stats['crit']}%",
+        ]
+        if tier >= 3:
+            power = stats["atk"] + stats["def"] + stats["spd"] \
+                + stats["crit"] * 5 + stats["hp"] // 10
+            status_lines.append(f"PWR {power:,}")
+        status = "\n".join(status_lines)
+        embed.add_field(name="★ STATUS" if tier >= 4 else "❖ STATUS",
+                        value=f"```\n{status}\n```", inline=False)
+        divider = ("★ ═══════════════ ★" if tier >= 4 else
+                   "❖ ═══════════════ ❖" if tier >= 2 else "════════════════")
+        embed.add_field(name=divider, value="​", inline=False)
+        if tier >= 5:
+            embed.set_footer(text="★ MAX LEVEL · LEGEND ★ • After Hours")
         fighters, refusal = self.assemble_party(guild_id, member)
         lines = []
         if fighters:
@@ -801,7 +835,8 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
             elif slot not in party_map:
                 lines.append(f"Slot {slot} — empty (set it with /rpg party)")
         if lines:
-            embed.add_field(name="❖ PARTY", value="\n".join(lines)[:1024], inline=False)
+            embed.add_field(name="★ PARTY" if tier >= 4 else "❖ PARTY",
+                            value="\n".join(lines)[:1024], inline=False)
         embed.add_field(name="❖ WALLET", value=ui.money(user["wallet"]), inline=False)
         return embed, False
 
@@ -1074,7 +1109,7 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         main = db.rpg_main_character(guild_id, user_id)
         if main is None:
             return []
-        name = f"{main['class_id']}.png"
+        name = _sprite_filename(main)
         return [discord.File(ASSETS / name, filename=name)]
 
     def shop_embed(self, guild_id: int, user_id: int, forge_first: bool = False) -> discord.Embed:
