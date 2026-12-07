@@ -12,6 +12,7 @@ one item per line, a next-step or status line where the flow has one,
 and no walls of plain text anywhere a member looks.
 """
 import re
+import unicodedata
 
 import discord
 
@@ -59,6 +60,56 @@ def stats(e: discord.Embed, pairs, inline: bool = True) -> discord.Embed:
     return e
 
 
+def _char_width(ch: str) -> int:
+    """Terminal columns one character occupies: combining marks ride
+    on their base character (0), wide glyphs take two, the rest one.
+    Monospace tables break when this is ignored — a display name
+    stacked with combining marks is short in len() and long on
+    screen, and the row explodes across lines on a phone."""
+    if unicodedata.combining(ch):
+        return 0
+    return 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+
+
+def display_width(s: str) -> int:
+    """How many monospace columns `s` actually occupies."""
+    return sum(_char_width(ch) for ch in str(s))
+
+
+def _clip_display(s: str, width: int) -> str:
+    """Clip to `width` display columns, the ellipsis inside the cut."""
+    if display_width(s) <= width:
+        return s
+    if width < 1:
+        return ""
+    out, used = [], 0
+    for ch in s:
+        cw = _char_width(ch)
+        if used + cw > width - 1:
+            break
+        out.append(ch)
+        used += cw
+    return "".join(out) + "…"
+
+
+def clean_name(name, width: int) -> str:
+    """A board-safe version of a display name: the decorative symbol
+    soup, combining stacks and modifier-letter ornaments (ˣʰ and
+    friends) come off — full letters, digits and basic punctuation
+    stay — whitespace collapses, and the result is clipped to
+    `width` display columns. A name like '˗ˏˋ ✘ komi ˣʰ ₊…' reads
+    back as 'komi': the person survives, the table does too."""
+    kept = []
+    for ch in str(name):
+        cat = unicodedata.category(ch)
+        if (cat[0] in ("L", "N") and cat != "Lm") or cat == "Pd" or ch in " ._-":
+            kept.append(ch)
+    s = " ".join("".join(kept).split()).strip(" ._-")
+    if not s:
+        s = str(name).strip()
+    return _clip_display(s, width)
+
+
 def table(columns, rows, limit: int = 25, char_budget: int = 3500):
     """Render a fixed-width monospace table as a Discord code block —
     the staff-board format. `columns` is a list of (header, width) or
@@ -66,6 +117,8 @@ def table(columns, rows, limit: int = 25, char_budget: int = 3500):
     list of value tuples in the same order. Values are flattened
     (newlines and backticks stripped) and cut with an ellipsis when
     they outgrow their column, so every row stays the same width.
+    Widths are DISPLAY columns (wide glyphs count two, combining
+    marks zero), so decorated names cannot break the alignment.
     At most `limit` rows are shown and the block never grows past
     `char_budget` characters. Returns (block, hidden): the code block
     text and the number of rows left out — the caller adds its own
@@ -77,9 +130,9 @@ def table(columns, rows, limit: int = 25, char_budget: int = 3500):
 
     def fmt(value, width, align):
         s = str(value).replace("`", "'").replace("\n", " ").replace("\r", " ")
-        if len(s) > width:
-            s = (s[:width - 1] + "…") if width >= 1 else ""
-        return s.rjust(width) if align == "r" else s.ljust(width)
+        s = _clip_display(s, width)
+        pad = " " * max(0, width - display_width(s))
+        return (pad + s) if align == "r" else (s + pad)
 
     body = "\n".join(["  ".join(fmt(h, w, a) for h, w, a in cols),
                       "  ".join("-" * w for _, w, _ in cols)])

@@ -811,6 +811,21 @@ def main():
           and "Carol + Alice" in line2 and "Divorce" in line2)
     check("family board footer carries the handling commands",
           "/marryusers" in board.footer.text and "/divorceusers" in board.footer.text)
+    cog = Marriage(None)
+    req_ok, err_ok = cog.resolve_marry_request(BG, r1)
+    check("marry request resolves by board number",
+          err_ok is None and req_ok["id"] == r1 and req_ok["user_id"] == 101)
+    _r, err_kind = cog.resolve_marry_request(BG, r2)
+    check("marry request refuses a divorce number", err_kind is not None)
+    _r, err_missing = cog.resolve_marry_request(BG, 999999)
+    check("marry request refuses an unknown number", err_missing is not None)
+    crazy_names = {301: "˗ˏˋ ✘ komi ˣʰ ₊(˶ᵔᵕᵔ˶) + †|¯", 302: "Normal Name"}
+    db.create_family_request(BG, "marriage", 301, 302)
+    board4 = Marriage(None)._board_embed(BG, names={**names, **crazy_names})
+    lines4 = board_lines(board4.description)
+    check("family board survives a decorated name: rows aligned in display width",
+          len({ui.display_width(line) for line in lines4}) == 1 and "komi" in board4.description,
+          str([ui.display_width(line) for line in lines4]))
     long_names = {201: "A" * 40, 202: "B" * 40}
     db.create_family_request(BG, "marriage", 201, 202)
     board2 = Marriage(None)._board_embed(BG, names={**names, **long_names})

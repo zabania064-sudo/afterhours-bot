@@ -357,9 +357,13 @@ class Marriage(commands.Cog):
 
     # ---------- staff board ----------
 
-    # The board's table columns: (header, width). Names ride as plain
-    # text — a monospace table can't hold clickable mentions.
-    _BOARD_COLUMNS = [("ID", 6), ("Couple", 32), ("Type", 8), ("Filed", 10)]
+    # The board's table columns: (header, width), sized for a phone —
+    # the whole table is 47 display columns. Names ride as plain
+    # text, cleaned and clipped (ui.clean_name): a monospace table
+    # can't hold clickable mentions, and decorated names break its
+    # alignment. The request ID is the handle; staff run the
+    # ceremony from it with /marryusers request_id.
+    _BOARD_COLUMNS = [("ID", 6), ("Couple", 17), ("Type", 8), ("Filed", 10)]
 
     async def _display_names(self, guild: discord.Guild, user_ids) -> dict:
         """user_id → display name for board tables. Falls back to the
@@ -379,7 +383,8 @@ class Marriage(commands.Cog):
         embed = ui.embed(
             title="💒 Family Requests — Staff Board",
             description=("Marriage and divorce requests land here. Run the ceremony with "
-                         "**/marryusers**, mediate a divorce with **/divorceusers**."))
+                         "**/marryusers** (the two members, or just the board number via "
+                         "**request_id**), mediate a divorce with **/divorceusers**."))
         if pending is None:
             pending = db.pending_family_requests(guild_id, limit=200)
         names = names or {}
@@ -390,7 +395,8 @@ class Marriage(commands.Cog):
         for r in pending:
             a = names.get(r["user_id"], f"User {r['user_id']}")
             b = names.get(r["partner_id"], f"User {r['partner_id']}")
-            rows.append((f"#{r['id']}", f"{a} + {b}",
+            couple = f"{ui.clean_name(a, 7)} + {ui.clean_name(b, 7)}"
+            rows.append((f"#{r['id']}", couple,
                          "Marriage" if r["kind"] == "marriage" else "Divorce",
                          _date(r["created_at"]) if r["created_at"] else "—"))
         block, hidden = ui.table(self._BOARD_COLUMNS, rows)
@@ -399,7 +405,7 @@ class Marriage(commands.Cog):
         embed.description += "\n\n" + block
         if hidden:
             embed.description += f"\n+{hidden} more pending."
-        embed.set_footer(text="Handle with /marryusers (ceremonies) or /divorceusers <user> (divorces). This board updates itself.")
+        embed.set_footer(text="Handle with /marryusers (members or request_id) or /divorceusers <user> (divorces). This board updates itself.")
         return embed
 
     async def _refresh_board(self, guild: discord.Guild):
@@ -896,13 +902,51 @@ class Marriage(commands.Cog):
         embed = self.marry_request_embed(interaction.guild_id, interaction.user, partner, text, refused)
         await interaction.response.send_message(embed=embed, ephemeral=refused)
 
-    @app_commands.command(name="marryusers", description="Staff: run a wedding ceremony for two members")
-    @app_commands.describe(husband="The husband", wife="The wife", msg="Your ceremony message")
+    def resolve_marry_request(self, guild_id: int, request_id: int):
+        """(request, error): the pending marriage request carrying
+        this board number in this guild. The couple comes off the
+        request itself — the proposer stands as the husband, the
+        partner as the wife (the request records no roles; the
+        ceremony's requirement checks still apply as they land)."""
+        req = db.get_family_request(request_id)
+        if (req is None or req["guild_id"] != guild_id
+                or req["kind"] != "marriage" or req["status"] != "pending"):
+            return None, ("There is no pending marriage request with that "
+                          "number on the board.")
+        return req, None
+
+    @app_commands.command(name="marryusers", description="Staff: run a wedding ceremony (two members, or a board request number)")
+    @app_commands.describe(husband="The husband", wife="The wife",
+                           request_id="Or: the marriage request number from the staff board",
+                           msg="Your ceremony message")
     @app_commands.check(staff_check)
-    async def marryusers(self, interaction: discord.Interaction, husband: discord.Member,
-                         wife: discord.Member, msg: str = ""):
+    async def marryusers(self, interaction: discord.Interaction,
+                         husband: discord.Member | None = None,
+                         wife: discord.Member | None = None,
+                         request_id: int | None = None, msg: str = ""):
         guild = interaction.guild
         guild_id = guild.id
+        if request_id is not None:
+            req, error = self.resolve_marry_request(guild_id, request_id)
+            if error:
+                await interaction.response.send_message(
+                    embed=ui.result(error, refused=True, title="💒 Wedding"), ephemeral=True)
+                return
+            husband = guild.get_member(req["user_id"])
+            wife = guild.get_member(req["partner_id"])
+            if husband is None or wife is None:
+                await interaction.response.send_message(
+                    embed=ui.result("One of them is no longer in this server, so the "
+                                    "ceremony can't run from the board number.",
+                                    refused=True, title="💒 Wedding"),
+                    ephemeral=True)
+                return
+        if husband is None or wife is None:
+            await interaction.response.send_message(
+                embed=ui.result("Pick the husband and the wife, or give the board "
+                                "request number.", refused=True, title="💒 Wedding"),
+                ephemeral=True)
+            return
         if husband.id == wife.id:
             await interaction.response.send_message(
                 embed=ui.result("The husband and wife have to be two different people.", refused=True),

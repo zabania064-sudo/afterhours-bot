@@ -247,7 +247,6 @@ class Admin(commands.Cog):
                         notifications: discord.TextChannel | None = None):
         await interaction.response.defer(ephemeral=True)
         guild = interaction.guild
-        channel = channel or interaction.channel
         done, attention = [], []
 
         # 1. Rank roles: created/fixed, colors set, block parked.
@@ -271,18 +270,44 @@ class Admin(commands.Cog):
                              "it cannot assign them — drag the bot's role above the "
                              "rank block in Server Settings → Roles.")
 
-        # 2. Staff channel + both boards reposted fresh there.
-        db.set_override(guild.id, "staff_channel_id", str(channel.id))
-        db.clear_override(guild.id, "board_message_id")
-        db.clear_override(guild.id, "family_board_message_id")
+        # 2. Staff channel + both boards. The boards move ONLY when a
+        # channel is named outright: re-running /setup anywhere else
+        # (say, just to set the notification channel) refreshes the
+        # boards where they already live instead of dragging them
+        # along and leaving stale copies behind.
+        overrides_now = db.get_overrides(guild.id)
+        existing_id = overrides_now.get("staff_channel_id")
+        if channel is not None:
+            staff_channel = channel
+        elif existing_id and guild.get_channel(int(existing_id)) is not None:
+            staff_channel = guild.get_channel(int(existing_id))
+        else:
+            staff_channel = interaction.channel
+        moved = bool(existing_id) and int(existing_id) != staff_channel.id
+        if moved:
+            old_channel = guild.get_channel(int(existing_id))
+            if old_channel is not None:
+                for key in ("board_message_id", "family_board_message_id"):
+                    old_msg_id = overrides_now.get(key)
+                    if old_msg_id and old_msg_id.isdigit():
+                        try:
+                            stale = await old_channel.fetch_message(int(old_msg_id))
+                            await stale.delete()
+                        except discord.HTTPException:
+                            pass
+            db.clear_override(guild.id, "board_message_id")
+            db.clear_override(guild.id, "family_board_message_id")
+        db.set_override(guild.id, "staff_channel_id", str(staff_channel.id))
         shop = self.bot.get_cog("Shop")
         if shop is not None:
             await shop._refresh_board(guild)
         marriage = self.bot.get_cog("Marriage")
         if marriage is not None:
             await marriage._refresh_board(guild)
-        done.append(("📌 Staff channel", f"{channel.mention} — shop board and "
-                                         "family board are live there"))
+        done.append(("📌 Staff channel", f"{staff_channel.mention} — shop board and "
+                                         "family board are live there"
+                                         + (" (moved here; the old copies were deleted)"
+                                            if moved else "")))
 
         # 2b. Notification channel: every bot announcement that is not
         # marriage/family lands there when one is named. Level-ups use

@@ -774,6 +774,15 @@ def main():
           len({len(line) for line in tlines}) == 1 and hidden == 0, str([len(line) for line in tlines]))
     check("table truncates overlong values with an ellipsis", "…" in block and "longvalue" not in block)
     check("table right-aligns numeric columns", tlines[2].endswith("42"))
+    crazy = "˗ˏˋ ✘ komi ˣʰ ₊(˶ᵔᵕᵔ˶) + †|¯"
+    block_c, _ = ui.table([("Name", 10)], [(crazy,), ("Bob",)])
+    clines = block_c.strip("`").strip("\n").split("\n")
+    check("table rows stay aligned in display width with a decorated name",
+          len({ui.display_width(line) for line in clines}) == 1,
+          str([ui.display_width(line) for line in clines]))
+    check("clean_name strips symbol soup and keeps the readable core",
+          "komi" in ui.clean_name(crazy, 12) and "✘" not in ui.clean_name(crazy, 12)
+          and ui.display_width(ui.clean_name(crazy, 12)) <= 12)
     block30, hidden30 = ui.table([("A", 5)], [(f"r{i}",) for i in range(30)])
     check("table caps at 25 rows and counts the hidden rest",
           hidden30 == 5 and len(block30.strip("`").strip("\n").split("\n")) == 27)
