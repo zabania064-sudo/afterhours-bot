@@ -16,7 +16,8 @@ from pathlib import Path
 
 import discord
 from discord import app_commands
-from discord.ext import commands
+from discord.ext import commands, tasks
+from zoneinfo import ZoneInfo
 
 from core import db, ui
 from core import rpg as rpg_logic
@@ -734,6 +735,12 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         super().__init__()
         self.bot = bot
 
+    async def cog_load(self):
+        self._king_event_loop.start()
+
+    def cog_unload(self):
+        self._king_event_loop.cancel()
+
     # ---------- Amendment J: the RPG channel + the Adventurer role ----------
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
@@ -786,8 +793,20 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         economy values keep coming from rpg_logic's shipped tables."""
         return cfg_for(guild_id)["rpg"]
 
+    def _king_phase_today(self, guild_id: int) -> str:
+        """The King's calendar phase for this guild, on the same
+        local date the rest of the cog runs on. The attack's clock
+        time is Manila's; the phase is the world's, and it is the
+        same for every guild until one of them purges him."""
+        purged = db.rpg_server_get(guild_id, "dk_first_clear") is not None
+        return rpg_logic.king_phase(datetime.date.today(), purged)
+
     def _market(self, guild_id: int) -> dict:
         market_cfg = self._rcfg(guild_id)["market"]
+        if self._king_phase_today(guild_id) == "omen":
+            # The omen week: the market swings hard (Amendment F).
+            return rpg_logic.market_today(swing_min=rpg_logic.OMEN_SWING[0],
+                                          swing_max=rpg_logic.OMEN_SWING[1])
         return rpg_logic.market_today(swing_min=market_cfg["swing_min"],
                                       swing_max=market_cfg["swing_max"])
 
@@ -987,6 +1006,180 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         if db.rpg_server_get(guild_id, "opening_done"):
             return "open_gate"
         return "opening"
+
+    # ---------- the attack event: omen, waves, withdrawal (Amendments F/G/I/J) ----------
+
+    WAVE_LINES = [
+        "The ground opens beneath the town, and he comes with the dark.",
+        "He comes again, closer. The hall's candles lean away from the doors.",
+        "Halfway through his anger now, and the strikes have stopped pretending to be weather.",
+        "The fourth wave. The guild hall is a triage of the lucky.",
+        "The last wave. Whatever is still standing, he means to finish.",
+    ]
+
+    def _strike_wave(self, guild_id: int, wave: int, rng):
+        """Resolve one attack wave against every adventurer in the
+        guild. Returns (fallen, stats): fallen maps user_id ->
+        [(char_id, class_id, cause)] for the players who lost
+        someone; the deaths are written as they land (died_at
+        stamps, so a later wave cannot strike the already dead).
+        Pure bookkeeping — the caller posts the news."""
+        now = _now()
+        fury = self._fury(guild_id)
+        plans = {}
+        standing = 0
+        for user_id in db.rpg_players(guild_id):
+            self._revive_due(guild_id, user_id)
+            main = db.rpg_main_character(guild_id, user_id)
+            if main is None:
+                continue
+            slots = rpg_logic.party_slots(main["level"])
+            party_map = db.rpg_get_party(guild_id, user_id)
+            rows = [main]
+            for slot in (2, 3):
+                if slot <= slots and slot in party_map:
+                    row = db.rpg_get_character(party_map[slot])
+                    if row is not None:
+                        rows.append(row)
+            alive = [r for r in rows if not r["died_at"]]
+            if not alive:
+                continue
+            standing += 1
+            take = rpg_logic.strike_outcome(rng, wave, fury)
+            if take == 0:
+                continue
+            victims = alive if take < 0 else rng.sample(
+                alive, min(take, len(alive)))
+            plans[user_id] = (victims, len(alive))
+        total = sum(len(v) for v, _ in plans.values())
+        causes = iter(rpg_logic.king_death_causes(rng, total)) if total else iter(())
+        fallen = {}
+        for user_id, (victims, _) in plans.items():
+            entries = []
+            for row in victims:
+                db.rpg_update_character(row["id"], hp=0.0, hp_at=now, died_at=now)
+                entries.append((row["id"], row["class_id"], next(causes)))
+            fallen[user_id] = entries
+        # A wipe: everyone who stood was struck, and no one who was
+        # struck kept a single character standing.
+        wiped = bool(plans) and standing == len(plans) and all(
+            len(victims) == alive_count
+            for victims, alive_count in plans.values())
+        stats = {"players_hit": len(plans), "deaths": total,
+                 "standing": standing, "wiped": wiped}
+        return fallen, stats
+
+    async def _post_wave(self, guild, channel, wave: int, fallen, stats) -> None:
+        """One wave's news in the RPG channel: the wave message (the
+        Adventurer role is pinged on the first wave only), then one
+        death card per victim, player mentioned, corpse sprites
+        attached (Amendments I + J)."""
+        role_id = cfg_for(guild.id).get("rpg_role_id")
+        role = guild.get_role(role_id) if role_id else None
+        if stats["deaths"] == 0:
+            report = "The wave breaks over the guild, and no one falls. This time."
+        elif stats["wiped"]:
+            report = (f"**{stats['deaths']}** adventurers fall, and every party in "
+                      "the guild is down. The server stands wiped.")
+        else:
+            report = (f"**{stats['deaths']}** adventurer"
+                      f"{'s' if stats['deaths'] != 1 else ''} fall.")
+            if stats["players_hit"] > 1:
+                report = (report[:-1]
+                          + f" across {stats['players_hit']} parties.")
+        embed = ui.embed(title=f"☽ The Demon King strikes — wave {wave} of 5",
+                         description=f"{self.WAVE_LINES[wave - 1]}\n\n{report}",
+                         color=ui.ERROR)
+        try:
+            await channel.send(content=role.mention if (wave == 1 and role) else None,
+                               embed=embed)
+        except discord.HTTPException:
+            pass
+        for user_id, entries in fallen.items():
+            member = guild.get_member(user_id)
+            lines, files = [], []
+            for char_id, class_id, cause in entries:
+                row = db.rpg_get_character(char_id)
+                name = _char_name(row, member.display_name if member else None)
+                lines.append(f"☠ **{name}** {cause}\n"
+                             f"*Slain by the Demon King. They return in "
+                             f"{_remaining(rpg_logic.RESURRECT_SECONDS)}.*")
+                fname = f"{class_id}_corpse.png"
+                files.append(discord.File(ASSETS / fname, filename=fname))
+            card = ui.embed(title="☽ The wave found you",
+                            description="\n\n".join(lines)[:4000], color=ui.ERROR)
+            if files:
+                card.set_image(url=f"attachment://{files[0].filename}")
+            try:
+                await channel.send(content=member.mention if member else None,
+                                   embed=card, files=files)
+            except discord.HTTPException:
+                pass
+
+    @tasks.loop(minutes=1)
+    async def _king_event_loop(self):
+        now_m = datetime.datetime.now(ZoneInfo("Asia/Manila"))
+        day = now_m.date()
+        for guild in list(self.bot.guilds):
+            try:
+                await self._king_event_tick(guild, day, now_m)
+            except Exception:
+                import traceback
+                traceback.print_exc()
+
+    @_king_event_loop.before_loop
+    async def _king_event_wait(self):
+        await self.bot.wait_until_ready()
+
+    async def _king_event_tick(self, guild, day, now_m) -> None:
+        """One scheduler pass for one guild. Everything lands in the
+        RPG channel (Amendment J); a guild with none set simply does
+        not hold the event. Every firing is marked in rpg_server
+        BEFORE it posts, so a restart can never double-fire a wave —
+        a lost message is the cheap failure, a doubled one is not."""
+        channel_id = cfg_for(guild.id).get("rpg_channel_id")
+        if not channel_id:
+            return
+        channel = guild.get_channel(channel_id)
+        if channel is None:
+            return
+        purged = db.rpg_server_get(guild.id, "dk_first_clear") is not None
+        phase = rpg_logic.king_phase(day, purged)
+        if phase == "omen":
+            omen_start = rpg_logic.next_attack_day(day) - datetime.timedelta(days=7)
+            key = f"omen:{omen_start.isoformat()}"
+            if db.rpg_server_get(guild.id, key) is None:
+                db.rpg_server_set(guild.id, key, "1")
+                await channel.send(embed=ui.embed(
+                    title="☽ An omen week",
+                    description=("The market has gone strange, and the monsters on "
+                                 "the board are wrong: stronger than they should "
+                                 "be, and carrying more than they should. The "
+                                 "guild has a word for a week like this, and the "
+                                 "word is a warning. He is coming."),
+                    color=ui.ERROR))
+            return
+        if phase != "attack":
+            return
+        minutes = now_m.hour * 60 + now_m.minute
+        start = rpg_logic.ATTACK_HOUR_MANILA * 60
+        for wave in range(1, rpg_logic.ATTACK_WAVES + 1):
+            key = f"attack:{day.isoformat()}:w{wave}"
+            if minutes >= start + (wave - 1) * 2 \
+                    and db.rpg_server_get(guild.id, key) is None:
+                db.rpg_server_set(guild.id, key, "1")
+                fallen, stats = self._strike_wave(guild.id, wave, random.Random())
+                await self._post_wave(guild, channel, wave, fallen, stats)
+        close_key = f"attack:{day.isoformat()}:closed"
+        if minutes >= start + 2 * rpg_logic.ATTACK_WAVES \
+                and db.rpg_server_get(guild.id, close_key) is None:
+            db.rpg_server_set(guild.id, close_key, "1")
+            role_id = cfg_for(guild.id).get("rpg_role_id")
+            role = guild.get_role(role_id) if role_id else None
+            content = "The Demon King has returned to his realm."
+            if role is not None:
+                content = f"{role.mention}\n{content}"
+            await channel.send(content=content)
 
     def grant_exp(self, guild_id: int, user_id: int, fighters, amount: int) -> list[str]:
         """Give every fighter the same EXP, with the worn title's EXP
@@ -1330,8 +1523,16 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         rng = random.Random()
         batch = _active_batch(guild_id)
         size = rng.randint(spec["size"][0], spec["size"][1])
-        enemies = [rpg_battle.enemy_combatant(rpg_logic.enemy_for(batch, rng.choice(spec["slots"])))
-                   for _ in range(size)]
+        specs = [rpg_logic.enemy_for(batch, rng.choice(spec["slots"]))
+                 for _ in range(size)]
+        omen = self._king_phase_today(guild_id) == "omen"
+        if omen:
+            # Omen week: the monsters spawn wrong — stronger, and
+            # (in the win branch below) richer (Amendment F).
+            mult = rpg_logic.omen_stat_multiplier(self._fury(guild_id))
+            specs = [dict(e, hp=round(e["hp"] * mult), atk=round(e["atk"] * mult))
+                     for e in specs]
+        enemies = [rpg_battle.enemy_combatant(e) for e in specs]
         result = rpg_battle.run_battle([f["combatant"] for f in fighters], enemies, rng)
         if result["winner"] == "party":
             faces = rpg_logic.quest_win_faces(
@@ -1347,6 +1548,8 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         if result["winner"] == "party":
             payout = int(round(rng.randint(spec["pay"][0], spec["pay"][1])
                                * self._market(guild_id)["index"]))
+            if omen:
+                payout = int(round(payout * rpg_logic.OMEN_PAY_MULTIPLIER))
             db.add_wallet(guild_id, user_id, payout, earned=True)
             db.rpg_set_quest_losses(guild_id, user_id, rank, 0)
             level_lines = self.grant_exp(guild_id, user_id, fighters, spec["exp"])
@@ -1364,6 +1567,9 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
             title = f"✦ QUEST FAILED — RANK {rank}"
         embed = self._battle_embed(title, result, fighters, rewards)
         embed.description = f"Your party faced: **{enemy_names}**."
+        if omen:
+            embed.description += (" The monsters are wrong this week — stronger "
+                                  "than they should be, and richer.")
         deaths = self._roll_deaths(guild_id, user_id, fighters, result, rng,
                                    result["enemies"][0]["name"])
         if deaths:
@@ -1506,7 +1712,11 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         if state["diary_owned"]:
             snap = self.diary_snapshot(guild_id, user_id)
             sealed = sum(1 for done in rpg_logic.gate_status(snap).values() if done)
-        return rpg_logic.guild_hall_for(datetime.date.today(), sealed)
+        # While the King is loose there are no more clerk days.
+        loose = (datetime.date.today() >= rpg_logic.BREAKOUT_DAY
+                 and db.rpg_server_get(guild_id, "dk_first_clear") is None)
+        return rpg_logic.guild_hall_for(datetime.date.today(), sealed,
+                                        master_only=loose)
 
     def registration_embed(self) -> discord.Embed:
         """The one-time welcome a new adventurer gets after picking a

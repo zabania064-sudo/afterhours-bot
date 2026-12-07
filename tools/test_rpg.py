@@ -731,6 +731,69 @@ def main():
     check("the empty desk line never names the King",
           "Demon King" not in rpg.EMPTY_DESK_LINE)
 
+    # ---- Amendments F/G/I/J: the King's calendar and his waves ----
+    print("== the attack calendar ==")
+    D = datetime.date
+    check("attack days land on the 1st of every second month from the breakout",
+          rpg.is_attack_day(D(2027, 2, 1)) and rpg.is_attack_day(D(2027, 4, 1))
+          and rpg.is_attack_day(D(2028, 2, 1)) and not rpg.is_attack_day(D(2027, 3, 1))
+          and not rpg.is_attack_day(D(2027, 2, 2)) and not rpg.is_attack_day(D(2026, 2, 1)))
+    check("the next attack day resolves across the cycle",
+          rpg.next_attack_day(D(2027, 1, 20)) == D(2027, 2, 1)
+          and rpg.next_attack_day(D(2027, 2, 1)) == D(2027, 2, 1)
+          and rpg.next_attack_day(D(2027, 2, 2)) == D(2027, 4, 1))
+    check("the phases walk sealed -> omen -> attack -> loose, and purge ends it",
+          rpg.king_phase(D(2027, 1, 24), False) == "sealed"
+          and rpg.king_phase(D(2027, 1, 25), False) == "omen"
+          and rpg.king_phase(D(2027, 1, 31), False) == "omen"
+          and rpg.king_phase(D(2027, 2, 1), False) == "attack"
+          and rpg.king_phase(D(2027, 2, 2), False) == "loose"
+          and rpg.king_phase(D(2027, 3, 24), False) == "loose"
+          and rpg.king_phase(D(2027, 3, 25), False) == "omen"
+          and rpg.king_phase(D(2027, 2, 1), True) == "purged")
+    check("omen monsters scale with Fury, from 1.3x to 1.7x",
+          approx(rpg.omen_stat_multiplier(0), 1.3)
+          and approx(rpg.omen_stat_multiplier(5), 1.7))
+    calm = [rpg.strike_outcome(random.Random(1000 + i), 1, 0) for i in range(400)]
+    storm = [rpg.strike_outcome(random.Random(2000 + i), 5, 5) for i in range(400)]
+    check("wave outcomes stay inside {0, 1, 2, all}",
+          all(o in (0, 1, 2, -1) for o in calm + storm))
+    check("a calm first wave spares most parties; a furious fifth does not",
+          calm.count(0) / len(calm) > 0.55 and storm.count(0) / len(storm) < 0.25)
+    check("corpse sprites exist for all three classes",
+          all((Path(__file__).resolve().parent.parent / "assets" / f"{c}_corpse.png").exists()
+              for c in ("warrior", "assassin", "mage")))
+    G3 = 333
+    db.rpg_create_character(G3, A, "main", "warrior", "common", 120.0, is_main=True)
+    db.rpg_create_character(G3, B, "main", "mage", "common", 85.0, is_main=True)
+
+    class WaveRng:
+        """Every roll lands in the heaviest bucket: the wave takes all."""
+
+        def uniform(self, lo, hi):
+            return hi - 0.001
+
+        def sample(self, seq, k):
+            return list(seq[:k])
+
+        def shuffle(self, seq):
+            pass
+
+        def choice(self, seq):
+            return seq[0]
+
+    fallen, stats = cog._strike_wave(G3, 5, WaveRng())
+    check("a heaviest wave fells every standing party, causes attached",
+          stats["deaths"] == 2 and stats["wiped"] and set(fallen) == {A, B}
+          and all(len(entries) == 1 and entries[0][2] in rpg.KING_DEATH_CAUSES
+                  for entries in fallen.values()))
+    check("the struck mains are dead in the store",
+          db.rpg_main_character(G3, A)["died_at"] > 0
+          and db.rpg_main_character(G3, B)["died_at"] > 0)
+    fallen2, stats2 = cog._strike_wave(G3, 5, WaveRng())
+    check("a later wave cannot strike the already dead",
+          stats2["deaths"] == 0 and fallen2 == {})
+
     print(f"\nALL {len(PASS)} CHECKS PASSED")
 
 

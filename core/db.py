@@ -1679,6 +1679,18 @@ def rpg_get_titles(guild_id: int, user_id: int) -> list[str]:
         return [r["title_id"] for r in rows]
 
 
+def rpg_players(guild_id: int) -> list[int]:
+    """Every user id holding at least one RPG character in a guild —
+    the population the King's waves roll against."""
+    conn = _connect()
+    with _lock:
+        rows = conn.execute(
+            "SELECT DISTINCT user_id FROM rpg_characters WHERE guild_id = ?",
+            (guild_id,),
+        ).fetchall()
+        return [row["user_id"] for row in rows]
+
+
 def rpg_close_all_windows(guild_id: int) -> None:
     """End every open challenge window and lockout in a guild: the
     purge closes all gates' clocks at once (Amendment E), and the

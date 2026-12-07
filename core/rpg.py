@@ -187,6 +187,86 @@ def window_status(window_start: float, lockout_until: float,
     return "ready", 0.0
 
 
+# ---------- the King's calendar (Amendments E + F) ----------
+
+# The outer seal fails when the undead month opens: 2027-02-01.
+# From that day he attacks every two months (2027-02-01, 04-01,
+# 06-01, ...), each attack preceded by its 7-day omen week, until
+# the first purge ends the cycle for good. The attack itself lands
+# at 20:00 Asia/Manila on the attack day: five waves, two minutes
+# apart, then he withdraws on his own.
+BREAKOUT_DAY = datetime.date(2027, 2, 1)
+ATTACK_HOUR_MANILA = 20
+ATTACK_WAVES = 5
+
+# The omen week is a juiced, dangerous week, not a debuff: the
+# market swings wide, monsters spawn stronger, and quests pay half
+# again as much. Fury deepens the monsters further.
+OMEN_SWING = (0.5, 1.9)
+OMEN_PAY_MULTIPLIER = 1.5
+
+
+def is_attack_day(day: datetime.date) -> bool:
+    """The 1st of every second month from the breakout, forever."""
+    months = (day.year - BREAKOUT_DAY.year) * 12 + (day.month - BREAKOUT_DAY.month)
+    return day.day == 1 and months >= 0 and months % 2 == 0
+
+
+def next_attack_day(day: datetime.date) -> datetime.date:
+    """The first attack day on or after `day`."""
+    year, month = day.year, day.month
+    for _ in range(26):
+        months = (year - BREAKOUT_DAY.year) * 12 + (month - BREAKOUT_DAY.month)
+        if months >= 0 and months % 2 == 0:
+            candidate = datetime.date(year, month, 1)
+            if candidate >= day:
+                return candidate
+        month += 1
+        if month == 13:
+            year, month = year + 1, 1
+    raise AssertionError("no attack day within two years")
+
+
+def king_phase(day: datetime.date, purged: bool) -> str:
+    """Where the world stands on `day`: "purged" (the farm era),
+    "attack" (an attack day), "omen" (the 7 days before an attack),
+    "loose" (he is out, between events), or "sealed" (before the
+    breakout, outside the first omen)."""
+    if purged:
+        return "purged"
+    if is_attack_day(day):
+        return "attack"
+    upcoming = next_attack_day(day)
+    if (upcoming - day).days <= 7:
+        return "omen"
+    return "loose" if day >= BREAKOUT_DAY else "sealed"
+
+
+def omen_stat_multiplier(fury: int) -> float:
+    """How much stronger omen-week monsters spawn, Fury included."""
+    return 1.3 + 0.08 * max(0, min(FURY_MAX, fury))
+
+
+def strike_outcome(rng, wave: int, fury: int) -> int:
+    """How many of one player's party a wave takes: 0, 1, 2, or
+    ALL (-1). Later waves and Fury push the weights heavier, until
+    a full server wipe is honestly possible by wave 5. A player
+    with no one left standing cannot be struck further — the dead
+    are already dead."""
+    zero = max(5, 70 - 12 * (wave - 1) - 6 * fury)
+    one = 22
+    two = 6 + 4 * (wave - 1) + 2 * fury
+    everyone = 2 + 4 * (wave - 1) + 3 * fury
+    roll = rng.uniform(0, zero + one + two + everyone)
+    if roll < zero:
+        return 0
+    if roll < zero + one:
+        return 1
+    if roll < zero + one + two:
+        return 2
+    return -1
+
+
 def quest_death_cause(rng, enemy_name: str) -> str:
     """One quest-pool cause with the killer's name filled in."""
     return rng.choice(QUEST_DEATH_CAUSES).format(enemy=enemy_name)
@@ -685,18 +765,20 @@ def guild_hall_stage(when: datetime.date | datetime.datetime | None = None) -> i
     return min(batch_for(when), 3)
 
 
-def guild_hall_for(day: datetime.date, sealed_count: int | None = None
-                   ) -> tuple[str, str, str]:
+def guild_hall_for(day: datetime.date, sealed_count: int | None = None,
+                   master_only: bool = False) -> tuple[str, str, str]:
     """(speaker, portrait, line) for the Guild Hall card on a day.
     Speaker and line are seeded by the date, so restarts cannot
     reroll who is on duty: the master most days, the clerk on about
     a third. A diary owner always finds the master waiting, and his
-    line reads how much of their book has already turned to runes."""
+    line reads how much of their book has already turned to runes.
+    Once the King is loose there are no more clerk days: master_only
+    keeps the master at the desk for every visitor."""
     rng = random.Random(day.toordinal())
     stage = guild_hall_stage(day)
     if sealed_count is not None:
         return ("guildmaster", GUILD_HALL_PORTRAITS["guildmaster"],
                 guild_master_progress_line(sealed_count))
-    speaker = "guildmaster" if rng.random() < 0.7 else "clerk"
+    speaker = "guildmaster" if (master_only or rng.random() < 0.7) else "clerk"
     pool = GUILD_MASTER_LINES[stage] if speaker == "guildmaster" else CLERK_LINES[stage]
     return speaker, GUILD_HALL_PORTRAITS[speaker], rng.choice(pool)
