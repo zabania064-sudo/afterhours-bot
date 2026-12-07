@@ -235,6 +235,8 @@ def main():
           family.remarry_cooldown_left(G, H3) == 0 and family.remarry_cooldown_left(G, W3) == 0)
     check("marryusers gate opens after the cooldown",
           cog._cooldown_refusal(G, member(H3, "ExHusband"), member(W3, "ExWife")) is None)
+    set_user(H3, level=10, bank=15000)  # the requirements gate: both must qualify
+    set_user(5092, level=10, bank=5000)
     text, refused = asyncio.run(cog.file_marry_request(
         fake_guild, member(H3, "ExHusband"), member(5092, "NewPartner")))
     check("marryrequest files again after the cooldown", not refused and "filed" in text, text)
@@ -326,6 +328,8 @@ def main():
     fake_guild = SimpleNamespace(id=G)
     H9, W9 = 7201, 7202
     db.add_ring(G, H9)
+    set_user(H9, level=10, bank=15000)  # the requirements gate: both must qualify
+    set_user(W9, level=10, bank=5000)
     text, refused = asyncio.run(cog.file_marry_request(
         fake_guild, member(H9, "Filer"), member(W9, "Partner")))
     box = cog.marry_request_embed(G, member(H9, "Filer"), member(W9, "Partner"), text, refused)
@@ -804,18 +808,18 @@ def main():
           and "Filed" in lines[0] and set(lines[1]) <= {"-", " "})
     check("family board rows are all one width (aligned columns)",
           len({len(line) for line in lines}) == 1, str([len(line) for line in lines]))
-    line1 = next(line for line in lines if line.startswith(f"#{r1}"))
-    line2 = next(line for line in lines if line.startswith(f"#{r2}"))
+    line1 = next(line for line in lines if line.startswith("#1"))
+    line2 = next(line for line in lines if line.startswith("#2"))
     check("family board shows couples, types and filed dates",
           "Alice + Bob" in line1 and "Marriage" in line1 and _date(rows[r1]["created_at"]) in line1
           and "Carol + Alice" in line2 and "Divorce" in line2)
     check("family board footer carries the handling commands",
           "/marryusers" in board.footer.text and "/divorceusers" in board.footer.text)
     cog = Marriage(None)
-    req_ok, err_ok = cog.resolve_marry_request(BG, r1)
+    req_ok, err_ok = cog.resolve_marry_request(BG, 1)
     check("marry request resolves by board number",
           err_ok is None and req_ok["id"] == r1 and req_ok["user_id"] == 101)
-    _r, err_kind = cog.resolve_marry_request(BG, r2)
+    _r, err_kind = cog.resolve_marry_request(BG, 2)
     check("marry request refuses a divorce number", err_kind is not None)
     _r, err_missing = cog.resolve_marry_request(BG, 999999)
     check("marry request refuses an unknown number", err_missing is not None)
@@ -826,6 +830,23 @@ def main():
     check("family board survives a decorated name: rows aligned in display width",
           len({ui.display_width(line) for line in lines4}) == 1 and "komi" in board4.description,
           str([ui.display_width(line) for line in lines4]))
+    BG4 = 987654
+    q1 = db.create_family_request(BG4, "marriage", 401, 402)
+    q2 = db.create_family_request(BG4, "divorce", 403, 404)
+    board5 = Marriage(None)._board_embed(BG4, names={401: "A", 402: "B", 403: "C", 404: "D"})
+    lines5 = board_lines(board5.description)
+    check("board numbers its rows from 1 in filing order",
+          lines5[2].startswith("#1") and lines5[3].startswith("#2"))
+    db.set_family_request_status(q1, "done")
+    db.set_family_request_status(q2, "done")
+    q3 = db.create_family_request(BG4, "marriage", 405, 406)
+    board6 = Marriage(None)._board_embed(BG4, names={405: "E", 406: "F"})
+    lines6 = board_lines(board6.description)
+    check("an emptied board starts numbering at 1 again",
+          len(lines6) == 3 and lines6[2].startswith("#1"))
+    req6, err6 = Marriage(None).resolve_marry_request(BG4, 1)
+    check("the restarted #1 resolves to the new request",
+          err6 is None and req6["id"] == q3)
     long_names = {201: "A" * 40, 202: "B" * 40}
     db.create_family_request(BG, "marriage", 201, 202)
     board2 = Marriage(None)._board_embed(BG, names={**names, **long_names})
@@ -924,9 +945,30 @@ def main():
     check("the blocked proposal filed nothing",
           db.find_pending_family_request(G, "marriage", CM, CT) is None)
 
+    print("== requirements gate: an unready couple never reaches the board ==")
+    GQ, GR = 7591, 7592
+    db.add_ring(G, GQ)
+    text, refused = asyncio.run(cog.file_marry_request(
+        fake_guild, member(GQ, "Hopeful"), member(GR, "Partner")))
+    check("filing below the requirements is refused, naming what is missing",
+          refused and "Not filed" in text and "level" in text, text)
+    check("the refused filing never reached the board",
+          db.find_pending_family_request(G, "marriage", GQ, GR) is None)
+    check("the proposer's ring stayed put", family.ring_count(G, GQ) == 1)
+    set_user(GQ, level=10, bank=15000)
+    set_user(GR, level=10, bank=5000)
+    text, refused = asyncio.run(cog.file_marry_request(
+        fake_guild, member(GQ, "Hopeful"), member(GR, "Partner")))
+    check("the same couple files once the requirements are met",
+          not refused and "Marriage request #" in text, text)
+    filed = db.find_pending_family_request(G, "marriage", GQ, GR)
+    db.set_family_request_status(filed["id"], "done")  # keep the queue clean
+
     print("== wedding ring: filing gifts it, labeled; a failed ceremony returns it ==")
     PP, PQ = 7531, 7532
     db.add_ring(G, PP)
+    set_user(PP, level=10, bank=15000)  # the requirements gate: both must qualify
+    set_user(PQ, level=10, bank=5000)
     text, refused = asyncio.run(cog.file_marry_request(
         fake_guild, member(PP, "Proposer"), member(PQ, "Proposed")))
     check("a ringed proposal files", not refused and "filed" in text, text)
@@ -967,6 +1009,8 @@ def main():
     print("== wedding ring: the Decline button hands it back too ==")
     DP, DQ = 7551, 7552
     db.add_ring(G, DP)
+    set_user(DP, level=10, bank=15000)  # the requirements gate: both must qualify
+    set_user(DQ, level=10, bank=5000)
     text, refused = asyncio.run(cog.file_marry_request(
         fake_guild, member(DP, "Proposer"), member(DQ, "Proposed")))
     check("the second couple's proposal files", not refused, text)
@@ -995,6 +1039,8 @@ def main():
 
     print("== wedding ring: provenance follows the current giver ==")
     PR = 7544
+    set_user(PQ, bank=15000)  # proposing now: the gate reads the proposer as husband
+    set_user(PR, level=10, bank=5000)
     text, refused = asyncio.run(cog.file_marry_request(
         fake_guild, member(PQ, "Proposed"), member(PR, "Third")))
     check("a gifted ring can be proposed with", not refused, text)
@@ -1033,6 +1079,8 @@ def main():
     check("file_marry_request takes no ring tier anymore",
           "ring_tier" not in inspect.signature(cog.file_marry_request).parameters)
     TP, TQ = 7561, 7562
+    set_user(TP, level=10, bank=15000)  # the requirements gate: both must qualify
+    set_user(TQ, level=10, bank=5000)
     db.add_ring(G, TP, tier="ring_ivory_pearl")
     db.add_ring(G, TP, tier="ring_red_ruby")
     text, refused = asyncio.run(cog.file_marry_request(

@@ -1123,6 +1123,17 @@ def pending_family_requests(guild_id: int, limit: int = 50) -> list[sqlite3.Row]
         ).fetchall()
 
 
+def family_board_number(guild_id: int, request_id: int) -> int | None:
+    """The number the staff board shows for a pending family request:
+    its 1-based position in the guild's pending queue, in filing
+    order. The queue renumbers itself — when the board empties, the
+    next request filed is #1 again. None when it is not pending."""
+    for pos, row in enumerate(pending_family_requests(guild_id, limit=1000), 1):
+        if row["id"] == request_id:
+            return pos
+    return None
+
+
 def find_pending_family_request(guild_id: int, kind: str, a: int, b: int) -> sqlite3.Row | None:
     """A pending request of this kind between these two users, either
     direction — the duplicate guard for the board."""

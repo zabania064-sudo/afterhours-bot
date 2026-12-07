@@ -392,11 +392,11 @@ class Marriage(commands.Cog):
             embed.add_field(name="Queue", value="No family requests waiting.", inline=False)
             return embed
         rows = []
-        for r in pending:
+        for pos, r in enumerate(pending, 1):
             a = names.get(r["user_id"], f"User {r['user_id']}")
             b = names.get(r["partner_id"], f"User {r['partner_id']}")
             couple = f"{ui.clean_name(a, 7)} + {ui.clean_name(b, 7)}"
-            rows.append((f"#{r['id']}", couple,
+            rows.append((f"#{pos}", couple,
                          "Marriage" if r["kind"] == "marriage" else "Divorce",
                          _date(r["created_at"]) if r["created_at"] else "—"))
         block, hidden = ui.table(self._BOARD_COLUMNS, rows)
@@ -505,7 +505,8 @@ class Marriage(commands.Cog):
         if text.startswith("🚫"):
             return self._cheating_text_embed(text)
         req = db.find_pending_family_request(guild_id, "marriage", requester.id, partner.id)
-        title = f"💍 Marriage request #{req['id']} filed" if req else "💍 Marriage request filed"
+        num = db.family_board_number(guild_id, req["id"]) if req else None
+        title = f"💍 Marriage request #{num} filed" if num else "💍 Marriage request filed"
         embed = ui.embed(title=title)
         embed.add_field(name="Couple", value=f"{requester.mention} + {partner.mention}", inline=False)
         embed.add_field(name="Requirements",
@@ -531,7 +532,8 @@ class Marriage(commands.Cog):
         spouse_id = family.spouse_of(marriage, requester.id) if marriage else None
         req = (db.find_pending_family_request(guild_id, "divorce", requester.id, spouse_id)
                if spouse_id else None)
-        title = f"💔 Divorce request #{req['id']} filed" if req else "💔 Divorce request filed"
+        num = db.family_board_number(guild_id, req["id"]) if req else None
+        title = f"💔 Divorce request #{num} filed" if num else "💔 Divorce request filed"
         embed = ui.embed(title=title)
         embed.add_field(name="Couple", value=f"{requester.mention} & <@{spouse_id}>", inline=False)
         embed.add_field(name="Cost",
@@ -593,6 +595,17 @@ class Marriage(commands.Cog):
                         f"Divorced partners can only remarry once the wait is over."), True
         if db.find_pending_family_request(guild_id, "marriage", requester.id, partner.id):
             return "There's already a marriage request open for you two — a mod will pick it up.", True
+        # The requirements gate: a couple that does not meet the
+        # marriage requirements never reaches the board. The proposer
+        # hears what is missing instead — privately, since the slash
+        # handler sends refusals ephemerally — and no ring moves.
+        # Checked with the proposer standing as the husband, the same
+        # convention the board ceremony uses.
+        problems = family.check_marry(guild_id, requester.id, partner.id)
+        if problems:
+            return ("💍 **Not filed** — you two don't meet the marriage requirements "
+                    "yet, so nothing went to the board:\n"
+                    + "\n".join(f"• {p}" for p in problems)), True
         req_id = db.create_family_request(guild_id, "marriage", requester.id, partner.id)
         # Filing IS the proposal: one of the proposer's rings moves to
         # the partner right now, labeled with the proposer. It settles
@@ -602,7 +615,8 @@ class Marriage(commands.Cog):
         req_row = db.get_family_request(req_id)
         ring = db.get_ring(req_row["ring_id"]) if req_row is not None else None
         ring_name = family.ring_tier_name(family.ring_tier_of(ring)) if ring else "Wedding Ring"
-        text = (f"💍 **Marriage request #{req_id} filed** — {requester.mention} + {partner.mention}\n"
+        board_no = db.family_board_number(guild_id, req_id)
+        text = (f"💍 **Marriage request #{board_no} filed** — {requester.mention} + {partner.mention}\n"
                 f"💍 Your **{ring_name}** went to {partner.mention} with the proposal — "
                 f"it comes back to you if the wedding doesn't happen.\n"
                 f"{family.requirements_text(guild_id)}\n"
@@ -816,7 +830,8 @@ class Marriage(commands.Cog):
         if db.find_pending_family_request(guild_id, "divorce", requester.id, spouse_id):
             return "There's already a divorce request open for your marriage.", True
         req_id = db.create_family_request(guild_id, "divorce", requester.id, spouse_id)
-        text = (f"💔 **Divorce request #{req_id} filed** — {requester.mention} wants out of the marriage "
+        board_no = db.family_board_number(guild_id, req_id)
+        text = (f"💔 **Divorce request #{board_no} filed** — {requester.mention} wants out of the marriage "
                 f"with <@{spouse_id}>.\n"
                 f"⚖️ **Cost: {cfg['divorce_penalty']:,} {CODE}**, paid by the requester when a mod "
                 f"completes it (wallet first, then bank). A merged bank splits evenly. "
@@ -902,17 +917,22 @@ class Marriage(commands.Cog):
         embed = self.marry_request_embed(interaction.guild_id, interaction.user, partner, text, refused)
         await interaction.response.send_message(embed=embed, ephemeral=refused)
 
-    def resolve_marry_request(self, guild_id: int, request_id: int):
-        """(request, error): the pending marriage request carrying
-        this board number in this guild. The couple comes off the
-        request itself — the proposer stands as the husband, the
-        partner as the wife (the request records no roles; the
-        ceremony's requirement checks still apply as they land)."""
-        req = db.get_family_request(request_id)
-        if (req is None or req["guild_id"] != guild_id
-                or req["kind"] != "marriage" or req["status"] != "pending"):
-            return None, ("There is no pending marriage request with that "
-                          "number on the board.")
+    def resolve_marry_request(self, guild_id: int, board_no: int):
+        """(request, error): the pending request sitting at this
+        position on the guild's family board — the board numbers its
+        rows 1..N in filing order and starts over at 1 whenever it
+        empties. The couple comes off the request itself: the
+        proposer stands as the husband, the partner as the wife
+        (the request records no roles; the ceremony's requirement
+        checks still apply as they land). A divorce at that position
+        is named, never silently skipped."""
+        pending = db.pending_family_requests(guild_id, limit=200)
+        if board_no < 1 or board_no > len(pending):
+            return None, "There is no request with that number on the board."
+        req = pending[board_no - 1]
+        if req["kind"] != "marriage":
+            return None, (f"Request #{board_no} on the board is a divorce, not a "
+                          "marriage — mediate it with /divorceusers.")
         return req, None
 
     @app_commands.command(name="marryusers", description="Staff: run a wedding ceremony (two members, or a board request number)")
