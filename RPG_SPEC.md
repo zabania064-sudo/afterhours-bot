@@ -361,3 +361,36 @@ Supersedes Amendment G's proposed resurrection paragraph and answers its open qu
 - **Every death, from any source — quest, boss, or the Demon King's waves — resurrects automatically after 5 hours, at full health.** No fee, no item, no command: the character simply returns, whole.
 - Until the 5 hours pass the character is dead: out of the active party, no regen, cannot quest, and (for the King's attack) cannot be struck again by later waves of the same attack.
 - This replaces Amendment G's proposed 24-hour/instant-fee resurrection, which is dropped. If a paid instant resurrection is ever wanted back, it returns as its own ruling.
+
+## Amendment I — every death has a cause, and the King's deaths arrive as a card (Grimm, 2026-12-07)
+
+### Causes are universal
+
+- **Every character death, from any source, is reported with a cause of death — no exceptions**, ridiculous or serious. Amendment G's pool covers the Demon King; quests and bosses draw from the quest pool below, templated with the killer: the enemy who dealt the final blow (fallback: the encounter's lead enemy). Boss deaths use the same pool with the boss's name — the name alone makes it serious.
+- Quest pool, first draft (the cause is the predicate; the killer's name fills the end):
+  1. was slain by {enemy}.
+  2. picked a fight with {enemy} and lost the argument.
+  3. underestimated {enemy}. Once.
+  4. was last seen charging {enemy} alone.
+  5. tripped mid-fight with {enemy}. It was enough.
+  6. tried to pet {enemy}.
+  7. brought the wrong weapon for {enemy}.
+  8. took a critical hit from {enemy} and simply lay down.
+  9. forgot to heal before {enemy}.
+  10. died as they lived: pulling {enemy} first.
+  11. was ambushed by {enemy} during a water break.
+  12. looked at {enemy} wrong. {enemy} took it personally.
+  13. held the line against {enemy} so the others could run.
+  14. stood between {enemy} and the party. Once was enough.
+  15. was found face-down after {enemy}, cause of death: {enemy}.
+
+### The Demon King death notification is a card
+
+- When the King's waves kill, **each victim gets their own notification card** in the notification channel, the player mentioned on the message so it reaches them. One card per player per wave, listing every character of theirs who died in that wave.
+- Each death on the card states three things: **who** died (the character), **how** (the cause, from Amendment G's pool), and **by whom** (the Demon King).
+- **The card carries the dead character's pixel art** — the corpse sprite (see the asset note). Multiple deaths on one card attach each corpse sprite as its own file.
+- Quest deaths report inside the normal battle report instead: the death, its cause, and the killer, in the report's existing fields. No separate card.
+
+### Asset note (honest debt)
+
+- Corpse sprites do not exist yet for anyone — the enemy corpse sprites were already deferred debt from the base design. Stage 2 art list gains: **corpse sprites for the 3 player classes** (Warrior / Assassin / Mage; tier variants reuse the base corpse), which is what the notification cards need. Recruited characters use their class's corpse sprite, same as they use its living sprite.
