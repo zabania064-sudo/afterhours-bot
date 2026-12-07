@@ -303,7 +303,8 @@ Extends Amendment F's Phase 2. Spec only, Stage 2 build work.
 
 - Each wave of the attack rolls against every player who holds RPG characters. The roll is random per player per wave: **1 party member dies, 2 die, or the whole party dies** — main character and recruited members alike, picked at random from the party. A full party can lose any slice of itself, up to everyone.
 - Deaths cannot exceed the party: a player running a lone character can lose that one character, which is a full wipe for them. Fury and the later waves push the odds toward the heavier outcomes (exact weights are Stage 2 tuning), which is how a full server wipe stays possible by wave 5.
-- A dead character is out of the party until recovered. **Open question for Grimm (Myu's recommendation: NOT permanent):** permanent deletion of a recruited character versus dead-until-revived through the standard recovery paths. Recommendation stands against permadeath — a random server event deleting a Legendary recruit would make players dread the event instead of talking about it.
+- A dead character is out of the party until recovered. **DECIDED (Grimm, 2026-12-07): death is NOT permanent** — no character is ever deleted by the attack. A killed character is dead (out of the party, no regen, cannot quest) until resurrected.
+- **Resurrection (proposed by Myu, awaiting Grimm's word):** a dead character resurrects automatically after 24 hours, or instantly at the guild hall for an AHC fee scaled to the character's level (the fee is a Stage 2 tuning number). Note the current game has no death state at all — a quest wipe only drops the party's HP, and the 5%-per-minute out-of-combat regen brings them back — so this death/resurrection state is new machinery built for the attack. Whether ordinary quest wipes should use it too is a separate, bigger call, not yet made.
 
 ### The death notification
 
