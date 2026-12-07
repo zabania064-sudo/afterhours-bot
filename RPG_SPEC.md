@@ -409,3 +409,13 @@ Settles the broadcast question from Amendment F. Spec only, Stage 2 build work.
 - A server can set **one RPG role** (new setting `rpg_role_id`, /edit-able). /setup ensures it the way it already ensures the rank roles: if none is set, the bot creates an **Adventurer** role and uses it. Registering with `/rpg start` grants the role automatically — every adventurer holds it.
 - The role is pinged exactly twice per attack: **when the Demon King comes** (the first wave message on the attack day) and **when he leaves** (the closing message, "The Demon King has returned to his realm."). The omen announcement does not ping; it is a week-long warning, not an arrival.
 - This closes Amendment F's open knob: no @everyone, ever — the RPG role is the ping, and only the people playing get it.
+
+## Amendment K — rank roles follow the level, both directions (Grimm, 2026-12-07)
+
+A main-bot rule (the chat level system, not the RPG), recorded here because this is the living spec. Spec only.
+
+- **A member's rank role always matches their current level's rank.** When an admin downgrades a member's level (e.g. /setlevel to a lower level), the rank role from the higher level is **removed**. There is no keeping a rank the level no longer supports.
+- The role comes back only one way: **the member reaches that level again** (by leveling, or by an admin setting the level back up). No other path restores it.
+- Downgrading below the first rank removes the rank role entirely — the member is unranked until they climb back into the ladder.
+- Current state, honestly: level-ups and /setlevel already sync the role when the new level HAS a rank (other ladder roles are removed, the matching one granted). The gap this rule closes when built: the new level having **no** rank skips the sync today, so the old role survives a deep downgrade. The fix is to run the removal half of the sync even when the target rank is None.
+- Scope: the chat rank ladder only. RPG title roles are earned by feats, not levels, and the Adventurer role is by registration — neither is touched by this rule.
