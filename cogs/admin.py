@@ -8,7 +8,7 @@ from core import db, family, ui
 from core.config import CONFIG
 from core.settings import EDITABLE, cfg_for, resolve
 from core.staff import key_check, staff_check
-from cogs.levels import rank_for_level, rank_role_names, xp_for_next
+from cogs.levels import rank_role_plan, xp_for_next
 
 CFG = CONFIG
 CODE = CFG["currency_code"]
@@ -190,20 +190,25 @@ class Admin(commands.Cog):
         total_xp = sum(xp_for_next(l) for l in range(level))
         db.update(interaction.guild_id, member.id, xp=total_xp, level=level)
         notes = []
-        rank = rank_for_level(level)
-        if rank:
-            role = discord.utils.get(interaction.guild.roles, name=rank)
-            if role is not None:
-                ladder = rank_role_names()
-                to_remove = [r for r in member.roles if r.name in ladder and r.name != rank]
-                try:
-                    if to_remove:
-                        await member.remove_roles(*to_remove)
-                    if role not in member.roles:
-                        await member.add_roles(role)
-                    notes.append(f"rank **{rank}**")
-                except discord.Forbidden:
-                    pass
+        # The rank role follows the level in both directions
+        # (Amendment K): the strip runs even when the new level has
+        # no rank at all, so a deep downgrade cannot leave the old
+        # rank role behind.
+        rank, strip = rank_role_plan(level, [r.name for r in member.roles])
+        role = (discord.utils.get(interaction.guild.roles, name=rank)
+                if rank else None)
+        try:
+            to_remove = [r for r in member.roles if r.name in strip]
+            if to_remove:
+                await member.remove_roles(*to_remove)
+            if role is not None and role not in member.roles:
+                await member.add_roles(role)
+            if rank:
+                notes.append(f"rank **{rank}**")
+            elif to_remove:
+                notes.append("old rank role removed (below the ladder now)")
+        except discord.Forbidden:
+            pass
         msg = f"Set {member.mention} to **Level {level}** ({total_xp:,} XP)."
         if notes:
             msg += " Granted " + ", ".join(notes) + "."

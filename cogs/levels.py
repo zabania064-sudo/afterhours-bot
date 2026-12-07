@@ -45,6 +45,20 @@ def rank_role_names() -> set[str]:
     return {f"Lv {e['level']} {e['role']}" for e in CFG["ranks"]} | set(CFG.get("legacy_ranks", []))
 
 
+def rank_role_plan(level: int, held_role_names) -> tuple[str | None, list[str]]:
+    """(rank role to hold, ladder roles to strip) for a member at
+    `level` currently holding `held_role_names`. The rank role always
+    matches the level, in BOTH directions (Amendment K): a downgrade
+    strips the old rank, a downgrade below the ladder strips it and
+    grants nothing, and the role returns only when the level is
+    reached again. Pure, so the level-up path and /setlevel share one
+    source of truth."""
+    rank = rank_for_level(level)
+    ladder = rank_role_names()
+    strip = [name for name in held_role_names if name in ladder and name != rank]
+    return rank, strip
+
+
 def level_up_embed(member, old_level: int, new_level: int, bonus: int,
                    rank: str | None, total_xp: int) -> discord.Embed:
     """The level-up announcement card: gold when a rank changed hands,
@@ -144,20 +158,19 @@ class Levels(commands.Cog):
         member = message.author
         # A rank is only news when this level actually changed it —
         # the old card announced the Lv 10 rank again at Level 11.
-        rank = rank_for_level(new_level)
+        rank, strip = rank_role_plan(new_level, [r.name for r in member.roles])
         new_rank = rank if rank != rank_for_level(old_level) else None
-        if rank:
-            role = discord.utils.get(message.guild.roles, name=rank)
-            if role is not None:
-                ladder = rank_role_names()
-                to_remove = [r for r in member.roles if r.name in ladder and r.name != rank]
-                try:
-                    if to_remove:
-                        await member.remove_roles(*to_remove)
-                    if role not in member.roles:
-                        await member.add_roles(role)
-                except discord.Forbidden:
-                    pass
+        role = (discord.utils.get(message.guild.roles, name=rank)
+                if rank else None)
+        if role is not None or strip:
+            try:
+                to_remove = [r for r in member.roles if r.name in strip]
+                if to_remove:
+                    await member.remove_roles(*to_remove)
+                if role is not None and role not in member.roles:
+                    await member.add_roles(role)
+            except discord.Forbidden:
+                pass
         burst = ui.embed(title="⬆️ LEVEL UP!", color=ui.SUCCESS,
                          description=f"✦ ✦ ✦\n**{member.display_name}** is leveling up...")
         sent = await self._level_target(message, cfg).send(
