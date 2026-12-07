@@ -8,6 +8,10 @@ Repo: https://github.com/zabania064-sudo/afterhours-bot
 
 ---
 
+## Origin
+
+Theo and a friend were talking about building a Discord bot for the server, but nobody in the group knew how to develop one. The friend suggested Theo build it with Claude; Grimm, knowing the free tier's limits would not carry a build like this, offered to build it with Myu instead. He specced it out that same night, and the build started on Dec 3. The ₱200 marriage-system commission, received on Dec 7, was the first sale of Grimm's business.
+
 ## The arc
 
 - **Dec 3** — v1 in a day: economy, levels, shop, staff tooling, request boards. Phase-gated loading so only approved phases run.
