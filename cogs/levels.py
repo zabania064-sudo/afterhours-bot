@@ -159,20 +159,45 @@ class Levels(commands.Cog):
                     pass
         burst = ui.embed(title="⬆️ LEVEL UP!", color=ui.SUCCESS,
                          description=f"✦ ✦ ✦\n**{member.display_name}** is leveling up...")
-        # Announcements go to the configured level channel when one is
-        # set (/edit level_channel_id) and the bot can post there;
-        # otherwise they land where the level was earned, as before.
-        target = message.channel
+        sent = await self._level_target(message, cfg).send(
+            content=member.mention, embed=burst)
+        await asyncio.sleep(0.85)
+        await sent.edit(embed=level_up_embed(member, old_level, new_level,
+                                             bonus, new_rank, total_xp))
+
+    def _level_target(self, message: discord.Message, cfg: dict):
+        """Where a level-up announcement lands: the configured level
+        channel (/edit level_channel_id) when one is set and the bot
+        can post there; otherwise the channel where it was earned."""
         chan_id = cfg.get("level_channel_id")
         if chan_id:
             chan = message.guild.get_channel(int(chan_id))
             if (chan is not None
                     and chan.permissions_for(message.guild.me).send_messages):
-                target = chan
-        sent = await target.send(content=member.mention, embed=burst)
+                return chan
+        return message.channel
+
+    # ---- TEMPORARY TEST TOOL — delete after the level-channel test ----
+    async def fire_test_level_up(self, message: discord.Message):
+        """Fire a fake level-up announcement for the caller through the
+        real routing and the real card, without touching XP, levels or
+        roles. Exists only so the level_channel_id redirect can be
+        tested on demand; the prefix cog gates it to the owner."""
+        cfg = cfg_for(message.guild.id)
+        user = db.get_user(message.guild.id, message.author.id)
+        old_level = user["level"]
+        new_level = old_level + 1
+        bonus = new_level * cfg["level_up_bonus_per_level"]
+        rank = rank_for_level(new_level)
+        new_rank = rank if rank != rank_for_level(old_level) else None
+        member = message.author
+        burst = ui.embed(title="⬆️ LEVEL UP!", color=ui.SUCCESS,
+                         description=f"✦ ✦ ✦\n**{member.display_name}** is leveling up...")
+        sent = await self._level_target(message, cfg).send(
+            content=member.mention, embed=burst)
         await asyncio.sleep(0.85)
         await sent.edit(embed=level_up_embed(member, old_level, new_level,
-                                             bonus, new_rank, total_xp))
+                                             bonus, new_rank, user["xp"]))
 
     def rank_data(self, guild_id: int, member) -> dict:
         """Everything the drawn rank card shows, as a plain dict."""

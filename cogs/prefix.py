@@ -340,6 +340,31 @@ class Prefix(commands.Cog):
         embed, file = await levels.rank_payload(message.guild.id, target)
         await message.reply(embed=embed, file=file, mention_author=False)
 
+    # ---- TEMPORARY TEST TOOL — delete with the levels test hook ----
+    async def cmd_testlevel(self, message: discord.Message, args: list[str]):
+        levels = self.bot.get_cog("Levels")
+        if levels is None:
+            return
+        if not await self._test_owner(message.author):
+            return  # silent for everyone else, like an unknown command
+        await levels.fire_test_level_up(message)
+
+    async def _test_owner(self, user) -> bool:
+        """Same gate as the RPG test tools: the configured test owner
+        (by user id OR by username), or the bot's application owner."""
+        rpg_cfg = CONFIG.get("rpg", {})
+        owner_id = rpg_cfg.get("test_owner_id") or CONFIG.get("test_owner_id") or 0
+        if owner_id and user.id == owner_id:
+            return True
+        owner_name = (rpg_cfg.get("test_owner_username")
+                      or CONFIG.get("test_owner_username") or "").strip().lower()
+        if owner_name and user.name.lower() == owner_name:
+            return True
+        try:
+            return await self.bot.is_owner(user)
+        except Exception:
+            return False
+
     # ---- gathering + inventory (phase 4) ----
 
     async def cmd_fish(self, message: discord.Message, args: list[str]):
