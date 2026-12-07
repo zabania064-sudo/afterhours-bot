@@ -20,6 +20,7 @@ import discord
 from discord.ext import commands
 
 from core import db, items, loot, ui
+from core.settings import cfg_for
 from core.config import CONFIG
 from core.prefix import canonical, parse
 from cogs.catalogue import CatalogueView, parse_query
@@ -719,6 +720,14 @@ class Prefix(commands.Cog):
         cog = self.bot.get_cog("RPG")
         if cog is None:
             return
+        # The RPG channel gate (Amendment J) binds the prefix mirror
+        # exactly as it binds the slash group.
+        rpg_channel_id = cfg_for(message.guild.id).get("rpg_channel_id")
+        if rpg_channel_id and message.channel.id != rpg_channel_id:
+            return await self._error(
+                message, f"The guild's adventure runs in <#{rpg_channel_id}> — "
+                         "your quests, party and gear wait for you there.")
+        await cog._ensure_adventurer(message.guild, message.author)
         usage = ("`ahc rpg <profile|characters|party|recruit|quest <rank>|boss [id]|shop|titles|lb>` "
                  "— e.g. `ahc rpg quest e`")
         sub = args[0].lower() if args else "profile"

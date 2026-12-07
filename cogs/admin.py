@@ -54,7 +54,7 @@ SETTINGS_SECTIONS = {
     "Fishing & mining": ("fishing", "mining"),
     "Marriage & family": ("marriage",),
     "Minigames": ("minigames",),
-    "RPG": ("rpg",),
+    "RPG": ("rpg", "rpg_channel_id", "rpg_role_id"),
     "Achievements & missions": ("achievements", "missions"),
 }
 SETTINGS_EXTRAS = ("Shop prices", "Roles & access")
@@ -70,7 +70,9 @@ def settings_lines(cfg: dict, overrides: dict, section: str) -> list[str]:
             continue
         node = resolve(cfg, key)
         mark = " *(edited)*" if key in overrides else ""
-        if key == "marriage.cheat_restrict_seconds":
+        if node is None:
+            lines.append(f"**{label}**: not set{mark}")
+        elif key == "marriage.cheat_restrict_seconds":
             lines.append(f"**{label}**: {family.fmt_duration(node)} ({node:,}s){mark}")
         else:
             lines.append(f"**{label}**: {node:,}{mark}")
@@ -245,11 +247,13 @@ class Admin(commands.Cog):
             embed.add_field(name="Cleaned up", value=f"{cleaned} duplicate role(s) removed.", inline=False)
         await interaction.followup.send(embed=embed)
 
-    @app_commands.command(name="setup", description="[Staff] One-shot server setup: rank roles, staff channel, both boards")
+    @app_commands.command(name="setup", description="[Staff] One-shot server setup: rank roles, staff channel, boards, RPG channel + role")
     @app_commands.check(staff_check)
     async def setup_all(self, interaction: discord.Interaction,
                         channel: discord.TextChannel | None = None,
-                        notifications: discord.TextChannel | None = None):
+                        notifications: discord.TextChannel | None = None,
+                        rpg_channel: discord.TextChannel | None = None,
+                        rpg_role: discord.Role | None = None):
         await interaction.response.defer(ephemeral=True)
         guild = interaction.guild
         done, attention = [], []
@@ -321,6 +325,36 @@ class Admin(commands.Cog):
             db.set_override(guild.id, "notif_channel_id", str(notifications.id))
             done.append(("🔔 Notifications", f"{notifications.mention} — level-ups, "
                                              "achievement and mission rewards land there"))
+
+        # 2c. RPG channel + Adventurer role (Amendment J): the
+        # adventure gets its own room, and every registered player
+        # wears the role. The role is ensured on every run — named
+        # outright when staff pass one, otherwise found by its saved
+        # ID or its name, and created when the guild has none.
+        if rpg_channel is not None:
+            db.set_override(guild.id, "rpg_channel_id", str(rpg_channel.id))
+            done.append(("⚔️ RPG channel", f"{rpg_channel.mention} — /rpg commands "
+                                            "work there and nowhere else"))
+        adv_role = rpg_role
+        if adv_role is None:
+            saved_role = db.get_overrides(guild.id).get("rpg_role_id")
+            if saved_role and saved_role.isdigit():
+                adv_role = guild.get_role(int(saved_role))
+        if adv_role is None:
+            adv_role = discord.utils.get(guild.roles, name="Adventurer")
+        if adv_role is None:
+            try:
+                adv_role = await guild.create_role(
+                    name="Adventurer", permissions=discord.Permissions.none(),
+                    reason="After Hours RPG setup")
+            except discord.HTTPException:
+                attention.append("The Adventurer role could not be created — "
+                                 "make one (no permissions needed) and pass it "
+                                 "to /setup, or set it with /edit.")
+        if adv_role is not None:
+            db.set_override(guild.id, "rpg_role_id", str(adv_role.id))
+            done.append(("🎭 Adventurer role", f"{adv_role.mention} — granted to every "
+                                               "member who registers with /rpg start"))
 
         # 3. Access: report only, /setup cannot pick roles for you.
         overrides = db.get_overrides(guild.id)

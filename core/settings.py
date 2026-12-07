@@ -46,6 +46,8 @@ EDITABLE = {
     "level_up_bonus_per_level": ("Level-up bonus per level (AHC)", 0, 1000000),
     "level_channel_id": ("Level-up announcements channel (channel ID, 0 = where it happened)", 0, 9223372036854775807),
     "notif_channel_id": ("Notification channel: bot announcements land there (channel ID, 0 = where it happened)", 0, 9223372036854775807),
+    "rpg_channel_id": ("RPG channel: /rpg commands work only there (channel ID, 0 = anywhere)", 0, 9223372036854775807),
+    "rpg_role_id": ("RPG Adventurer role: granted on /rpg registration (role ID, 0 = none)", 0, 9223372036854775807),
     "profile.rep_cooldown_seconds": ("Reputation: /rep cooldown (seconds)", 0, 604800),
     "marriage.marry_level": ("Marriage: level both partners need", 0, 100),
     "marriage.marry_husband_bank": ("Marriage: husband's bank minimum (AHC)", 0, 100000000),

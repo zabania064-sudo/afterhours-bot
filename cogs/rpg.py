@@ -160,6 +160,7 @@ class StartView(discord.ui.View):
     async def _pick(self, interaction: discord.Interaction, class_id: str):
         guild_id, user = interaction.guild_id, interaction.user
         if db.rpg_main_character(guild_id, user.id) is not None:
+            await self.cog._ensure_adventurer(interaction.guild, user)
             embeds, _ = self.cog.profile_embeds(guild_id, user)
             await interaction.response.edit_message(
                 embeds=embeds, view=None,
@@ -168,6 +169,8 @@ class StartView(discord.ui.View):
         base_hp = rpg_logic.base_stats(class_id, "common")["hp"]
         db.rpg_create_character(guild_id, user.id, "main", class_id, "common",
                                 float(base_hp), is_main=True)
+        # Registration grants the Adventurer role (Amendment J).
+        await self.cog._ensure_adventurer(interaction.guild, user)
         self.stop()
         embeds, _ = self.cog.profile_embeds(guild_id, user)
         await interaction.response.edit_message(
@@ -592,6 +595,49 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
     def __init__(self, bot: commands.Bot):
         super().__init__()
         self.bot = bot
+
+    # ---------- Amendment J: the RPG channel + the Adventurer role ----------
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        """The group gate. Once a guild names an RPG channel, every
+        /rpg command runs only there; anywhere else earns a private
+        pointer at the channel. Unset means the adventure runs
+        anywhere, as it always has. A registered adventurer who
+        passes the gate picks up the Adventurer role here — that is
+        also the backfill for everyone who registered before the
+        role existed."""
+        guild = interaction.guild
+        if guild is None:
+            return True
+        channel_id = cfg_for(guild.id).get("rpg_channel_id")
+        if channel_id and interaction.channel_id != channel_id:
+            await interaction.response.send_message(
+                embed=ui.result(f"The guild's adventure runs in <#{channel_id}> — "
+                                "your quests, party and gear wait for you there.",
+                                refused=True), ephemeral=True)
+            return False
+        await self._ensure_adventurer(guild, interaction.user)
+        return True
+
+    async def _ensure_adventurer(self, guild, member) -> None:
+        """Grant the Adventurer role to a registered player who does
+        not hold it yet. Silent and best-effort: no role configured,
+        an unregistered member, or a Discord refusal never breaks
+        the command that triggered it."""
+        role_id = cfg_for(guild.id).get("rpg_role_id")
+        if not role_id or not isinstance(member, discord.Member):
+            return
+        if any(r.id == role_id for r in member.roles):
+            return
+        if db.rpg_main_character(guild.id, member.id) is None:
+            return
+        role = guild.get_role(role_id)
+        if role is None:
+            return
+        try:
+            await member.add_roles(role, reason="RPG registration")
+        except discord.HTTPException:
+            pass
 
     # ---------- shared helpers: party assembly, battle bookkeeping ----------
 

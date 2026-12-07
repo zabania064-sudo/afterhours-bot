@@ -553,6 +553,27 @@ def main():
     check("the registration line is Grimm's pick",
           "last page blank" in rpg.REGISTRATION_LINE)
 
+    # ---- Amendment J: the RPG channel + Adventurer role settings ----
+    from core import settings as settings_mod
+    from cogs.admin import settings_lines
+    check("the RPG channel and role are /edit-able",
+          "rpg_channel_id" in settings_mod.EDITABLE
+          and "rpg_role_id" in settings_mod.EDITABLE)
+    base_cfg = settings_mod.cfg_for(G)
+    check("both default to unset (the adventure runs anywhere)",
+          base_cfg.get("rpg_channel_id") is None and base_cfg.get("rpg_role_id") is None)
+    db.set_override(G, "rpg_channel_id", "424242")
+    db.set_override(G, "rpg_role_id", "434343")
+    set_cfg = settings_mod.cfg_for(G)
+    check("overrides resolve to the saved IDs",
+          set_cfg["rpg_channel_id"] == 424242 and set_cfg["rpg_role_id"] == 434343)
+    rpg_lines = settings_lines(set_cfg, db.get_overrides(G), "RPG")
+    check("both show in the /settings RPG section",
+          any("RPG channel" in line for line in rpg_lines)
+          and any("Adventurer role" in line for line in rpg_lines))
+    db.clear_override(G, "rpg_channel_id")
+    db.clear_override(G, "rpg_role_id")
+
     print(f"\nALL {len(PASS)} CHECKS PASSED")
 
 
