@@ -346,3 +346,18 @@ Funny:
 28. challenged the Demon King to a dance-off. Lost catastrophically.
 29. attempted to hug the Demon King.
 30. was using the Demon King's shadow for cover.
+
+## Amendment H — quest deaths on the die, and the five-hour resurrection (Grimm, 2026-12-07)
+
+Supersedes Amendment G's proposed resurrection paragraph and answers its open question: yes, ordinary quests kill too.
+
+### Deaths while adventuring
+
+- Death is no longer the Demon King's alone. **Any character who ends a quest at 0 HP rolls the death die** — the same hidden d6 philosophy as the fortune die (Amendment C): no matter how strong the character is, if the die flops, they flop. Win or lose: a character downed in a fight the party still won rolls too, death-save style.
+- Rolling the bottom face means the character **dies** instead of being knocked out. Everyone else is a normal knockout (0 HP, regen as today). Higher ranks and boss fights may widen the death faces — exact faces per rank are Stage 2 tuning. The die stays internal, like the fortune die: no player-facing copy mentions rolls; a quest death is reported as a death, with the battle as its plain cause. (The Demon King's kill feed keeps Amendment G's cause pool — his deaths are public theater, quest deaths are not.)
+
+### The five-hour resurrection
+
+- **Every death, from any source — quest, boss, or the Demon King's waves — resurrects automatically after 5 hours, at full health.** No fee, no item, no command: the character simply returns, whole.
+- Until the 5 hours pass the character is dead: out of the active party, no regen, cannot quest, and (for the King's attack) cannot be struck again by later waves of the same attack.
+- This replaces Amendment G's proposed 24-hour/instant-fee resurrection, which is dropped. If a paid instant resurrection is ever wanted back, it returns as its own ruling.
