@@ -294,3 +294,54 @@ The recurring server attack is a two-phase event that repeats **every 2 months**
 - **Each wave:** one message per wave during the 10 minutes, escalating, naming the wave and reporting the damage done (parties downed, or the server wiped if a wave manages it).
 - **Close:** after the fifth wave, the final message is exactly: "The Demon King has returned to his realm."
 - No mass @everyone ping in the default design; the messages land in the notification channel on the fixed schedule above. (Open knob for Grimm: whether wave 1 should carry a ping.)
+
+## Amendment G — the strikes kill characters, and every death has a cause (Grimm, 2026-12-07)
+
+Extends Amendment F's Phase 2. Spec only, Stage 2 build work.
+
+### Who dies
+
+- Each wave of the attack rolls against every player who holds RPG characters. The roll is random per player per wave: **1 party member dies, 2 die, or the whole party dies** — main character and recruited members alike, picked at random from the party. A full party can lose any slice of itself, up to everyone.
+- Deaths cannot exceed the party: a player running a lone character can lose that one character, which is a full wipe for them. Fury and the later waves push the odds toward the heavier outcomes (exact weights are Stage 2 tuning), which is how a full server wipe stays possible by wave 5.
+- A dead character is out of the party until recovered. **Open question for Grimm (Myu's recommendation: NOT permanent):** permanent deletion of a recruited character versus dead-until-revived through the standard recovery paths. Recommendation stands against permadeath — a random server event deleting a Legendary recruit would make players dread the event instead of talking about it.
+
+### The death notification
+
+- The wave's broadcast in the notification channel carries the **kill feed**: each death is one line naming the player (mentioned, so the notification reaches them), the character, and the cause. No DMs.
+- A cause is drawn at random per death from the pool below, no repeats inside one wave where the pool allows.
+
+### The cause pool (first 30 — grows over time)
+
+Grim:
+1. was unmade by the Demon King's gaze.
+2. charged the Demon King and did not come back.
+3. was crushed beneath the Demon King's heel.
+4. heard the Demon King speak their name. Once.
+5. was split from shadow to soul by the black sword.
+6. stood their ground. The ground lost.
+7. was erased by a wave of the Demon King's hand.
+8. burned in hellfire meant for the whole realm.
+9. took a blow aimed at the guild hall.
+10. was found afterwards, kneeling, turned to ash.
+11. died buying the rest of the party ten more seconds.
+12. was unraveled by the Demon King's curse.
+13. met the Demon King's second phase. Briefly.
+14. was struck down mid-prayer.
+15. forgot what fear was for. The Demon King reminded them.
+
+Funny:
+16. tried to parley with the Demon King.
+17. asked the Demon King for a rematch. Got it.
+18. brought a wooden sword to a Demon King fight.
+19. was last seen looting during the apocalypse.
+20. taunted the Demon King. The Demon King accepted.
+21. died doing a kickflip over the Demon King. Almost landed it.
+22. tried to recruit the Demon King. He declined.
+23. mistook the Demon King's attack for a light show.
+24. was AFK at the worst possible time.
+25. rolled a natural 1 against the Demon King.
+26. tried to sell the Demon King a potion.
+27. said "he can't hit all of us." He could.
+28. challenged the Demon King to a dance-off. Lost catastrophically.
+29. attempted to hug the Demon King.
+30. was using the Demon King's shadow for cover.
