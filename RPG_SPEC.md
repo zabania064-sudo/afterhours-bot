@@ -229,3 +229,35 @@ Decided in the 2026-12-06 design session, built in two stages. Stage 1 (this ame
 - The speaker rotates by day, seeded by the date so restarts cannot reroll who is on duty: the Guild Master on about 70% of days, the Desk Clerk on about 30%. The narrative has three stages, keyed to the monthly rotation: stage 1 in batch 1 (normal), stage 2 in batch 2 (strained), stage 3 from batch 3 onward (weakened; the cycle never rewinds him). Once the King is loose (Stage 2), there are no more clerk days.
 - Diary owners always find the master on duty, and his line is progress-aware (see the readiness check above).
 - Secrecy: no guild hall line, registration line, or progress line names the Demon King. Marlow's existing lore lines may name him (they already do) and are untouched.
+
+## Amendment E — attack waves, challenge windows, and the Sword of Death (Grimm, 2026-12-07)
+
+Decided 2026-12-07 after Grimm judged Amendment D's constant-pressure loose era unbalanced ("that would make everything unbalanced"). Spec only; all of it is Stage 2 build work, due before 2027-02-01 like the rest of Stage 2.
+
+### Attack waves (supersedes Amendment D's loose-King paragraph)
+
+- The breakout is unchanged: the outer seal fails on its own when the undead month opens, 2027-02-01, the hero survives weakened, and the King is loose in the ruins from then on.
+- SUPERSEDED: the King no longer presses the server non-stop. He attacks in **waves**: the first wave starts at the breakout, and a wave is **one week** of server-wide effects — quest AHC reduced, shop prices raised, and periodic strikes that knock random active players' parties down (the Amendment D effect list; the exact numbers remain Stage 2 tuning). When the week ends, every effect lifts and the server is normal again.
+- Waves repeat **every 2 months** from the breakout (2027-02-01, 2027-04-01, 2027-06-01, …) until the first purge. The purge ends the waves permanently; there is no wave after a purge.
+- Fury carries over with one change of target: unprepared ruins attempts still add one Fury stack each (cap 5, gated behind diary ownership or S-rank, one attempt per player per day), but Fury now deepens the wave effects — the current wave if one is running, otherwise the next one. Only the purge resets Fury to zero.
+
+### Challenge windows (new)
+
+- Reaching the King is unchanged up to the door: full preparation (the six gates) and the Opening. The Opening still happens exactly once — the first prepared party's first attempt triggers it, the master opens the inner seal and dies, and the way stands open from then on. It is never needed again.
+- A prepared player's **first attempt starts their own 3-day window**: inside those 3 days they may attempt the King as many times as they can. Attempts are not tied to attack waves — the waves are him attacking the server; a challenge is the players going to him.
+- If a player's window lapses with no clear, that player is **locked out for 2 months**, then receives a fresh 3-day window. The cycle repeats until they clear him. **Preparation is never redone**: the gates, once sealed for a player, stay sealed for them permanently, windows and lockouts included.
+- The first clear by anyone is the purge (Amendment D rewards and broadcast, plus the sword below). A purge closes every other player's open window; from then on the farm era rules apply to everyone (one clear per player per 2-month cycle, 3,000,000 AHC per later clear).
+
+### New first-clear prize: the Demon King Sword of Death
+
+- **Demon King Sword of Death** (`rpg_demon_king_sword`), a special item in the Crown/Fruit tier: granted to the first clearer in server history alongside the Fruit of Yggdrasil and the Demon's Crown. Exactly one exists. Later clears pay the 3,000,000 AHC only, as before.
+- Slot: weapon. Soulbound and untradeable like the rest of the RPG gear; sold nowhere.
+- Stats (Myu's pick, set against the current ladder — best shop weapon is the Dragonbone Blade at ATK +55, the Crown sits at ATK +90 / CRIT +8 / +20% damage): **ATK +100, CRIT +5, +10% damage**, plus its signature effect **Death's Drain: the wielder heals for 15% of the damage they deal** (the life-drain hook, the King's own trick turned against the world).
+- Description line: "Black steel that does not reflect light. What it cuts, it keeps."
+
+### Bram teases the sword (narrative)
+
+- The blacksmith's hint track gains a **third stage at 100 lifetime blacksmith purchases**, after the two Crown stages (30 / 60). Bram never names the King, same as his Crown lines; the sword is "what he carried", the crown's owner. Draft lines (final polish at build):
+  - "You ever ask yourself what he carried, the one who wore that crown? A sword. Black as a shut door. My grandfather's master saw it once, from a wall, and would not speak for a day."
+  - "They say it drinks what it cuts. Whoever walks out of those ruins carrying it won't need my forge again. Hm. Don't tell the guild I said that."
+- Secrecy holds as everywhere else in the endgame: the hints tease a black sword in the ruins; they never name the King, the gates, or the prize table.
