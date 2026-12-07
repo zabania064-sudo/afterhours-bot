@@ -43,11 +43,15 @@ GATE_DRAGONS = 2         # any T8, any batch
 DIARY_ITEM = "rpg_heros_diary"
 FRUIT_ITEM = "rpg_fruit_yggdrasil"
 CROWN_ITEM = "rpg_demons_crown"
+SWORD_ITEM = "rpg_demon_king_sword"
+SWORD_DRAIN_PCT = 0.15   # Death's Drain: heal 15% of damage dealt
 KNIGHT_SWORD = "rpg_knights_sword"
 KNIGHT_ARMOR = "rpg_knight_armor"
 
 # Vendor hint thresholds: cumulative lifetime purchases AT that vendor.
-HINT_THRESHOLDS = {"shopkeeper": (50, 80), "blacksmith": (30, 60)}
+# Bram's third stage (100) teases the sword the crown's owner carried;
+# he never names the King, same as his Crown lines (Amendment E).
+HINT_THRESHOLDS = {"shopkeeper": (50, 80), "blacksmith": (30, 60, 100)}
 SHOPKEEPER_HINTS = [
     "Did you know there's a fruit that can make you almost immortal?",
     "Aye, that fruit. They say it can cure anything, and grant you strength "
@@ -57,6 +61,9 @@ BLACKSMITH_HINTS = [
     "They say the old hero walked off that battlefield with something on his head. "
     "No forge has seen the like of it since.",
     "Whatever that crown was, no hammer made it. Some things aren't forged. They're taken.",
+    "You ever ask yourself what he carried, the one who wore that crown? A sword. "
+    "Black as a shut door. My grandfather's master saw it once, from a wall, "
+    "and would not speak for a day.",
 ]
 VENDOR_HINTS = {"shopkeeper": SHOPKEEPER_HINTS, "blacksmith": BLACKSMITH_HINTS}
 VENDOR_NAMES = {"shopkeeper": "Marlow", "blacksmith": "Bram"}

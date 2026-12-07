@@ -707,6 +707,12 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
                 _char_name(row, member.display_name), row["class_id"], stats,
                 row["id"], atk_buff_pct=row["atk_buff"])
             combatant.hp = float(current)
+            # Death's Drain rides on the one sword that carries it:
+            # the wielder heals for a cut of every wound they deal.
+            equipment = db.rpg_get_equipment(guild_id, user_id, row["id"])
+            if equipment.get("weapon") == rpg_logic.SWORD_ITEM:
+                combatant.effects.append(
+                    rpg_battle.LifeDrain(rpg_logic.SWORD_DRAIN_PCT))
             fighters.append({"row": row, "name": combatant.name, "stats": stats,
                              "combatant": combatant})
         return fighters, None

@@ -216,6 +216,12 @@ def main():
           and rpg.hint_line("shopkeeper", 80, 1) == (rpg.SHOPKEEPER_HINTS[1], 2)
           and rpg.hint_line("blacksmith", 30, 0) == (rpg.BLACKSMITH_HINTS[0], 1)
           and rpg.hint_line("blacksmith", 60, 1) == (rpg.BLACKSMITH_HINTS[1], 2))
+    check("Bram's third hint waits at 100 lifetime purchases",
+          rpg.hint_line("blacksmith", 99, 2) == (None, 2)
+          and rpg.hint_line("blacksmith", 100, 2) == (rpg.BLACKSMITH_HINTS[2], 3)
+          and len(rpg.BLACKSMITH_HINTS) == 3)
+    check("Bram's sword hint never names the King",
+          "Demon King" not in rpg.BLACKSMITH_HINTS[2])
 
     print("== battle engine ==")
 
@@ -494,6 +500,26 @@ def main():
     check("the registry contains every RPG gear and special item id",
           all(i in reg for i in rpg_ids),
           str([i for i in rpg_ids if i not in reg]))
+    sword = registry.get(rpg.SWORD_ITEM)
+    check("the Sword of Death sits in the registry as a weapon",
+          sword is not None and sword["name"] == "Demon King Sword of Death"
+          and sword["emoji"] == "🗡️"
+          and rpg.SPECIAL_ITEMS[rpg.SWORD_ITEM]["slot"] == "weapon")
+    check("the sword's stats match the spec (ATK +100, CRIT +5, +10% damage)",
+          rpg.item_stats(rpg.SWORD_ITEM) == {"atk": 100, "crit": 5, "dmg_pct": 10})
+    check("the sword out-cuts every weapon the forge sells",
+          all(rpg.item_stats(gid).get("atk", 0) < 100
+              for gid, g in rpg.GEAR.items() if g.get("slot") == "weapon"))
+    wielder = rb.Combatant("Wielder", "party", "warrior",
+                           {"hp": 200, "atk": 50, "def": 0, "spd": 5, "crit": 0}, ref=991)
+    dummy = rb.Combatant("Dummy", "enemy", "monster",
+                         {"hp": 500, "atk": 5, "def": 0, "spd": 1, "crit": 0}, ref=992)
+    drain_battle = rb.Battle([wielder], [dummy], random.Random(7))
+    wielder.hp = 100.0
+    rb.LifeDrain(rpg.SWORD_DRAIN_PCT).damage_dealt(
+        drain_battle, wielder, dummy, 200, "physical")
+    check("Death's Drain heals the wielder for 15% of damage dealt",
+          approx(wielder.hp, 130.0))
     check("RPG entries sit in the RPG category and are not tradeable",
           all(reg[i]["category"] == "RPG" and reg[i]["tradeable"] is False
               for i in rpg_ids))

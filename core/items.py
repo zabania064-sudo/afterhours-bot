@@ -32,7 +32,7 @@ CATEGORIES = ["Shop", "Rings", "Fishing", "Mining", "Tools", "RPG"]
 # RPG gear emoji by equipment slot (special items override by id below).
 _RPG_SLOT_EMOJI = {"weapon": "⚔️", "armor": "🛡️", "accessory": "💍", "consumable": "🧪"}
 _RPG_SPECIAL_EMOJI = {"rpg_heros_diary": "📖", "rpg_fruit_yggdrasil": "🍎",
-                      "rpg_demons_crown": "👑"}
+                      "rpg_demons_crown": "👑", "rpg_demon_king_sword": "🗡️"}
 
 
 def _rpg_description(entry: dict) -> str:

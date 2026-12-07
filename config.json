@@ -1870,6 +1870,18 @@
           "crit": 8,
           "dmg_pct": 20
         }
+      },
+      {
+        "id": "rpg_demon_king_sword",
+        "name": "Demon King Sword of Death",
+        "description": "Black steel that does not reflect light. What it cuts, it keeps.",
+        "slot": "weapon",
+        "stats": {
+          "atk": 100,
+          "crit": 5,
+          "dmg_pct": 10
+        },
+        "effect": "death_drain"
       }
     ],
     "dk": {
