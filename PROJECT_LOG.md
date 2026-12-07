@@ -1,0 +1,131 @@
+# After Hours Bot — Project Log
+
+The complete build record of the AHC Bot for the After Hours Discord server.
+Built 2026-12-03 to 2026-12-07 by Myu, directed and tested by Grimm (as Vince J., "Bot Engineer").
+191 commits. Final state: live on Wispbyte, 99 top-level slash commands, 785 automated checks green.
+
+Repo: https://github.com/zabania064-sudo/afterhours-bot
+
+---
+
+## The arc
+
+- **Dec 3** — v1 in a day: economy, levels, shop, staff tooling, request boards. Phase-gated loading so only approved phases run.
+- **Dec 4** — identity: renamed to AHC, Theo's 11-rank night ladder, coinflip art, chat revive.
+- **Dec 5** — the big build day: gambling completion, Phase 4 (fishing/mining/inventory/trading), the full prefix layer, Phase 5 (marriage and family), 28 interact commands, UI overhaul, design pass, family round 2, rings, the item registry, pickaxes, catalogue.
+- **Dec 6** — Phase 6: the RPG. Then the deploy-night stack: shop book, gambling animations, /setup, quiz tiers, /edit expansion, the command-cap boot fix. Deployed to Wispbyte and live in the After Hours server the same night.
+- **Dec 7** — live-server polish (boards, channels, numbering), the announcement, and RPG Stage 2: the sealed endgame (Amendments D to K), built and shipped in one day.
+
+---
+
+## What was built
+
+### Core economy
+- AHC currency: wallet + bank (bank is the safe store), /balance, /deposit, /withdraw.
+- Income: /daily (streak bonuses), /weekly, /work shifts, chat XP and chat rewards.
+- /pay and /transfer: member sends land in the receiver's BANK (fixed Dec 6; /give, the staff mint, also lands in the bank; /take still pulls from the wallet).
+- Levels and Theo's 11-rank night ladder (Lv 5 to 100), rank roles auto-granted; /setlevel for staff; rank roles follow the level in BOTH directions (Amendment K, Dec 7): a downgrade strips the old rank, it returns only when the level is earned again.
+- /missions (3 daily, Manila day), 14 /achievements, /leaderboard, drawn profile and rank cards (Pillow, MEE6/Tatsu style), podium leaderboards.
+- /chatrevive with a server-wide cooldown, also policed on @-mention of the revive role; cooldown editable by owner/Key only.
+
+### Shop, items, trading
+- Shop with categories and a staff-approval flow: requests land on a self-updating board in the staff channel, approve/deny with full refunds on denial.
+- /shop became a paged BOOK (Dec 6): one category per chapter, 3 items per page, opener-only page turns. /catalogue browses everything through one item registry (core/items.py): every buy surface resolves through it by #number, id, or name.
+- Personal roles and colors: Role Color and Gradient Role Color items with a self-claim flow (buyers pick a role only they wear, no staff step); /linkrole registers manually created roles; personal roles auto-lift above the rank block so a rank color never overrides them.
+- Collectibles, /inventory (stackable goods), /sell, /sellall, /trade: member-to-member offers settled by ONE atomic transaction at accept time (both wallets and stacks re-validated inside the commit).
+- Staff boards render as monospace tables (ui.table): shop board trimmed to ID / Buyer / Item; family board at phone width (47 display columns) with decorated names cleaned.
+- Board numbering = queue positions (Dec 7): the next request on an empty board is #1 again. /board shows both boards on demand. /boardwipe (Dec 7, staff-only, confirm tap) clears the family board and returns proposers' rings; shop requests are excluded on purpose (they hold buyer money; /deny is the refund path).
+- Pickaxes: per-tier stack rows with durability; luck scales only the above-median half of loot weights.
+
+### Gambling (all animated, slash + prefix)
+- Coinflip (real spinning coin GIF, win double), slots, dice vs the house, high-low (1 to 100), blackjack (pays 3:2), roulette (2x colors/even/odd, 36x single number), mines (3x3, fixed 3 mines, Grimm's fixed multiplier table 1.43x to 29.93x).
+- Max bet unified at 300,000 AHC; over-limit bets clamp instead of rejecting; mines payout cap follows the table (9,000,000).
+
+### Minigames
+- Quiz with tiers (Easy 50 AHC / 20s, Medium 100 / 15s, Hard 250 / 10s), a 62-question bank, visible countdown bars, difficulty pick card that burns no cooldown until a tier is chosen.
+- Riddle with a visible timer, tic-tac-toe (PvP), reaction. All on anti-farm cooldowns.
+
+### Fishing and mining (Phase 4)
+- /fish and /mining on config loot tables with rarities and sell prices, gather levels, XP, mission and achievement hooks, staff-editable cooldowns.
+
+### Marriage and family (Phase 5, the ₱200 commission system)
+- Rings: per-instance provenance in their own table (owner, giver, pre-transfer source), a seven-tier ladder; proposals send a ring you OWN; the ring gate runs BEFORE the cheating penalty path, so a ringless proposal is free. Rings gift on filing, return on decline/timeout/failed ceremony, stay gifted through divorce.
+- /marryrequest files on the family board; requirements gate AT FILING (Dec 7): level 10+, bank minimums (15,000 proposer / 5,000 partner) checked before anything is filed; a refusal is a private notice listing what is missing, and the ring never moves.
+- Weddings: staff run /marryusers (by board number or by name); both partners press their own "I do"; the couple is pinged; the wedding spectator ping system was built and then REMOVED on Grimm's call (Dec 7).
+- /mergebank: one shared bank for spouses, routed through one effective-bank accessor so merged and unmerged couples share the code path.
+- Children: /havechild, /adopt with consent flows; /disown; siblings: /sibling (consent), /disownsibling (unilateral: consent gates formation, never dissolution).
+- /familytree: drawn lineage cards (Pillow), focal-relative labels stamped at build time, gendered words only from recorded union roles; siblings ride as their own units beside the focal, couples get a union line, children drop from its midpoint. Three layout corrections landed the same day from Grimm's live screenshots.
+- Divorce: /divorcerequest files, staff mediate, the filer pays the penalty; /divorceusers names a spouse directly. Post-divorce remarriage cooldown: 7 days, both entry points.
+- Cheating: proposing while married is blocked, fined, and restricts games; the restriction is a duration (30s/15m/2h/1d formats) set by staff; /penaltyreset clears it.
+
+### Interact
+- 28 GIF commands (kiss, hug, bonk, bully, yeet, and the rest), config-driven with counters, generated slash + prefix forms.
+- GIF source sweep (Dec 6): 26 of 28 healthy; waifu.pics was down, killing bonk and bully. Bonk moved to nekos.best; bully keeps waifu primary with a nekos "baka" fallback.
+
+### The RPG (Phase 6 + Stage 2)
+- Sealed add-on: its own cog and tables, only the AHC wallet shared, rip-out-able. Original characters, pixel-art style.
+- 3 classes (Warrior / Assassin / Mage; the Mage heals), main character + 2 recruit slots unlocking at levels 20 and 40, level cap 50.
+- Quests ranked E to S+ with level bands, per-rank bosses with titles (titles grant Discord roles; the S-tier title adds +5% all stats while worn), instant auto-battles with a summary report, 100-turn cap with HP-% tiebreak, effect hooks in the engine.
+- Recruitment: 1,000 AHC a pull, Common 55% to Legendary 1%, pity Rare-or-better within 10 pulls, duplicates feed XP.
+- The fortune die (Grimm's system): a hidden weighted d6 decides whether a quest clear sticks; faces scale with the power gap, +1 face per consecutive defeat at the rank up to a guaranteed clear; bosses never roll; no player-facing copy mentions it.
+- Daily market: date-seeded prices (0.7x to 1.5x swing) across two split shops. Marlow (accessories + consumables, warm storyteller) and Bram (weapons + armor, blunt). Vendor hint lines fire on lifetime purchase counts.
+- Portraits and profile: class sprites with silver/gold tier frames, profile flash tiers (Novice to Legend), the two-card profile (Guild Hall card on top, adventure card below) after five layout iterations with Grimm.
+- The Guild Hall: the Guild Master and the Desk Clerk rotate on a day seed; registration is framed as guild registration with a private welcome.
+- Monster rotation: 6 monthly batches on the same 8 stat templates; December 2026 is month 1 (Default).
+- Stage 2, the sealed endgame (Amendments D to K, specced and built Dec 6 to 7): the Guild Master's secret, the hero's diary as a per-player preparation record, personal gates and challenge windows (3 days open, 2-month lockout on a lapse, preparation never redone), the one-time Opening, ruins ventures, a server-wide Fury that deepens the King's effects and is never named to players, the first-clear purge with its one-of-one rewards (3,000,000 AHC, the Fruit, the Crown, the Sword of Death, two secret titles) and the 2-month farm cycle after.
+- Character death (Amendments G/H/I): quests and bosses can kill on the hidden die; every death from any source is reported with a cause (a 15-line quest pool naming the killer, a 30-line pool for the King's strikes); the dead return at full health after 5 hours, no fee, no item, no command. Death is NOT permanent (Grimm's decision).
+- The attack event (Amendments E/F/J): an omen week (market swings 0.5 to 1.9, monsters stronger and richer, one announcement, no ping), then on attack days (every 2 months from 2027-02-01) a 10-minute, 5-wave strike at 20:00 Manila, driven by a scheduler loop whose firings are marked in the database BEFORE posting so restarts can never double-fire. Per-victim death cards carry corpse sprites (generated from the living sprites with Pillow). The Adventurer role is pinged exactly twice per attack: arrival and the closing line. The purge ends the cycle.
+- RPG channel and role (Amendment J): /rpg commands work only in the set RPG channel; registration grants the Adventurer role automatically, with backfill for earlier registrants.
+
+### Staff and admin tooling
+- /setup: one-shot server preparation (rank roles, staff channel, both boards, RPG channel and role), idempotent, ephemeral checklist of what only a human can fix. Boards move ONLY when the channel param is named outright (fixed Dec 7 after a double /setup dragged the boards into the wrong channel).
+- /settings and /edit: 202 staff-editable values in a sectioned registry with autocomplete and range validation; /editprice, /resetsetting.
+- Access tiers: staff roles, mod roles (purchase duty only), and one Key Role that overrides everything; the owner always retains key management as the recovery path. The six staff role commands were merged into three (/staffrole, /modrole, /keyrole) after the bot hit Discord's 100-command cap and crashed on boot.
+- Notification routing: level-ups to a set level channel, other bot notifications to a set notification channel; marriage/family posts and RPG event traffic deliberately excluded (RPG events live in the RPG channel).
+- TEMP test tools (owner-gated): /rpg testmax, testreq, testbatch, ahc testlevel. Kept in the build at project close, fenced and owner-only.
+
+---
+
+## Notable fixes
+
+- **Boot crash at exactly 100 commands** (Dec 6): CommandLimitReached in setup_hook; fixed by merging six staff role commands into three. Final count: 99 top-level.
+- **/shop 400** (Dec 6): a category field broke Discord's 1,024-char cap; categories now split into continuation fields. /help was 20 chars from the same failure and got chunked too.
+- **/setup dragging the boards** (Dec 7): running /setup in a second channel moved the staff boards there; boards now move only on an explicit channel param, and a move deletes the old board messages.
+- **/settings crash on null defaults** (Dec 7): null-valued settings (channel IDs) died on numeric formatting; they render "not set".
+- **Rank announced on every level-up** (Dec 6): a rank is now announced only when the rank actually changed.
+- **Pay/give landing in the wallet** (Dec 6): both now credit the receiver's bank.
+- **/setupranks role reorder 400/50013** (Dec 4): roles now reorder one by one to position 1; the rank block parks at the bottom automatically.
+- **Dead interact GIFs** (Dec 6): waifu.pics outage; bonk moved, bully gained a fallback source.
+- **Family tree label overlap** (Dec 5): unbreakable spaceless names spilled across cards; the wrap layer hard-breaks wide tokens and ellipsizes honestly.
+- **Double command registration** (Dec 3): dev mode syncs guild-only while TEST_GUILD_ID is set; Testing Ground's stale guild commands were bulk-cleared on Dec 7 (99 to 0, global intact).
+- **Silent failures** (Dec 3): the tree error handler explains permission failures; /setupranks and /approve defer first and self-heal duplicate roles.
+
+---
+
+## Deployment and launch
+
+- Hosting: Wispbyte free tier, ~42MB of 512MB; pushing to master auto-deploys (free tier caps deploys per hour; the newest commit wins).
+- The bot joined the customer's After Hours server on 2026-12-06 (after "Requires OAuth2 Code Grant" was turned off). Commands sync globally.
+- The bot holds Administrator in both After Hours and the Testing Ground.
+- PATCH 1.0.0.1 announcement posted by the bot into #⚠️Announcement⚠️ on 2026-12-07 (3 messages, Grimm's edits applied: Bot Engineer sign-off, Family Tree bullet, no Other Changes section), with a vague Demon King teaser inserted below the RPG section on Grimm's order, the tale set in quotes and italics.
+
+## Verification
+
+- Six test suites, all green at close: 785 checks (RPG 166, prefix 254, marriage 246, interact 59, phase4 51, levels 9).
+- Real-loader check: 99 top-level commands, 115 walked including subcommands.
+- pyflakes clean across cogs and core.
+
+## Left open at close (Grimm's hands, by his call)
+
+- Set the RPG channel and Adventurer role on the live server (/setup params or /edit) before the first omen week opens 2027-01-25.
+- Theo's feedback and number rebalancing after live play.
+- The TEMP test tools stay in, owner-gated; no keep-or-delete ruling was made.
+- /take still pulls from the wallet; no ruling on moving it to the bank.
+
+## Process notes
+
+- Every phase shipped with its own assertion harness; the test total was the definition of done.
+- Grimm directed in short live verdicts; several systems (profile layout, family tree, board shapes) went through same-day rebuild rounds driven by his screenshots.
+- One process lesson is recorded plainly: on 2026-12-07 a channel was created in the customer's server without asking first. The standing rule since: no state-changing actions in any Discord server without Grimm's explicit permission. Read-only checks are fine.
+
+*Project closed by Grimm, 2026-12-07.*
