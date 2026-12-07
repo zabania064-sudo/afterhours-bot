@@ -351,6 +351,45 @@ class DivorceView(discord.ui.View):
 
 # ---------------- the cog ----------------
 
+class BoardWipeView(discord.ui.View):
+    """The /boardwipe confirm step: wiping the family board cancels
+    real proposals, so it takes a second tap — and only from the
+    staffer who asked."""
+
+    def __init__(self, cog: "Marriage", guild: discord.Guild, staff_id: int,
+                 timeout: float = 120):
+        super().__init__(timeout=timeout)
+        self.cog = cog
+        self.guild = guild
+        self.staff_id = staff_id
+        self.message: discord.Message | None = None
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return interaction.user.id == self.staff_id
+
+    @discord.ui.button(label="Wipe the board", style=discord.ButtonStyle.danger)
+    async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button):
+        marriages, divorces = self.cog.wipe_family_board(self.guild.id)
+        await self.cog._refresh_board(self.guild)
+        await interaction.response.edit_message(
+            embed=ui.result(f"💒 Board wiped — **{marriages + divorces}** requests cancelled "
+                            f"({marriages} marriage, {divorces} divorce). Proposal rings "
+                            "went back to their proposers.", title="💒 Family board"),
+            view=None)
+
+    @discord.ui.button(label="Keep the board", style=discord.ButtonStyle.secondary)
+    async def cancel(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.edit_message(
+            embed=ui.result("Board left as it is.", title="💒 Family board"), view=None)
+
+    async def on_timeout(self):
+        if self.message is not None:
+            try:
+                await self.message.edit(view=None)
+            except discord.HTTPException:
+                pass
+
+
 class Marriage(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
@@ -934,6 +973,42 @@ class Marriage(commands.Cog):
             return None, (f"Request #{board_no} on the board is a divorce, not a "
                           "marriage — mediate it with /divorceusers.")
         return req, None
+
+    def wipe_family_board(self, guild_id: int) -> tuple[int, int]:
+        """Cancel every pending family request in the guild: proposal
+        rings go back to their proposers (the same return a failed
+        ceremony makes), the rows close as 'wiped', and the board
+        numbering restarts at 1 for the next filing. Returns
+        (marriages, divorces) wiped."""
+        marriages = divorces = 0
+        for r in db.pending_family_requests(guild_id, limit=1000):
+            if r["kind"] == "marriage":
+                marriages += 1
+                family.return_proposal_ring(guild_id, r)
+            else:
+                divorces += 1
+            db.set_family_request_status(r["id"], "wiped")
+        return marriages, divorces
+
+    @app_commands.command(name="boardwipe", description="Staff: cancel every pending family request and clear the board")
+    @app_commands.check(staff_check)
+    async def boardwipe(self, interaction: discord.Interaction):
+        pending = db.pending_family_requests(interaction.guild_id, limit=1000)
+        if not pending:
+            await interaction.response.send_message(
+                embed=ui.result("The family board is already empty.", title="💒 Family board"),
+                ephemeral=True)
+            return
+        marriages = sum(1 for r in pending if r["kind"] == "marriage")
+        view = BoardWipeView(self, interaction.guild, interaction.user.id)
+        embed = ui.embed(title="💒 Wipe the family board?", color=ui.WARNING,
+                         description="Every pending request is cancelled. Proposal rings go "
+                                     "back to their proposers; nothing else is touched.")
+        embed.add_field(name="Pending now",
+                        value=f"**{len(pending)}** requests — {marriages} marriage, "
+                              f"{len(pending) - marriages} divorce", inline=False)
+        await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
+        view.message = await interaction.original_response()
 
     @app_commands.command(name="marryusers", description="Staff: run a wedding ceremony (two members, or a board request number)")
     @app_commands.describe(husband="The husband", wife="The wife",

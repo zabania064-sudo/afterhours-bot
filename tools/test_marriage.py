@@ -847,6 +847,21 @@ def main():
     req6, err6 = Marriage(None).resolve_marry_request(BG4, 1)
     check("the restarted #1 resolves to the new request",
           err6 is None and req6["id"] == q3)
+    BG5 = 987655
+    db.add_ring(BG5, 501)
+    w1 = db.create_family_request(BG5, "marriage", 501, 502)
+    family.give_proposal_ring(BG5, db.get_family_request(w1))
+    db.create_family_request(BG5, "divorce", 503, 504)
+    check("pre-wipe: the proposal ring sits with the partner",
+          family.ring_count(BG5, 502) == 1 and family.ring_count(BG5, 501) == 0)
+    wiped_m, wiped_d = Marriage(None).wipe_family_board(BG5)
+    check("boardwipe cancels both kinds and counts them",
+          (wiped_m, wiped_d) == (1, 1) and db.pending_family_requests(BG5) == [])
+    check("boardwipe hands the proposal ring back",
+          family.ring_count(BG5, 501) == 1 and family.ring_count(BG5, 502) == 0)
+    w2 = db.create_family_request(BG5, "marriage", 505, 506)
+    check("after a wipe the next request is #1 again",
+          db.family_board_number(BG5, w2) == 1)
     long_names = {201: "A" * 40, 202: "B" * 40}
     db.create_family_request(BG, "marriage", 201, 202)
     board2 = Marriage(None)._board_embed(BG, names={**names, **long_names})
