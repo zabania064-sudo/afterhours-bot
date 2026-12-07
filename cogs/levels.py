@@ -132,7 +132,8 @@ class Levels(commands.Cog):
             newly = check_achievements(guild_id, user_id)
             rewards = ui.rewards_embed(newly, done)
             if rewards is not None:
-                await message.channel.send(content=message.author.mention, embed=rewards)
+                target = self._routed_channel(message, cfg, "notif_channel_id")
+                await target.send(content=message.author.mention, embed=rewards)
 
         if leveled_up:
             await self._handle_level_up(message, old_level, fields["level"],
@@ -165,17 +166,27 @@ class Levels(commands.Cog):
         await sent.edit(embed=level_up_embed(member, old_level, new_level,
                                              bonus, new_rank, total_xp))
 
-    def _level_target(self, message: discord.Message, cfg: dict):
-        """Where a level-up announcement lands: the configured level
-        channel (/edit level_channel_id) when one is set and the bot
-        can post there; otherwise the channel where it was earned."""
-        chan_id = cfg.get("level_channel_id")
-        if chan_id:
-            chan = message.guild.get_channel(int(chan_id))
-            if (chan is not None
-                    and chan.permissions_for(message.guild.me).send_messages):
-                return chan
+    def _routed_channel(self, message: discord.Message, cfg: dict, *keys: str):
+        """The first configured channel (by settings key, in order)
+        that exists and the bot can post in; otherwise the channel the
+        activity happened in. Marriage/family posts never route —
+        they stay in their own channels by design."""
+        for key in keys:
+            chan_id = cfg.get(key)
+            if chan_id:
+                chan = message.guild.get_channel(int(chan_id))
+                if (chan is not None
+                        and chan.permissions_for(message.guild.me).send_messages):
+                    return chan
         return message.channel
+
+    def _level_target(self, message: discord.Message, cfg: dict):
+        """Where a level-up announcement lands: the dedicated level
+        channel when set (/edit level_channel_id), else the general
+        notification channel (/setup notifications:), else the
+        channel where the level was earned."""
+        return self._routed_channel(message, cfg, "level_channel_id",
+                                    "notif_channel_id")
 
     # ---- TEMPORARY TEST TOOL — delete after the level-channel test ----
     async def fire_test_level_up(self, message: discord.Message):

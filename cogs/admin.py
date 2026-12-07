@@ -50,7 +50,7 @@ def setting_choices(current: str) -> list[app_commands.Choice]:
 # A key belongs to the section named by its first dotted segment.
 SETTINGS_SECTIONS = {
     "Economy": ("chat_reward", "xp_gain", "daily", "weekly", "work",
-                "gambling", "level_up_bonus_per_level", "level_channel_id", "profile"),
+                "gambling", "level_up_bonus_per_level", "level_channel_id", "notif_channel_id", "profile"),
     "Fishing & mining": ("fishing", "mining"),
     "Marriage & family": ("marriage",),
     "Minigames": ("minigames",),
@@ -243,7 +243,8 @@ class Admin(commands.Cog):
     @app_commands.command(name="setup", description="[Staff] One-shot server setup: rank roles, staff channel, both boards")
     @app_commands.check(staff_check)
     async def setup_all(self, interaction: discord.Interaction,
-                        channel: discord.TextChannel | None = None):
+                        channel: discord.TextChannel | None = None,
+                        notifications: discord.TextChannel | None = None):
         await interaction.response.defer(ephemeral=True)
         guild = interaction.guild
         channel = channel or interaction.channel
@@ -282,6 +283,14 @@ class Admin(commands.Cog):
             await marriage._refresh_board(guild)
         done.append(("📌 Staff channel", f"{channel.mention} — shop board and "
                                          "family board are live there"))
+
+        # 2b. Notification channel: every bot announcement that is not
+        # marriage/family lands there when one is named. Level-ups use
+        # it too, unless a dedicated level channel is set.
+        if notifications is not None:
+            db.set_override(guild.id, "notif_channel_id", str(notifications.id))
+            done.append(("🔔 Notifications", f"{notifications.mention} — level-ups, "
+                                             "achievement and mission rewards land there"))
 
         # 3. Access: report only, /setup cannot pick roles for you.
         overrides = db.get_overrides(guild.id)

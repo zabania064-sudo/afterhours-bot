@@ -933,6 +933,12 @@ def main():
     db.set_override(OG, "level_channel_id", "123456789012345678")
     check("level channel override resolves",
           cfg_for(OG)["level_channel_id"] == 123456789012345678)
+    # The general notification channel rides the same rails.
+    check("notification channel defaults to unset",
+          cfg_for(G).get("notif_channel_id") is None)
+    db.set_override(OG, "notif_channel_id", "123456789012345679")
+    check("notification channel override resolves",
+          cfg_for(OG)["notif_channel_id"] == 123456789012345679)
     # A float key: the market swing floor.
     db.set_override(OG, "rpg.market.swing_min", "0.9")
     check("market swing override resolves as a float",
