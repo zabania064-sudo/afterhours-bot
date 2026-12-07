@@ -261,3 +261,36 @@ Decided 2026-12-07 after Grimm judged Amendment D's constant-pressure loose era 
   - "You ever ask yourself what he carried, the one who wore that crown? A sword. Black as a shut door. My grandfather's master saw it once, from a wall, and would not speak for a day."
   - "They say it drinks what it cuts. Whoever walks out of those ruins carrying it won't need my forge again. Hm. Don't tell the guild I said that."
 - Secrecy holds as everywhere else in the endgame: the hints tease a black sword in the ruins; they never name the King, the gates, or the prize table.
+
+## Amendment F — separate gates, the omen week, and the ten-minute attack (Grimm, 2026-12-07)
+
+Same session, later: Grimm refined Amendment E's waves and the Opening. Spec only, Stage 2 build work, due before 2027-02-01.
+
+### Confirmed: the sword is one-time only
+
+- Grimm confirmed Amendment E's call: the Demon King Sword of Death follows the same rule as the Crown and the Fruit — **one time only**, first clearer in server history, exactly one exists.
+
+### Separate gates, one King (supersedes the shared-Opening reading of Amendments D/E)
+
+- **Every prepared player has their own gate.** Any player who has sealed all six gates can open their gate and go in; nobody's access waits on, or is consumed by, anybody else's. All the gates lead to the **one** Demon King.
+- Because many players can hold access at once, the purge is a **race**: it belongs to whoever clears him first among them, and that clear closes every other player's open window (Amendment E) and ends the attacks for everyone.
+- The guild master's death keeps its weight under per-player gates: he opens the **first** gate, for the first prepared player who comes to him, and dies doing it — the one-time server event and public announcement from Amendment D stand. The way he opened remains; each later player's own gate opens through it by their diary's rite, with no second death and no second Opening.
+- Challenge windows are unchanged and fully personal (Amendment E): first attempt opens a 3-day unlimited window; a lapsed window means a 2-month personal lockout, then a fresh window; preparation is never redone.
+
+### The attack event (supersedes Amendment E's one-week debuff waves)
+
+The recurring server attack is a two-phase event that repeats **every 2 months** from the breakout until the purge. Attack days: 2027-02-01, 2027-04-01, 2027-06-01, …
+
+- **Phase 1 — the omen week.** For the 7 days before each attack day (the first omen week runs 2027-01-25 to 01-31, while the seal is straining), the world reacts: the daily market swings hard and shop prices move with it, and monsters spawn with **abnormally high stats but pay out more** — questing that week is harder and richer at once. This is not a debuff week; it is a juiced, dangerous week, and it is the server's warning that he is coming.
+- **Phase 2 — the attack.** On the attack day he strikes without further warning: **10 minutes, 5 waves**, one wave every 2 minutes. Each wave strikes the server's players who hold RPG characters — parties take direct damage outside any quest, scaling with Fury — and a hard wave can down parties across the whole server, his included: by the fifth wave, a full server wipe is possible. Downed parties recover by the normal rules (out-of-combat regen, revive paths); there is no permadeath.
+- After the fifth wave he withdraws on his own — nobody drives him off — and the event closes with the broadcast line: **"The Demon King has returned to his realm."** Then the server is normal again until the next cycle.
+- Fury (Amendments D/E, unchanged mechanics) deepens the whole event: stronger omen-week monsters and harder wave strikes. Only the purge resets it to zero.
+- After the purge there are no more omen weeks and no more attacks; the farm era (Amendment D/E) is all that remains of him.
+
+### How the attack is broadcast
+
+- All event broadcasts post to the server's **notification channel** (the one set with `/setup notifications:`; fallback: the staff/board channel; if neither exists, the broadcast is skipped and only logged). The attack is a public event — once he is loose, his name is spoken openly in these messages; the secrecy rules still cover the gates, the rite, and how to reach him.
+- **Omen week start:** one message when the omen week opens, in-world wording (the market has gone strange, the monsters are wrong) — the warning shot.
+- **Each wave:** one message per wave during the 10 minutes, escalating, naming the wave and reporting the damage done (parties downed, or the server wiped if a wave manages it).
+- **Close:** after the fifth wave, the final message is exactly: "The Demon King has returned to his realm."
+- No mass @everyone ping in the default design; the messages land in the notification channel on the fixed schedule above. (Open knob for Grimm: whether wave 1 should carry a ping.)
