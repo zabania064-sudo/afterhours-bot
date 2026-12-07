@@ -20,7 +20,7 @@ SECTIONS = [
     (4, "🎒 Inventory", ["/inventory", "/sell", "/sellall"]),
     (4, "🤝 Trading", ["/trade"]),
     (5, "💒 Marriage & Family", ["/marryrequest", "/marryusers", "/mergebank", "/havechild", "/adopt",
-                                 "/divorcerequest", "/divorceusers", "/familytree", "/setweddingrole",
+                                 "/divorcerequest", "/divorceusers", "/familytree",
                                  "/disown", "/sibling", "/disownsibling", "/penaltyreset"]),
     (5, "💞 Interact", ["/kiss", "/hug", "/cuddle", "/iloveu", "/handhold", "/feed", "/pat", "/slap",
                         "/punch", "/kick", "/bonk", "/bite", "/bully", "/yeet", "/poke", "/tickle",

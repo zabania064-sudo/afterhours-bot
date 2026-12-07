@@ -11,8 +11,7 @@ Flow rules (the customer's spec):
   and returns to the proposer when it doesn't.
 - Couples file /marryrequest; it lands on the staff board WITH the
   requirements printed on it. A mod runs the ceremony with /marryusers;
-  both partners press their own "I do" button, and the spectator role
-  (set with /setweddingrole) is pinged to watch.
+  both partners press their own "I do" button.
 - Trying to marry while already married (to someone else) is cheating:
   the attempt is blocked, the married party pays the cheat fine and is
   restricted from games.
@@ -40,13 +39,7 @@ from core.settings import cfg_for
 from core.staff import is_staff, staff_check
 
 CODE = CONFIG["currency_code"]
-SPECTATOR_KEY = "wedding_spectator_role_id"
 BOARD_KEY = "family_board_message_id"
-
-
-def _spectator_role_id(guild_id: int) -> int | None:
-    raw = db.get_overrides(guild_id).get(SPECTATOR_KEY)
-    return int(raw) if raw and raw.isdigit() else None
 
 
 def _date(ts: float) -> str:
@@ -1073,9 +1066,7 @@ class Marriage(commands.Cog):
             return
         cfg = family.marriage_cfg(guild_id)
         view = CeremonyView(self, guild, husband, wife, timeout=cfg["ceremony_timeout_seconds"])
-        role_id = _spectator_role_id(guild_id)
-        role = guild.get_role(role_id) if role_id else None
-        pings = f"{husband.mention} {wife.mention}" + (f" {role.mention}" if role else "")
+        pings = f"{husband.mention} {wife.mention}"
         intro = f"💒 **Wedding ceremony!** {pings}\n"
         if msg:
             intro += f"📜 *{msg}*\n"
@@ -1207,26 +1198,6 @@ class Marriage(commands.Cog):
                         inline=False)
         await interaction.response.send_message(embed=embed, view=view)
         view.message = await interaction.original_response()
-
-    @app_commands.command(name="setweddingrole", description="Staff: set the role pinged to spectate weddings")
-    @app_commands.describe(role="The spectator role (none clears it)")
-    @app_commands.check(staff_check)
-    async def setweddingrole(self, interaction: discord.Interaction, role: discord.Role | None = None):
-        if role is None:
-            db.clear_override(interaction.guild_id, SPECTATOR_KEY)
-            await interaction.response.send_message(
-                embed=ui.result("💒 Wedding spectator role cleared.", title="💒 Wedding role"),
-                ephemeral=True)
-            return
-        try:
-            if not role.mentionable:
-                await role.edit(mentionable=True)
-        except discord.HTTPException:
-            pass
-        db.set_override(interaction.guild_id, SPECTATOR_KEY, str(role.id))
-        await interaction.response.send_message(
-            embed=ui.result(f"💒 Wedding spectator role set to {role.mention}.", title="💒 Wedding role"),
-            ephemeral=True)
 
     @app_commands.command(name="penaltyreset", description="Staff: clear a member's cheating games restriction")
     @app_commands.describe(user="The member whose games restriction to clear")
