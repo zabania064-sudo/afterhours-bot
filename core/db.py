@@ -32,6 +32,7 @@ _RPG_SCHEMA = (
         fruit      REAL    NOT NULL DEFAULT 1.0,
         atk_buff   INTEGER NOT NULL DEFAULT 0,
         is_main    INTEGER NOT NULL DEFAULT 0,
+        died_at    REAL    NOT NULL DEFAULT 0,
         created_at REAL    NOT NULL DEFAULT 0
     )
     """,
@@ -395,6 +396,11 @@ def _connect() -> sqlite3.Connection:
         # shared surface is the users.wallet balance).
         for stmt in _RPG_SCHEMA:
             _conn.execute(stmt)
+        # Death state (Amendments G/H): when a character died; 0 while
+        # alive. Added after the RPG schema first shipped.
+        rpg_cols = {r["name"] for r in _conn.execute("PRAGMA table_info(rpg_characters)").fetchall()}
+        if "died_at" not in rpg_cols:
+            _conn.execute("ALTER TABLE rpg_characters ADD COLUMN died_at REAL NOT NULL DEFAULT 0")
         # Indexes for the hot lookups: leaderboard sorts + rank position
         # (users), pending-request boards, and the family-tree queries.
         for stmt in (

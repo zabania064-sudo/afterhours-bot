@@ -27,6 +27,17 @@ G, A, B, C = 111, 4001, 4002, 4003  # guild, users A/B/C
 PASS = []
 
 
+def _downed_by_check() -> bool:
+    """A lone weak fighter downed by a named enemy: the engine's
+    result records who dealt the final blow."""
+    weak = rb.party_combatant("Weak", "warrior",
+                              {"hp": 10, "atk": 1, "def": 0, "spd": 1, "crit": 0}, 777)
+    ogre = rb.enemy_combatant({"name": "Ogre", "slot": 1, "batch": 1, "hp": 500,
+                               "atk": 300, "def": 0, "spd": 50, "crit": 0})
+    result = rb.run_battle([weak], [ogre], random.Random(11))
+    return result["party_hp"][777] == 0 and result["downed_by"].get(777) == "Ogre"
+
+
 def check(name, cond, detail=""):
     if not cond:
         raise AssertionError(f"FAIL: {name} {detail}")
@@ -599,6 +610,74 @@ def main():
           and any("Adventurer role" in line for line in rpg_lines))
     db.clear_override(G, "rpg_channel_id")
     db.clear_override(G, "rpg_role_id")
+
+    # ---- Amendments H + I: the death die, causes, resurrection ----
+    print("== death & resurrection ==")
+    check("the death die kills on the bottom face only",
+          rpg.death_roll_kills(1) and not any(rpg.death_roll_kills(r) for r in (2, 3, 4, 5, 6)))
+    check("the return is five hours after the death, never negative",
+          rpg.death_returns_in(1000.0, 1000.0) == rpg.RESURRECT_SECONDS
+          and rpg.death_returns_in(1000.0, 1000.0 + rpg.RESURRECT_SECONDS) == 0
+          and rpg.RESURRECT_SECONDS == 5 * 3600)
+    check("the quest cause pool holds 15 lines, all templated with the killer",
+          len(rpg.QUEST_DEATH_CAUSES) == 15
+          and all("{enemy}" in line for line in rpg.QUEST_DEATH_CAUSES))
+    check("a quest cause fills the killer's name in",
+          "Slime" in rpg.quest_death_cause(random.Random(3), "Slime"))
+    check("the King's pool holds 30 causes",
+          len(rpg.KING_DEATH_CAUSES) == 30)
+    drawn = rpg.king_death_causes(random.Random(5), 12)
+    check("a wave's causes never repeat while the pool can supply them",
+          len(drawn) == 12 and len(set(drawn)) == 12)
+    check("a downed party member's killer is recorded by the engine",
+          _downed_by_check())
+    from types import SimpleNamespace
+    import time as _time
+    from cogs.rpg import RPG as RPGCog
+    cog = RPGCog(SimpleNamespace())
+    member_a = SimpleNamespace(id=A, display_name="Ash")
+    db.rpg_create_character(G, A, "main", "warrior", "common", 120.0, is_main=True)
+    hero_row = db.rpg_main_character(G, A)
+    fighters = [{"row": hero_row, "name": "Ash"}]
+    result = {"party_hp": {hero_row["id"]: 0.0}, "downed_by": {hero_row["id"]: "Slime"}}
+
+    class RiggedRng:
+        def __init__(self, roll):
+            self.roll = roll
+
+        def randint(self, lo, hi):
+            return self.roll
+
+        def choice(self, seq):
+            return seq[0]
+
+    lines = cog._roll_deaths(G, A, fighters, result, RiggedRng(1), "Slime")
+    dead_row = db.rpg_get_character(hero_row["id"])
+    check("a bottom-face roll kills: died_at stamps and the cause names the killer",
+          dead_row["died_at"] > 0 and len(lines) == 1 and "Slime" in lines[0])
+    check("no report line ever mentions the die or the roll",
+          "die" not in lines[0].lower() and "roll" not in lines[0].lower())
+    still = cog._revive_due(G, A)
+    check("a fresh death stays dead, with the clock running",
+          hero_row["id"] in still and still[hero_row["id"]] > 4 * 3600)
+    refused = cog.assemble_party(G, member_a)[1]
+    check("a dead main cannot assemble a party",
+          refused is not None and "dead" in refused.lower())
+    db.rpg_update_character(hero_row["id"],
+                            died_at=_time.time() - rpg.RESURRECT_SECONDS - 5)
+    cog._revive_due(G, A)
+    revived = db.rpg_get_character(hero_row["id"])
+    check("after five hours the character returns at full health",
+          revived["died_at"] == 0 and revived["hp"] > 0)
+    fighters2, refusal2 = cog.assemble_party(G, member_a)
+    check("the returned character fights again", refusal2 is None and len(fighters2) == 1)
+    db.rpg_create_character(G, B, "main", "mage", "common", 85.0, is_main=True)
+    mage_row = db.rpg_main_character(G, B)
+    lines = cog._roll_deaths(G, B, [{"row": mage_row, "name": "Bee"}],
+                             {"party_hp": {mage_row["id"]: 0.0}, "downed_by": {}},
+                             RiggedRng(4), "Wild Goblin")
+    check("any other face is a knockout: no death, no lines",
+          lines == [] and db.rpg_get_character(mage_row["id"])["died_at"] == 0)
 
     print(f"\nALL {len(PASS)} CHECKS PASSED")
 

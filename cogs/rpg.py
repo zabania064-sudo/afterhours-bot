@@ -683,6 +683,11 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         main = db.rpg_main_character(guild_id, user_id)
         if main is None:
             return None, "You have no main character yet. Start with /rpg start."
+        dead = self._revive_due(guild_id, user_id)
+        main = db.rpg_main_character(guild_id, user_id)
+        if main["id"] in dead:
+            return None, (f"**{_char_name(main, member.display_name)}** is dead. "
+                          f"They return in **{_remaining(dead[main['id']])}**.")
         state = db.rpg_get_state(guild_id, user_id)
         worn = state["worn_title"]
         now = _now()
@@ -696,6 +701,8 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
                     rows.append(row)
         fighters = []
         for row in rows:
+            if row["id"] in dead:
+                continue  # the dead do not fight, and do not regen
             stats = self._stats(guild_id, user_id, row, worn)
             current = self._current_hp(guild_id, row, stats["hp"], now)
             if current <= 0:
@@ -729,6 +736,55 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
             if hp is None:
                 continue
             db.rpg_update_character(char_id, hp=float(hp), hp_at=now, atk_buff=0)
+
+    # ---------- death & resurrection (Amendments G/H/I) ----------
+
+    def _revive_due(self, guild_id: int, user_id: int) -> dict[int, float]:
+        """Bring back every character whose five hours have passed
+        (full health, exactly as promised) and report the rest:
+        {char_id: seconds until they return}. Death needs no
+        scheduler — wherever the game next touches the roster, the
+        due returns happen and the still-dead are known. While dead
+        a character does not regen: their stored HP stays 0 and this
+        map is what every reader checks before trusting it."""
+        now = _now()
+        state = db.rpg_get_state(guild_id, user_id)
+        still_dead = {}
+        for row in db.rpg_get_characters(guild_id, user_id):
+            if not row["died_at"]:
+                continue
+            remaining = rpg_logic.death_returns_in(row["died_at"], now)
+            if remaining > 0:
+                still_dead[row["id"]] = remaining
+                continue
+            stats = self._stats(guild_id, user_id, row, state["worn_title"])
+            db.rpg_update_character(row["id"], hp=float(stats["hp"]),
+                                    hp_at=now, died_at=0)
+        return still_dead
+
+    def _roll_deaths(self, guild_id, user_id, fighters, result, rng,
+                     lead_enemy: str) -> list[str]:
+        """The death die for everyone who ended the fight at 0 HP,
+        win or lose: the bottom face takes the character (died_at
+        stamps, the five-hour clock starts), anything else is an
+        ordinary knockout. Returns the report lines — who died, how,
+        and by whom (Amendment I). The roll itself is never shown."""
+        now = _now()
+        downed_by = result.get("downed_by", {})
+        lines = []
+        for fighter in fighters:
+            char_id = fighter["row"]["id"]
+            if result["party_hp"].get(char_id, 1) > 0:
+                continue
+            if not rpg_logic.death_roll_kills(
+                    rng.randint(1, rpg_logic.DEATH_DIE_FACES)):
+                continue
+            db.rpg_update_character(char_id, hp=0.0, hp_at=now, died_at=now)
+            killer = downed_by.get(char_id) or lead_enemy
+            cause = rpg_logic.quest_death_cause(rng, killer)
+            lines.append(f"☠ **{fighter['name']}** {cause} "
+                         f"They return in **{_remaining(rpg_logic.RESURRECT_SECONDS)}**.")
+        return lines
 
     def record_kills(self, guild_id: int, user_id: int, result) -> None:
         """Count the fallen: only plain monsters carry an (int slot, int
@@ -868,8 +924,11 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         state = db.rpg_get_state(guild_id, member.id)
         worn = state["worn_title"]
         now = _now()
+        dead = self._revive_due(guild_id, member.id)
+        main = db.rpg_main_character(guild_id, member.id)
         stats = self._stats(guild_id, member.id, main, worn)
-        current = self._current_hp(guild_id, main, stats["hp"], now)
+        current = 0.0 if main["id"] in dead else self._current_hp(
+            guild_id, main, stats["hp"], now)
         user = db.get_user(guild_id, member.id)
         tier = _profile_tier(main["level"])
         glyph = "★" if tier >= 4 else "❖" if tier >= 2 else "✦"
@@ -894,6 +953,8 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
             power = stats["atk"] + stats["def"] + stats["spd"] \
                 + stats["crit"] * 5 + stats["hp"] // 10
             status_lines.append(f"PWR {power:,}")
+        if main["id"] in dead:
+            status_lines.append(f"☠ DEAD — returns in {_remaining(dead[main['id']])}")
         status = "\n".join(status_lines)
         embed.add_field(name="★ STATUS" if tier >= 4 else "❖ STATUS",
                         value=f"```\n{status}\n```", inline=False)
@@ -937,21 +998,28 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
             return ui.result("You have no characters yet. Start with /rpg start.",
                              refused=True), True
         state = db.rpg_get_state(guild_id, member.id)
+        dead = self._revive_due(guild_id, member.id)
+        chars = db.rpg_get_characters(guild_id, member.id)
         now = _now()
         embed = ui.embed(title=f"❖ {member.display_name}'s characters")
         for row in chars:
             stats = self._stats(guild_id, member.id, row, state["worn_title"])
-            current = self._current_hp(guild_id, row, stats["hp"], now)
             equipment = db.rpg_get_equipment(guild_id, member.id, row["id"])
             gear_text = ", ".join(
                 (rpg_logic.GEAR.get(i) or rpg_logic.SPECIAL_ITEMS.get(i) or {}).get("name", i)
                 for i in equipment.values()) or "no gear"
             tag = " ★ main" if row["is_main"] else ""
+            if row["id"] in dead:
+                hp_line = f"☠ **Dead** — returns in **{_remaining(dead[row['id']])}**"
+            else:
+                current = self._current_hp(guild_id, row, stats["hp"], now)
+                hp_line = (f"HP `{_hp_bar(current, stats['hp'])}` "
+                           f"**{int(round(current)):,}** / {stats['hp']:,}")
             embed.add_field(
                 name=f"{_char_name(row, member.display_name)}{tag}",
                 value=(f"{rpg_logic.CLASSES[row['class_id']]['name']} · "
                        f"{row['rarity'].capitalize()} · Lv **{row['level']}**\n"
-                       f"HP `{_hp_bar(current, stats['hp'])}` **{int(round(current)):,}** / {stats['hp']:,} · {gear_text}"),
+                       f"{hp_line} · {gear_text}"),
                 inline=False)
         return embed, False
 
@@ -962,15 +1030,18 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         if main is None:
             return ui.result("You have no main character yet. Start with /rpg start.",
                              refused=True), True
+        dead = self._revive_due(guild_id, member.id)
+        main = db.rpg_main_character(guild_id, member.id)
         slots = rpg_logic.party_slots(main["level"])
         party_map = db.rpg_get_party(guild_id, member.id)
         embed = ui.embed(title="❖ Your party",
                          description=f"Main level **{main['level']}** — **{slots}** party slot"
                                      f"{'s' if slots != 1 else ''} unlocked "
                                      f"(slot 2 at level 20, slot 3 at level 40).")
-        embed.add_field(name="Main",
-                        value=f"**{_char_name(main, member.display_name)}** — Lv {main['level']}",
-                        inline=False)
+        main_value = f"**{_char_name(main, member.display_name)}** — Lv {main['level']}"
+        if main["id"] in dead:
+            main_value += f" · ☠ dead, returns in **{_remaining(dead[main['id']])}**"
+        embed.add_field(name="Main", value=main_value, inline=False)
         for slot in (2, 3):
             if slot > slots:
                 value = f"Locked until main level {20 if slot == 2 else 40}."
@@ -978,6 +1049,8 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
                 row = db.rpg_get_character(party_map[slot])
                 value = (f"**{_char_name(row, member.display_name)}** — Lv {row['level']} "
                          f"{rpg_logic.CLASSES[row['class_id']]['name']}"
+                         + (f" · ☠ dead, returns in **{_remaining(dead[row['id']])}**"
+                            if row["id"] in dead else "")
                          if row is not None else "Empty.")
             else:
                 value = "Empty. Pick a teammate below, or recruit one with /rpg recruit."
@@ -1101,6 +1174,11 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
             title = f"✦ QUEST FAILED — RANK {rank}"
         embed = self._battle_embed(title, result, fighters, rewards)
         embed.description = f"Your party faced: **{enemy_names}**."
+        deaths = self._roll_deaths(guild_id, user_id, fighters, result, rng,
+                                   result["enemies"][0]["name"])
+        if deaths:
+            embed.add_field(name="☠ FALLEN", value="\n".join(deaths)[:1024],
+                            inline=False)
         return embed, False
 
     def boss_list_embed(self, guild_id: int, member):
@@ -1175,6 +1253,11 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         if result["winner"] != "party":
             embed = self._battle_embed(f"✦ {spec['name']} stands", result, fighters, [])
             embed.description = f"**{spec['name']}** was not beaten today."
+            deaths = self._roll_deaths(guild_id, user_id, fighters, result, rng,
+                                       spec["name"])
+            if deaths:
+                embed.add_field(name="☠ FALLEN", value="\n".join(deaths)[:1024],
+                                inline=False)
             return embed, False
         db.rpg_record_boss_kill(guild_id, user_id, boss_id)
         rank_spec = self._rank_spec(guild_id, spec["rank"])
@@ -1198,6 +1281,11 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
                 rewards.append("It was carrying a worn, heavy book. You take it.")
         embed = self._battle_embed(f"✦ {spec['name']} defeated", result, fighters, rewards)
         embed.description = f"Congratulations, you've defeated **{spec['name']}**."
+        deaths = self._roll_deaths(guild_id, user_id, fighters, result, rng,
+                                   spec["name"])
+        if deaths:
+            embed.add_field(name="☠ FALLEN", value="\n".join(deaths)[:1024],
+                            inline=False)
         return embed, False
 
     # ---------- shared flows: the RPG shop ----------
@@ -1465,6 +1553,10 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         state = db.rpg_get_state(guild_id, user_id)
         name = _char_name(row)
         now = _now()
+        dead = self._revive_due(guild_id, user_id)
+        if character_id in dead:
+            return (f"**{name}** is dead — nothing in the pack reaches them. "
+                    f"They return in **{_remaining(dead[character_id])}**."), True
         if item_id == rpg_logic.FRUIT_ITEM:
             new_fruit = round(row["fruit"] * 1.2, 3)
             stats = self._stats(guild_id, user_id, {**dict(row), "fruit": new_fruit},

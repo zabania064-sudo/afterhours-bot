@@ -46,6 +46,7 @@ class Combatant:
         self.charmed = 0
         self.guarding = None            # the ally this Warrior protects
         self.guard_rounds = 0
+        self.last_hit_by = None         # name of the last combatant to hurt this one
         self.atk_mult = 1.0
         self.def_mult = 1.0
 
@@ -316,6 +317,7 @@ class Battle:
         if dmg <= 0:
             return 0.0
         defender.hp -= dmg
+        defender.last_hit_by = attacker.name
         for effect in attacker.effects:
             effect.damage_dealt(self, attacker, defender, dmg, kind)
         for effect in defender.effects:
@@ -330,6 +332,8 @@ class Battle:
         if amount <= 0 or not target.alive:
             return
         target.hp -= amount
+        if source is not None:
+            target.last_hit_by = source.name
         self._after_damage(target)
         self._check_death(target)
 
@@ -460,6 +464,7 @@ class Battle:
             "rounds": self.round_no,
             "log": self.log_lines,
             "party_hp": {m.ref: max(0.0, m.hp) for m in self.party},
+            "downed_by": {m.ref: m.last_hit_by for m in self.party if m.hp <= 0},
             "enemies": [{"name": e.name, "ref": e.ref, "hp": max(0.0, e.hp),
                          "dead": not e.alive} for e in self.enemies],
         }

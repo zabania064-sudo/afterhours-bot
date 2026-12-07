@@ -69,6 +69,105 @@ VENDOR_HINTS = {"shopkeeper": SHOPKEEPER_HINTS, "blacksmith": BLACKSMITH_HINTS}
 VENDOR_NAMES = {"shopkeeper": "Marlow", "blacksmith": "Bram"}
 
 
+# ---------- death & resurrection (Amendments G, H, I) ----------
+
+# Every death, from any source, ends the same way: the character
+# returns on their own after five hours, at full health. No fee, no
+# item, no command. Until then they are dead: out of the party, no
+# regen, cannot quest, and cannot be struck again.
+RESURRECT_SECONDS = 5 * 3600
+
+# The death die: a hidden d6 rolled for every character who ends a
+# quest or boss fight at 0 HP, win or lose. The bottom face kills;
+# anything else is an ordinary knockout. Like the fortune die, the
+# roll itself is never shown to players.
+DEATH_DIE_FACES = 6
+DEATH_DIE_KILL_FACE = 1
+
+
+def death_roll_kills(roll: int) -> bool:
+    """True when a death-die roll takes the character, not just the
+    fight. Bottom face only at the shipped tuning."""
+    return roll <= DEATH_DIE_KILL_FACE
+
+
+def death_returns_in(died_at: float, now: float) -> float:
+    """Seconds until a dead character returns (0 when already due)."""
+    return max(0.0, died_at + RESURRECT_SECONDS - now)
+
+
+# Quest and boss deaths draw from this pool, templated with the
+# killer: the enemy who dealt the final blow, or the encounter's
+# lead enemy when no blow is recorded (Amendment I).
+QUEST_DEATH_CAUSES = [
+    "was slain by {enemy}.",
+    "picked a fight with {enemy} and lost the argument.",
+    "underestimated {enemy}. Once.",
+    "was last seen charging {enemy} alone.",
+    "tripped mid-fight with {enemy}. It was enough.",
+    "tried to pet {enemy}.",
+    "brought the wrong weapon for {enemy}.",
+    "took a critical hit from {enemy} and simply lay down.",
+    "forgot to heal before {enemy}.",
+    "died as they lived: pulling {enemy} first.",
+    "was ambushed by {enemy} during a water break.",
+    "looked at {enemy} wrong. {enemy} took it personally.",
+    "held the line against {enemy} so the others could run.",
+    "stood between {enemy} and the party. Once was enough.",
+    "was found face-down after {enemy}, cause of death: {enemy}.",
+]
+
+# The Demon King's deaths are public theater: his own pool, half
+# grim, half not (Amendment G). Drawn without repeats inside a wave
+# where the pool allows.
+KING_DEATH_CAUSES = [
+    "was unmade by the Demon King's gaze.",
+    "charged the Demon King and did not come back.",
+    "was crushed beneath the Demon King's heel.",
+    "heard the Demon King speak their name. Once.",
+    "was split from shadow to soul by the black sword.",
+    "stood their ground. The ground lost.",
+    "was erased by a wave of the Demon King's hand.",
+    "burned in hellfire meant for the whole realm.",
+    "took a blow aimed at the guild hall.",
+    "was found afterwards, kneeling, turned to ash.",
+    "died buying the rest of the party ten more seconds.",
+    "was unraveled by the Demon King's curse.",
+    "met the Demon King's second phase. Briefly.",
+    "was struck down mid-prayer.",
+    "forgot what fear was for. The Demon King reminded them.",
+    "tried to parley with the Demon King.",
+    "asked the Demon King for a rematch. Got it.",
+    "brought a wooden sword to a Demon King fight.",
+    "was last seen looting during the apocalypse.",
+    "taunted the Demon King. The Demon King accepted.",
+    "died doing a kickflip over the Demon King. Almost landed it.",
+    "tried to recruit the Demon King. He declined.",
+    "mistook the Demon King's attack for a light show.",
+    "was AFK at the worst possible time.",
+    "rolled a natural 1 against the Demon King.",
+    "tried to sell the Demon King a potion.",
+    "said \"he can't hit all of us.\" He could.",
+    "challenged the Demon King to a dance-off. Lost catastrophically.",
+    "attempted to hug the Demon King.",
+    "was using the Demon King's shadow for cover.",
+]
+
+
+def quest_death_cause(rng, enemy_name: str) -> str:
+    """One quest-pool cause with the killer's name filled in."""
+    return rng.choice(QUEST_DEATH_CAUSES).format(enemy=enemy_name)
+
+
+def king_death_causes(rng, count: int) -> list[str]:
+    """`count` causes from the King's pool, without repeats while
+    the pool can supply them (a wave's kill feed never tells the
+    same joke twice)."""
+    pool = list(KING_DEATH_CAUSES)
+    rng.shuffle(pool)
+    return [pool[i % len(pool)] for i in range(count)]
+
+
 # ---------- levels & stats ----------
 
 def xp_to_next(level: int) -> int:
