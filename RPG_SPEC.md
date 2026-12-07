@@ -394,3 +394,18 @@ Supersedes Amendment G's proposed resurrection paragraph and answers its open qu
 ### Asset note (honest debt)
 
 - Corpse sprites do not exist yet for anyone — the enemy corpse sprites were already deferred debt from the base design. Stage 2 art list gains: **corpse sprites for the 3 player classes** (Warrior / Assassin / Mage; tier variants reuse the base corpse), which is what the notification cards need. Recruited characters use their class's corpse sprite, same as they use its living sprite.
+
+## Amendment J — one RPG channel, one RPG role (Grimm, 2026-12-07)
+
+Settles the broadcast question from Amendment F. Spec only, Stage 2 build work.
+
+### The RPG channel
+
+- A server can set **one RPG channel** (new setting `rpg_channel_id`, /edit-able, and settable through /setup like the other channels). Once set, **the RPG only works there**: every `/rpg` command and every `ahc rpg …` prefix mirror used anywhere else gets an ephemeral refusal pointing at the RPG channel. Unset means no restriction, as today.
+- **All Demon King event traffic moves into the RPG channel**, superseding Amendment F's notification-channel routing: the omen week announcement, the five wave messages, the per-victim death cards (Amendment I), and the purge broadcast (clearer mentioned, as specced). The RPG channel is the game's home; the King performs there.
+
+### The RPG role
+
+- A server can set **one RPG role** (new setting `rpg_role_id`, /edit-able). /setup ensures it the way it already ensures the rank roles: if none is set, the bot creates an **Adventurer** role and uses it. Registering with `/rpg start` grants the role automatically — every adventurer holds it.
+- The role is pinged exactly twice per attack: **when the Demon King comes** (the first wave message on the attack day) and **when he leaves** (the closing message, "The Demon King has returned to his realm."). The omen announcement does not ping; it is a week-long warning, not an arrival.
+- This closes Amendment F's open knob: no @everyone, ever — the RPG role is the ping, and only the people playing get it.
