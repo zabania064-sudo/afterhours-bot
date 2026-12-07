@@ -68,6 +68,9 @@ _RPG_SCHEMA = (
         diary_read        INTEGER NOT NULL DEFAULT 0,
         worn_title        TEXT,
         dk_last_clear     REAL    NOT NULL DEFAULT 0,
+        gate_open         INTEGER NOT NULL DEFAULT 0,
+        dk_window_start   REAL    NOT NULL DEFAULT 0,
+        dk_lockout_until  REAL    NOT NULL DEFAULT 0,
         PRIMARY KEY (guild_id, user_id)
     )
     """,
@@ -401,6 +404,15 @@ def _connect() -> sqlite3.Connection:
         rpg_cols = {r["name"] for r in _conn.execute("PRAGMA table_info(rpg_characters)").fetchall()}
         if "died_at" not in rpg_cols:
             _conn.execute("ALTER TABLE rpg_characters ADD COLUMN died_at REAL NOT NULL DEFAULT 0")
+        # Endgame state (Amendments E/F): the personal gate and the
+        # challenge window / lockout clocks. Added with Stage 2.
+        state_cols = {r["name"] for r in _conn.execute("PRAGMA table_info(rpg_state)").fetchall()}
+        if "gate_open" not in state_cols:
+            _conn.execute("ALTER TABLE rpg_state ADD COLUMN gate_open INTEGER NOT NULL DEFAULT 0")
+        if "dk_window_start" not in state_cols:
+            _conn.execute("ALTER TABLE rpg_state ADD COLUMN dk_window_start REAL NOT NULL DEFAULT 0")
+        if "dk_lockout_until" not in state_cols:
+            _conn.execute("ALTER TABLE rpg_state ADD COLUMN dk_lockout_until REAL NOT NULL DEFAULT 0")
         # Indexes for the hot lookups: leaderboard sorts + rank position
         # (users), pending-request boards, and the family-tree queries.
         for stmt in (
@@ -1665,6 +1677,20 @@ def rpg_get_titles(guild_id: int, user_id: int) -> list[str]:
             (guild_id, user_id),
         ).fetchall()
         return [r["title_id"] for r in rows]
+
+
+def rpg_close_all_windows(guild_id: int) -> None:
+    """End every open challenge window and lockout in a guild: the
+    purge closes all gates' clocks at once (Amendment E), and the
+    farm era's own cooldown takes over from there."""
+    conn = _connect()
+    with _lock:
+        conn.execute(
+            "UPDATE rpg_state SET dk_window_start = 0, dk_lockout_until = 0 "
+            "WHERE guild_id = ?",
+            (guild_id,),
+        )
+        conn.commit()
 
 
 def rpg_server_get(guild_id: int, key: str) -> str | None:

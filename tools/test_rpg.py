@@ -679,6 +679,58 @@ def main():
     check("any other face is a knockout: no death, no lines",
           lines == [] and db.rpg_get_character(mage_row["id"])["died_at"] == 0)
 
+    # ---- Amendments D/E/F: gates, windows, lockouts, Fury ----
+    print("== the endgame clocks ==")
+    W = rpg.WINDOW_SECONDS
+    L = rpg.LOCKOUT_SECONDS
+    check("a fresh gate is ready, with no clock running",
+          rpg.window_status(0, 0, 1000.0) == ("ready", 0.0))
+    status, left = rpg.window_status(1000.0, 0, 1000.0 + W - 60)
+    check("inside the window it reads open, with the time left",
+          status == "open" and abs(left - 60) < 1)
+    status, left = rpg.window_status(1000.0, 0, 1000.0 + W + 60)
+    check("a lapsed window reads as its lockout",
+          status == "locked" and abs(left - (L - 60)) < 1)
+    check("after window + lockout the gate is ready again",
+          rpg.window_status(1000.0, 0, 1000.0 + W + L + 1) == ("ready", 0.0))
+    check("a stamped lockout wins over everything",
+          rpg.window_status(0, 5000.0, 1000.0) == ("locked", 4000.0))
+    check("the lockout span matches the farm cooldown (60 days)",
+          L == 60 * 86400 and W == 3 * 86400)
+    G2 = 222
+    cog._set_fury(G2, 3)
+    check("fury round-trips through the server store", cog._fury(G2) == 3)
+    cog._set_fury(G2, 99)
+    check("fury caps at five stacks", cog._fury(G2) == 5)
+    cog._set_fury(G2, 0)
+    full = {"slime_kills": 999, "batch2_kills": 999, "batch3_kills": 999,
+            "dragon_kills": 9, "knight_sword": True, "knight_armor": True,
+            "epic_companion": True}
+    empty = {"slime_kills": 0, "batch2_kills": 0, "batch3_kills": 0,
+             "dragon_kills": 0, "knight_sword": False, "knight_armor": False,
+             "epic_companion": False}
+    cog.diary_snapshot = lambda g, u: full if u == A else empty
+    check("an unprepared reader is offered the ruins",
+          cog.diary_action(G2, B) == "ruins")
+    check("the first prepared reader is offered the Opening",
+          cog.diary_action(G2, A) == "opening")
+    db.rpg_server_set(G2, "opening_done", "1")
+    check("once the way stands open, a prepared reader opens their own gate",
+          cog.diary_action(G2, A) == "open_gate")
+    db.rpg_update_state(G2, A, gate_open=1)
+    check("an open gate offers the challenge itself",
+          cog.diary_action(G2, A) == "challenge")
+    db.rpg_update_state(G2, A, dk_window_start=100.0)
+    db.rpg_update_state(G2, B, dk_window_start=100.0, dk_lockout_until=999.0)
+    db.rpg_close_all_windows(G2)
+    closed_a = db.rpg_get_state(G2, A)
+    closed_b = db.rpg_get_state(G2, B)
+    check("the purge closes every window and lockout in the guild",
+          closed_a["dk_window_start"] == 0 and closed_b["dk_window_start"] == 0
+          and closed_b["dk_lockout_until"] == 0)
+    check("the empty desk line never names the King",
+          "Demon King" not in rpg.EMPTY_DESK_LINE)
+
     print(f"\nALL {len(PASS)} CHECKS PASSED")
 
 

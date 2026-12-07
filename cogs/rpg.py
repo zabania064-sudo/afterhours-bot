@@ -453,8 +453,19 @@ class DiaryView(discord.ui.View):
     """The worn book, paged privately. Each page renders for THIS
     reader: a passage they have already lived through shows sealed,
     because the tracking was always running, book or no book. The
-    last page offers its one action only when every passage is sealed
-    for this reader — and pressing it re-checks everything."""
+    last page offers its one action, and the action is whatever the
+    reader's road has reached (Amendments D/E/F): a reader who is
+    not prepared may venture to the ruins and feed what sleeps
+    there; a prepared reader asks the master to open the way (once,
+    for the whole server), opens their own gate through the way he
+    left, or goes through it to the challenge. Every press re-checks
+    everything."""
+
+    GATE_LABELS = {
+        "opening": "Ask him to open the way",
+        "open_gate": "Open your gate",
+        "challenge": "Face what waits below",
+    }
 
     def __init__(self, cog, guild_id: int, member, guild, channel):
         super().__init__(timeout=600)
@@ -465,18 +476,33 @@ class DiaryView(discord.ui.View):
         self.guild = guild
         self.channel = channel
         self.pages = rpg_logic.render_diary(cog.diary_snapshot(guild_id, member.id))
+        self.action = cog.diary_action(guild_id, member.id)
         self.page = 0
         self._sync_buttons()
 
     def _sync_buttons(self):
         self.prev_button.disabled = self.page <= 0
         self.next_button.disabled = self.page >= len(self.pages) - 1
-        can = (self.page == len(self.pages) - 1
-               and bool(self.pages[self.page].get("can_summon")))
-        if can and self.summon_button not in self.children:
-            self.add_item(self.summon_button)
-        elif not can and self.summon_button in self.children:
-            self.remove_item(self.summon_button)
+        on_last = self.page == len(self.pages) - 1
+        self.gate_button.label = self.GATE_LABELS.get(self.action, "…")
+        show_gate = on_last and self.action in self.GATE_LABELS
+        show_ruins = on_last and self.action == "ruins"
+        if show_gate and self.gate_button not in self.children:
+            self.add_item(self.gate_button)
+        elif not show_gate and self.gate_button in self.children:
+            self.remove_item(self.gate_button)
+        if show_ruins and self.ruins_button not in self.children:
+            self.add_item(self.ruins_button)
+        elif not show_ruins and self.ruins_button in self.children:
+            self.remove_item(self.ruins_button)
+
+    def _refresh(self):
+        """Re-read the book and the road after an action changed them."""
+        self.pages = rpg_logic.render_diary(
+            self.cog.diary_snapshot(self.guild_id, self.member.id))
+        self.action = self.cog.diary_action(self.guild_id, self.member.id)
+        self.page = min(self.page, len(self.pages) - 1)
+        self._sync_buttons()
 
     def embed(self) -> discord.Embed:
         page = self.pages[self.page]
@@ -503,91 +529,203 @@ class DiaryView(discord.ui.View):
         self._sync_buttons()
         await interaction.response.edit_message(embed=self.embed(), view=self)
 
-    @discord.ui.button(label="Speak the words", style=discord.ButtonStyle.danger)
-    async def summon_button(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self._summon(interaction)
+    @discord.ui.button(label="…", style=discord.ButtonStyle.danger)
+    async def gate_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._gate(interaction)
 
-    async def _summon(self, interaction: discord.Interaction):
+    @discord.ui.button(label="Venture to the ruins", style=discord.ButtonStyle.secondary)
+    async def ruins_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._ruins(interaction)
+
+    def _reader_ok(self) -> bool:
+        state = db.rpg_get_state(self.guild_id, self.member.id)
+        owned = state["diary_owned"] or db.inventory_qty(
+            self.guild_id, self.member.id, rpg_logic.DIARY_ITEM) > 0
+        return bool(owned and state["diary_read"])
+
+    async def _gate(self, interaction: discord.Interaction):
         guild_id, user = self.guild_id, self.member
-        state = db.rpg_get_state(guild_id, user.id)
-        owned = state["diary_owned"] or db.inventory_qty(guild_id, user.id, rpg_logic.DIARY_ITEM) > 0
-        if not owned or not state["diary_read"]:
+        if not self._reader_ok():
             await interaction.response.send_message(
                 embed=ui.result("The words are not yours to speak.", refused=True), ephemeral=True)
             return
-        snapshot = self.cog.diary_snapshot(guild_id, user.id)
-        if not all(rpg_logic.gate_status(snapshot).values()):
+        if not self.cog._prepared(guild_id, user.id):
             await interaction.response.send_message(
                 embed=ui.result("The circle weighs what you have actually done, and it is not enough yet.",
                                 refused=True), ephemeral=True)
             return
-        now = _now()
-        cooldown = CFG["dk"]["cooldown_seconds"]
-        last = state["dk_last_clear"]
-        if last and now - last < cooldown:
-            days = math.ceil((last + cooldown - now) / 86400)
-            await interaction.response.send_message(
-                embed=ui.result(f"The ground is still closed. It opens again in **{days}** day"
-                                f"{'s' if days != 1 else ''}.", refused=True), ephemeral=True)
+        state = db.rpg_get_state(guild_id, user.id)
+        if not state["gate_open"]:
+            first = db.rpg_server_get(guild_id, "opening_done") is None
+            if first:
+                db.rpg_server_set(guild_id, "opening_done", "1")
+            db.rpg_update_state(guild_id, user.id, gate_open=1)
+            self._refresh()
+            await interaction.response.edit_message(embed=self.embed(), view=self)
+            if first:
+                await self.cog._announce_endgame(
+                    self.guild, self.channel, None,
+                    ui.embed(title="☽ The desk stands empty",
+                             description=("The Guild Master rose from his desk, walked down "
+                                          "beneath the hall, and opened the sealed way for "
+                                          f"{user.mention}. He did not come back up. The way "
+                                          "he opened stands open now, for anyone whose book "
+                                          "has earned it. No one has taken his chair."),
+                             color=ui.ERROR))
+                await interaction.followup.send(
+                    embed=ui.embed(title="☽ The Opening",
+                                   description=("He read your book the way only its writer "
+                                                "could, nodded once, and went down. You "
+                                                "understand, now, what his soul was the "
+                                                "lock of — and what it cost him to turn it. "
+                                                "Your gate stands open. When you are ready, "
+                                                "face what waits below.")),
+                    ephemeral=True)
+            else:
+                await interaction.followup.send(
+                    embed=ui.embed(title="☽ Your gate opens",
+                                   description=("The way he left stands open. Your book's "
+                                                "rite turns a lock that no longer needs a "
+                                                "soul to hold it, and your gate swings "
+                                                "wide. When you are ready, face what waits "
+                                                "below.")),
+                    ephemeral=True)
             return
+        await self._challenge(interaction)
+
+    async def _ruins(self, interaction: discord.Interaction):
+        guild_id, user = self.guild_id, self.member
+        if not self._reader_ok():
+            await interaction.response.send_message(
+                embed=ui.result("The words are not yours to speak.", refused=True), ephemeral=True)
+            return
+        if self.cog._prepared(guild_id, user.id):
+            await interaction.response.send_message(
+                embed=ui.result("You have no need of the ruins' edge — your way is prepared.",
+                                refused=True), ephemeral=True)
+            return
+        now = _now()
+        if db.rpg_cooldown_until(guild_id, user.id, "ruins") > now:
+            await interaction.response.send_message(
+                embed=ui.result("The ruins have had enough of you today. Come back tomorrow.",
+                                refused=True), ephemeral=True)
+            return
+        tomorrow = (datetime.datetime.now(datetime.timezone.utc)
+                    + datetime.timedelta(days=1)).replace(
+                        hour=0, minute=0, second=0, microsecond=0)
+        db.rpg_set_cooldown(guild_id, user.id, "ruins", tomorrow.timestamp())
+        self.cog._set_fury(guild_id, self.cog._fury(guild_id) + 1)
+        await interaction.response.send_message(
+            embed=ui.embed(title="☽ The ruins",
+                           description=("You pick your way down without the book's full "
+                                        "rite, and the dark lets you come — that is the "
+                                        "worst of it. Somewhere below, something vast "
+                                        "turns in its sleep, and the quiet that follows "
+                                        "you home is heavier than the one you left. You "
+                                        "bring back nothing but the feeling of being "
+                                        "noticed.")),
+            ephemeral=True)
+
+    async def _challenge(self, interaction: discord.Interaction):
+        guild_id, user = self.guild_id, self.member
+        state = db.rpg_get_state(guild_id, user.id)
+        now = _now()
+        purged = db.rpg_server_get(guild_id, "dk_first_clear") is not None
+        window_note = ""
+        if purged:
+            cooldown = CFG["dk"]["cooldown_seconds"]
+            last = state["dk_last_clear"]
+            if last and now - last < cooldown:
+                days = math.ceil((last + cooldown - now) / 86400)
+                await interaction.response.send_message(
+                    embed=ui.result(f"The ground is still closed. It opens again in **{days}** day"
+                                    f"{'s' if days != 1 else ''}.", refused=True), ephemeral=True)
+                return
+        else:
+            status, seconds = rpg_logic.window_status(
+                state["dk_window_start"], state["dk_lockout_until"], now)
+            if status == "locked":
+                await interaction.response.send_message(
+                    embed=ui.result(f"The way is shut to you. It opens again in "
+                                    f"**{_remaining(seconds)}**.", refused=True),
+                    ephemeral=True)
+                return
+            if status == "open":
+                window_note = (f"\n\nYour window stands open for "
+                               f"**{_remaining(seconds)}** more.")
         fighters, refusal = self.cog.assemble_party(guild_id, user)
         if refusal:
             await interaction.response.send_message(
                 embed=ui.result(refusal, refused=True), ephemeral=True)
             return
+        if not purged and status == "ready":
+            # The window opens with the first real attempt, not before.
+            db.rpg_update_state(guild_id, user.id, dk_window_start=now,
+                                dk_lockout_until=0)
+            window_note = ("\n\nYour window has opened: three days, as many "
+                           "attempts as you can stand.")
         await interaction.response.defer(ephemeral=True)
         party = [f["combatant"] for f in fighters]
-        result = rpg_battle.run_battle(party, [rpg_battle.boss_combatant("dk")], random.Random())
+        rng = random.Random()
+        result = rpg_battle.run_battle(party, [rpg_battle.boss_combatant("dk")], rng)
         self.cog.persist_battle(guild_id, user.id, fighters, result)
         self.cog.record_kills(guild_id, user.id, result)
+        deaths = self.cog._roll_deaths(guild_id, user.id, fighters, result, rng,
+                                       "The Demon King")
+        death_text = "\n".join(deaths)
         log_text = "\n".join(result["log"][:8]) or "The dark said nothing."
         if result["winner"] != "party":
+            body = (f"You went through your gate, and something answered. It was not "
+                    f"a fight you walked away from.\n\n{log_text}{window_note}")
+            if death_text:
+                body += f"\n\n{death_text}"
             await interaction.followup.send(
-                embed=ui.embed(title="☽ The floor closes",
-                               description=f"You spoke, and something answered. It was not a fight "
-                                           f"you walked away from.\n\n{log_text}"),
+                embed=ui.embed(title="☽ The floor closes", description=body),
                 ephemeral=True)
             return
-        db.rpg_update_state(guild_id, user.id, dk_last_clear=now)
         reward = CFG["dk"]["reward_ahc"]
         db.add_wallet(guild_id, user.id, reward, earned=True)
-        first = db.rpg_server_get(guild_id, "dk_first_clear") is None
-        extra = ""
+        first = not purged
         if first:
             db.rpg_server_set(guild_id, "dk_first_clear", str(user.id))
+            self.cog._set_fury(guild_id, 0)
+            db.rpg_close_all_windows(guild_id)
             db.add_inventory(guild_id, user.id, rpg_logic.FRUIT_ITEM)
             db.add_inventory(guild_id, user.id, rpg_logic.CROWN_ITEM)
+            db.add_inventory(guild_id, user.id, rpg_logic.SWORD_ITEM)
             for title_id in ("title_hero", "title_dk_slayer"):
                 await self.cog.grant_title(self.guild, user, title_id)
+        db.rpg_update_state(guild_id, user.id, dk_last_clear=now,
+                            dk_window_start=0, dk_lockout_until=0)
+        if first:
+            announce = ui.embed(
+                title="✦ A king has fallen",
+                description=(f"{user.mention} went down through their gate to the drowned "
+                             f"chapel, and came back. What was banished two hundred years "
+                             f"ago has been met again, and beaten — and the attacks end "
+                             f"with it, for everyone.\n\n"
+                             f"**{rpg_logic.TITLES['title_hero']['name']}** and "
+                             f"**{rpg_logic.TITLES['title_dk_slayer']['name']}** are theirs "
+                             f"now, the first in this server's history, along with "
+                             f"{ui.money(reward)}, the Fruit, the Crown, and a black sword "
+                             f"— each of them the only one that will ever exist."),
+                color=ui.SUCCESS)
             extra = ("\n\nSomething was left behind in the circle, and it is yours now. "
                      "Some of it will never exist again for anyone else.")
-        if self.channel is not None:
-            if first:
-                announce = ui.embed(
-                    title="✦ A king has fallen",
-                    description=(f"{user.mention} went down alone to the drowned chapel, spoke the "
-                                 f"words, and came back. What was banished two hundred years ago has "
-                                 f"been met again, and beaten.\n\n"
-                                 f"**{rpg_logic.TITLES['title_hero']['name']}** and "
-                                 f"**{rpg_logic.TITLES['title_dk_slayer']['name']}** are theirs now, "
-                                 f"the first in this server's history, along with "
-                                 f"{ui.money(reward)} and things that drop only once, ever."),
-                    color=ui.SUCCESS)
-            else:
-                announce = ui.embed(
-                    title="☽ The King has been beaten again",
-                    description=(f"{user.mention} spoke the words in the drowned chapel and "
-                                 f"prevailed, claiming {ui.money(reward)}."),
-                    color=ui.SUCCESS)
-            try:
-                await self.channel.send(content=user.mention, embed=announce)
-            except discord.HTTPException:
-                pass
+        else:
+            announce = ui.embed(
+                title="☽ The King has been beaten again",
+                description=(f"{user.mention} went down through their gate and "
+                             f"prevailed, claiming {ui.money(reward)}."),
+                color=ui.SUCCESS)
+            extra = ""
+        await self.cog._announce_endgame(self.guild, self.channel, user, announce)
+        body = (f"You went down, and the floor of the world closed behind him.\n\n"
+                f"{log_text}\n\nReward: {ui.money(reward)}.{extra}")
+        if death_text:
+            body += f"\n\n{death_text}"
         await interaction.followup.send(
-            embed=ui.embed(title="☽ It is done",
-                           description=(f"The floor of the world opened, and you closed it.\n\n{log_text}\n\n"
-                                        f"Reward: {ui.money(reward)}.{extra}"),
-                           color=ui.SUCCESS),
+            embed=ui.embed(title="☽ It is done", description=body, color=ui.SUCCESS),
             ephemeral=True)
 
 
@@ -797,6 +935,58 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
             if isinstance(ref, (tuple, list)) and len(ref) == 2 \
                     and isinstance(ref[0], int) and isinstance(ref[1], int):
                 db.rpg_add_kill(guild_id, user_id, batch=ref[1], slot=ref[0])
+
+    # ---------- the endgame: gates, windows, the King (Amendments D/E/F) ----------
+
+    def _fury(self, guild_id: int) -> int:
+        raw = db.rpg_server_get(guild_id, "fury")
+        return int(raw) if raw and raw.lstrip("-").isdigit() else 0
+
+    def _set_fury(self, guild_id: int, value: int) -> None:
+        db.rpg_server_set(guild_id, "fury",
+                          str(max(0, min(rpg_logic.FURY_MAX, value))))
+
+    def _prepared(self, guild_id: int, user_id: int) -> bool:
+        """All six gates sealed for this player — the book's own
+        readiness flag, checked fresh at every endgame action."""
+        return all(rpg_logic.gate_status(
+            self.diary_snapshot(guild_id, user_id)).values())
+
+    def _endgame_channel(self, guild, fallback):
+        """Where endgame announcements land: the guild's RPG channel
+        when one is set (Amendment J), else the channel at hand."""
+        if guild is not None:
+            channel_id = cfg_for(guild.id).get("rpg_channel_id")
+            if channel_id:
+                channel = guild.get_channel(channel_id)
+                if channel is not None:
+                    return channel
+        return fallback
+
+    async def _announce_endgame(self, guild, fallback, member, embed) -> None:
+        channel = self._endgame_channel(guild, fallback)
+        if channel is None:
+            return
+        try:
+            await channel.send(content=member.mention if member else None,
+                               embed=embed)
+        except discord.HTTPException:
+            pass
+
+    def diary_action(self, guild_id: int, user_id: int) -> str:
+        """What the book's last page offers this reader right now:
+        "opening" (prepared, no gate yet, and the master still
+        lives), "open_gate" (prepared, no gate, the way already
+        stands open), "challenge" (their gate is open), or "ruins"
+        (not prepared — the ruins will have them instead)."""
+        state = db.rpg_get_state(guild_id, user_id)
+        if not self._prepared(guild_id, user_id):
+            return "ruins"
+        if state["gate_open"]:
+            return "challenge"
+        if db.rpg_server_get(guild_id, "opening_done"):
+            return "open_gate"
+        return "opening"
 
     def grant_exp(self, guild_id: int, user_id: int, fighters, amount: int) -> list[str]:
         """Give every fighter the same EXP, with the worn title's EXP
@@ -1306,6 +1496,11 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         attachment always agree. A diary owner always finds the master
         on duty, and his line reads how much of their book has already
         turned to runes."""
+        if db.rpg_server_get(guild_id, "opening_done"):
+            # After the Opening the desk stands empty (Amendment D):
+            # no speaker, no rotation, just the hall he left.
+            return ("empty", rpg_logic.GUILD_HALL_PORTRAITS["guildmaster"],
+                    rpg_logic.EMPTY_DESK_LINE)
         state = db.rpg_get_state(guild_id, user_id)
         sealed = None
         if state["diary_owned"]:
@@ -1339,8 +1534,9 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         small author icon; the line is a blockquote under the
         speaker's name."""
         speaker, portrait, line = self._guild_hall(guild_id, user_id)
-        speaker_name = ("The Guild Master" if speaker == "guildmaster"
-                        else "The Desk Clerk")
+        speaker_name = {"guildmaster": "The Guild Master",
+                        "clerk": "The Desk Clerk",
+                        "empty": "The Guild Master's Desk"}[speaker]
         embed = ui.embed(
             description=f"**{speaker_name}**\n> *\"{line}\"*",
             color=0xC19A3D)

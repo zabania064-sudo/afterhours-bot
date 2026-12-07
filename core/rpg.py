@@ -154,6 +154,39 @@ KING_DEATH_CAUSES = [
 ]
 
 
+# ---------- the endgame clocks (Amendments D, E, F) ----------
+
+# A prepared player's first attempt opens their own 3-day window of
+# unlimited attempts. A window that lapses with no clear locks that
+# player out for 2 months (the same span as the farm cooldown), then
+# a fresh window may start. Preparation is never redone: the gates,
+# once sealed for a player, stay sealed through windows and lockouts.
+WINDOW_SECONDS = 3 * 86400
+LOCKOUT_SECONDS = 60 * 86400
+
+# Fury: unprepared ruins attempts feed the King, one stack each,
+# never more than five. It deepens the omen and the attack; only
+# the purge resets it to zero. No player-facing copy names it.
+FURY_MAX = 5
+
+
+def window_status(window_start: float, lockout_until: float,
+                  now: float) -> tuple[str, float]:
+    """A prepared player's gate clock: ("open", window seconds left),
+    ("locked", lockout seconds left), or ("ready", 0) when a fresh
+    window may start. Pure derivation from the stored fields, so a
+    lapsed window reads as its lockout with no lazy writes."""
+    if lockout_until and lockout_until > now:
+        return "locked", lockout_until - now
+    if window_start:
+        if now - window_start < WINDOW_SECONDS:
+            return "open", window_start + WINDOW_SECONDS - now
+        lock_end = window_start + WINDOW_SECONDS + LOCKOUT_SECONDS
+        if now < lock_end:
+            return "locked", lock_end - now
+    return "ready", 0.0
+
+
 def quest_death_cause(rng, enemy_name: str) -> str:
     """One quest-pool cause with the killer's name filled in."""
     return rng.choice(QUEST_DEATH_CAUSES).format(enemy=enemy_name)
@@ -531,7 +564,9 @@ def render_diary(snapshot: dict) -> list[dict]:
     gate is complete for this player, including deeds done before the
     book was ever found (the tracking was always running). The final
     page's last line stays sealed until every gate is complete, and
-    only then does the page offer the summon (can_summon)."""
+    only then does the page offer its action (can_summon: the reader
+    is prepared — the book now confirms readiness for the Opening,
+    per Amendment D, and the cog decides what the button does)."""
     gates = gate_status(snapshot)
     pages = [{"title": "The Hero's Diary", "body": DIARY_OPENING, "sealed": False}]
     for i, (gate_id, plain, sealed) in enumerate(DIARY_PASSAGES, start=1):
@@ -561,6 +596,12 @@ REGISTRATION_LINE = ("I wrote that board myself, every name on it. Count them so
                      "Then ask yourself why a man would leave the last page blank.")
 
 GUILD_HALL_PORTRAITS = {"guildmaster": "guildmaster.png", "clerk": "clerk.png"}
+
+# The hall after the Opening (Amendment D): the master is gone, the
+# desk stays empty, and no one takes his chair. The portrait slot
+# keeps his picture; the line is all the hall says now.
+EMPTY_DESK_LINE = ("The desk stands empty. The ledger lies open where he left it, "
+                   "the ink long dry. No one has taken his chair, and no one will.")
 
 # The hall's voices, staged by the monthly rotation. Stage 1 is the
 # normal hall, stage 2 is strained (batch 2), stage 3 is weakened
