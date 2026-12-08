@@ -176,3 +176,7 @@ Field notes from the night, all verified live:
 - The two-tier split behaved exactly as specced under fire: with the key unset, the staff tier carried editing through the bootstrap; once the key was set, editing closed to everyone but its holders and the owner.
 
 Remaining, not tonight: the Testing Ground server needs the same treatment with its own channel IDs when someone wants it (flip + its games/rpg channel settings; its role setup is independent).
+
+## 2026-12-08 (night) — BUG CLOSED: commands trapped in #Bots
+
+The channel-access bug is FIXED and verified live on the customer server, per Grimm ("Bug is finally fixed", 21:28 Manila). The arc: Discord's app-command permissions had every AHC command denied in every channel except #Bots, and bots cannot edit those permissions (API 403, code 20001). The fix replaced reliance on Discord's layer with the bot's own gates (9431b98, 18806eb), hardened them through the Core Pipe pilot (f0c73be), finished the two-tier role model (f36b5ce), and went live tonight: commands now run server-wide, gambling + RPG bounce to #Bots from any other channel (confirmed live by Grimm for /slots and /rpg boss, GATE-BOUNCE lines in console), staff tools bounce to #ahc-bot-center, /board opens anywhere for staff and key holders. Bug closed.
