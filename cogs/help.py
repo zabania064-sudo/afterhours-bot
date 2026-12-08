@@ -31,7 +31,7 @@ SECTIONS = [
                     "/rpg leaderboard"]),
     (1, "🛠️ Staff", ["/give", "/take", "/setlevel", "/setupranks", "/setup", "/settings", "/edit", "/editprice", "/resetsetting",
                      "/requests", "/approvepurchase", "/deny", "/setstaffchannel", "/board", "/linkrole",
-                     "/staffrole", "/modrole", "/keyrole"]),
+                     "/staffrole", "/keyrole"]),
 ]
 
 
@@ -93,7 +93,7 @@ class Help(commands.Cog):
                          else "⌨️ Prefix commands (cont.)",
                     value=f"Type them straight in chat: {chunk}" if i == 0 else chunk,
                     inline=False)
-        embed.set_footer(text="🌙 After Hours • Staff commands only work for staff roles (or the Key Role, when one is set).")
+        embed.set_footer(text="🌙 After Hours • Two staff tiers: the Staff Role manages day to day; the Key Role holds the editing keys.")
         return embed
 
     def colors_embed(self) -> discord.Embed:

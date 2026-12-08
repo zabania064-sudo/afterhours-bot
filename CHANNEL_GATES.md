@@ -57,16 +57,20 @@ dodge a 30-second settings flip.
      (pre-existing pattern the games gate mirrors).
    - Staff: `GateTree.interaction_check` in bot.py. A command counts as
      a staff tool when it, or any group above it, carries a predicate
-     from `core.staff.STAFF_CHECKS` (staff_check, key_check,
-     purchase_check; revive's owner/Key editor check registers itself).
+     from `core.staff.STAFF_CHECKS` (staff_check, key_check;
+     revive's owner/Key editor check registers itself).
      The gate reads the existing `shop.staff_channel_id` setting and
      skips the names in `STAFF_GATE_EXEMPT`.
    - The tree error handler stays silent when a gate already sent its
      pointer, so a bounce is exactly one message, never a pointer plus
      a generic refusal.
 3. **Role checks** (core/staff.py) still decide WHO may run staff
-   tools, independently of where: key role, staff roles, mod roles,
-   owner, Manage Server fallback.
+   tools, independently of where — two tiers since 2026-12-08: the
+   Key Role holds the editing system (settings, prices, setup, role
+   assignment) and the Staff Role holds the managing system
+   (give/take, boards, purchase duty); the owner passes both, the
+   Manage Server fallback applies only when nothing is configured,
+   and there is no mod role anymore.
 
 ### Safety properties (deliberate, do not remove)
 

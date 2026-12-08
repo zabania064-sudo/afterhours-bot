@@ -218,7 +218,7 @@ class Admin(commands.Cog):
                                         embed=ui.result(msg, title="⭐ Level set"))
 
     @app_commands.command(name="setupranks", description="[Staff] Create/fix rank roles (colors, order) from the ladder")
-    @app_commands.check(staff_check)
+    @app_commands.check(key_check)
     async def setupranks(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
         result = await ensure_rank_roles(interaction.guild)
@@ -248,7 +248,7 @@ class Admin(commands.Cog):
         await interaction.followup.send(embed=embed)
 
     @app_commands.command(name="setup", description="[Staff] One-shot server setup: rank roles, staff channel, boards, RPG channel + role, games channel")
-    @app_commands.check(staff_check)
+    @app_commands.check(key_check)
     async def setup_all(self, interaction: discord.Interaction,
                         channel: discord.TextChannel | None = None,
                         notifications: discord.TextChannel | None = None,
@@ -364,9 +364,9 @@ class Admin(commands.Cog):
         # 3. Access: report only, /setup cannot pick roles for you.
         overrides = db.get_overrides(guild.id)
         if overrides.get("key_role_id"):
-            access = "Key Role set — only its holders run staff commands"
+            access = "Key Role set — its holders hold the editing keys; staff roles manage"
         elif overrides.get("staff_role_ids"):
-            access = "staff roles configured"
+            access = "staff roles configured (managing; they can still edit until a Key Role is set)"
         else:
             access = "owner + Manage Server fallback (nothing configured)"
         done.append(("🔑 Staff access", access))
@@ -388,7 +388,7 @@ class Admin(commands.Cog):
     # ---------- live economy settings ----------
 
     @app_commands.command(name="settings", description="[Staff] View this server's current economy settings")
-    @app_commands.check(staff_check)
+    @app_commands.check(key_check)
     @app_commands.choices(section=[app_commands.Choice(name=name, value=name)
                                    for name in (*SETTINGS_SECTIONS, *SETTINGS_EXTRAS)])
     @app_commands.describe(section="Which section to show (Economy by default)")
@@ -407,13 +407,10 @@ class Admin(commands.Cog):
         elif name == "Roles & access":
             key_role = cfg.get("key_role_id")
             if key_role:
-                embed.add_field(name="🔑 Key Role (overrides everything)", value=f"<@&{key_role}>", inline=False)
+                embed.add_field(name="🔑 Key Role (the editing system)", value=f"<@&{key_role}>", inline=False)
             staff_ids = cfg.get("staff_role_ids") or []
             staff_text = ", ".join(f"<@&{rid}>" for rid in staff_ids) if staff_ids else "*(none set — Manage Server permission decides)*"
-            embed.add_field(name="Staff roles (can use AHC staff commands)", value=staff_text, inline=False)
-            mod_ids = cfg.get("mod_role_ids") or []
-            mod_text = ", ".join(f"<@&{rid}>" for rid in mod_ids) if mod_ids else "*(none set)*"
-            embed.add_field(name="Mod roles (purchase duty only)", value=mod_text, inline=False)
+            embed.add_field(name="Staff roles (the managing system)", value=staff_text, inline=False)
         else:
             # Section values ride in continuation fields under the
             # 1024-character field cap.
@@ -425,7 +422,7 @@ class Admin(commands.Cog):
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     @app_commands.command(name="edit", description="[Staff] Edit an economy value for this server (cooldowns, rewards, bet limits)")
-    @app_commands.check(staff_check)
+    @app_commands.check(key_check)
     @app_commands.describe(setting="Start typing to find the value (cooldowns, rewards, prices, RPG economy)",
                            value="New value (the cheating restriction also takes a duration: 30s / 15m / 2h / 1d)")
     async def edit(self, interaction: discord.Interaction, setting: str, value: str):
@@ -500,7 +497,7 @@ class Admin(commands.Cog):
         return setting_choices(current)
 
     @app_commands.command(name="editprice", description="[Staff] Change a shop item's price for this server")
-    @app_commands.check(staff_check)
+    @app_commands.check(key_check)
     @app_commands.choices(item=[app_commands.Choice(name=i["name"], value=i["id"]) for i in CONFIG["shop"]["items"]])
     async def editprice(self, interaction: discord.Interaction, item: app_commands.Choice[str], price: int):
         if not 0 <= price <= 100_000_000:
@@ -516,7 +513,7 @@ class Admin(commands.Cog):
     # ---------- staff roles: who may use AHC's staff commands ----------
 
     @app_commands.command(name="staffrole", description="[Staff] Add or remove a role from AHC's staff roles")
-    @app_commands.check(staff_check)
+    @app_commands.check(key_check)
     @app_commands.choices(action=[app_commands.Choice(name="Add", value="add"),
                                   app_commands.Choice(name="Remove", value="remove")])
     async def staffrole(self, interaction: discord.Interaction,
@@ -548,38 +545,7 @@ class Admin(commands.Cog):
             embed=ui.result(f"🛡️ {role.mention} removed. {note}", title="🛡️ Staff role removed"),
             ephemeral=True)
 
-    @app_commands.command(name="modrole", description="[Staff] Add or remove a role's purchase duty (/requests, /approvepurchase, /deny)")
-    @app_commands.check(staff_check)
-    @app_commands.choices(action=[app_commands.Choice(name="Add", value="add"),
-                                  app_commands.Choice(name="Remove", value="remove")])
-    async def modrole(self, interaction: discord.Interaction,
-                      action: app_commands.Choice[str], role: discord.Role):
-        ids = list(cfg_for(interaction.guild_id).get("mod_role_ids") or [])
-        if action.value == "add":
-            if role.id in ids:
-                await interaction.response.send_message(
-                    embed=ui.result(f"{role.mention} is already a mod role.", refused=True), ephemeral=True)
-                return
-            ids.append(role.id)
-            db.set_override(interaction.guild_id, "mod_role_ids", ",".join(str(i) for i in ids))
-            await interaction.response.send_message(
-                embed=ui.result(f"🛠️ {role.mention} now has **purchase duty**: /requests, /approvepurchase, "
-                                f"/deny — nothing else.", title="🛠️ Mod role added"), ephemeral=True)
-            return
-        if role.id not in ids:
-            await interaction.response.send_message(
-                embed=ui.result(f"{role.mention} isn't a mod role.", refused=True), ephemeral=True)
-            return
-        ids.remove(role.id)
-        if ids:
-            db.set_override(interaction.guild_id, "mod_role_ids", ",".join(str(i) for i in ids))
-        else:
-            db.clear_override(interaction.guild_id, "mod_role_ids")
-        await interaction.response.send_message(
-            embed=ui.result(f"🛠️ {role.mention} no longer has purchase duty.", title="🛠️ Mod role removed"),
-            ephemeral=True)
-
-    @app_commands.command(name="keyrole", description="[Staff] Set or remove the Key Role — the ONLY role that can use AHC staff commands")
+    @app_commands.command(name="keyrole", description="[Staff] Set or remove the Key Role — the highest key, holder of the editing system")
     @app_commands.check(key_check)
     @app_commands.choices(action=[app_commands.Choice(name="Set", value="set"),
                                   app_commands.Choice(name="Remove", value="remove")])
@@ -608,7 +574,7 @@ class Admin(commands.Cog):
             ephemeral=True)
 
     @app_commands.command(name="resetsetting", description="[Staff] Reset one edited value back to its default")
-    @app_commands.check(staff_check)
+    @app_commands.check(key_check)
     async def resetsetting(self, interaction: discord.Interaction, setting: str):
         if setting not in db.get_overrides(interaction.guild_id):
             await interaction.response.send_message(

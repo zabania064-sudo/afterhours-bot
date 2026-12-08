@@ -14,7 +14,7 @@ from core import db, pickaxes, ui
 from core import items as registry
 from core.config import CONFIG
 from core.settings import cfg_for, items_for
-from core.staff import purchase_check, staff_check
+from core.staff import key_check, staff_check
 
 CODE = CONFIG["currency_code"]
 ITEMS = {item["id"]: item for item in CONFIG["shop"]["items"]}
@@ -292,7 +292,7 @@ class Shop(commands.Cog):
                 print(f"board refresh failed for guild {guild.id}: {exc!r}")
 
     @app_commands.command(name="linkrole", description="[Staff] Register an existing role as a member's personal role (so Role Color works on it)")
-    @app_commands.check(staff_check)
+    @app_commands.check(key_check)
     async def linkrole(self, interaction: discord.Interaction, member: discord.Member, role: discord.Role):
         db.set_personal_role(interaction.guild_id, member.id, role.id)
         await lift_above_ranks(role)
@@ -304,7 +304,7 @@ class Shop(commands.Cog):
             ephemeral=True)
 
     @app_commands.command(name="setstaffchannel", description="[Staff] Set the channel where the shop request board lives")
-    @app_commands.check(staff_check)
+    @app_commands.check(key_check)
     async def setstaffchannel(self, interaction: discord.Interaction, channel: discord.TextChannel):
         db.set_override(interaction.guild_id, "staff_channel_id", str(channel.id))
         db.clear_override(interaction.guild_id, "board_message_id")
@@ -590,7 +590,7 @@ class Shop(commands.Cog):
         await channel.send(content=member.mention, embed=embed)
 
     @app_commands.command(name="requests", description="[Staff] Browse pending shop requests (arrow buttons flip pages)")
-    @app_commands.check(purchase_check)
+    @app_commands.check(staff_check)
     async def requests(self, interaction: discord.Interaction):
         rows = db.pending_requests(interaction.guild_id, limit=200)
         if not rows:
@@ -601,7 +601,7 @@ class Shop(commands.Cog):
         await interaction.response.send_message(embed=view.embed(), view=view, ephemeral=True)
 
     @app_commands.command(name="approvepurchase", description="[Staff] Approve a shop purchase request and apply its effect")
-    @app_commands.check(purchase_check)
+    @app_commands.check(staff_check)
     async def approve(self, interaction: discord.Interaction, request_id: int):
         await interaction.response.defer(ephemeral=True)
         req = db.get_request(request_id)
@@ -659,7 +659,7 @@ class Shop(commands.Cog):
         return "Approved."
 
     @app_commands.command(name="deny", description="[Staff] Deny a shop request (buyer is refunded in full)")
-    @app_commands.check(purchase_check)
+    @app_commands.check(staff_check)
     async def deny(self, interaction: discord.Interaction, request_id: int):
         req = db.get_request(request_id)
         if req is None or req["guild_id"] != interaction.guild_id or req["status"] != "pending":

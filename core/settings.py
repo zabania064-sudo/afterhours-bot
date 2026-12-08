@@ -215,7 +215,7 @@ def cfg_for(guild_id: int) -> dict:
 def _build_cfg(guild_id: int) -> dict:
     cfg = copy.deepcopy(CONFIG)
     for key, raw in db.get_overrides(guild_id).items():
-        if key in ("staff_role_ids", "mod_role_ids"):
+        if key == "staff_role_ids":
             cfg[key] = [int(x) for x in raw.split(",") if x.strip().isdigit()]
             continue
         try:

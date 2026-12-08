@@ -25,7 +25,7 @@ from discord import app_commands  # noqa: E402
 from core.config import CONFIG  # noqa: E402
 from core.prefix import canonical  # noqa: E402
 from core.settings import EDITABLE, cfg_for, games_channel_block  # noqa: E402
-from core.staff import STAFF_CHECKS, key_check, purchase_check, staff_check  # noqa: E402
+from core.staff import STAFF_CHECKS, key_check, staff_check  # noqa: E402
 from bot import AfterHoursBot, GateTree  # noqa: E402
 from cogs.admin import Admin  # noqa: E402
 from cogs.gambling import Gambling  # noqa: E402
@@ -165,7 +165,7 @@ def main():
         check("plain member commands are never gated",
               await bot.tree.interaction_check(
                   at(cmd("hug", []), ELSEWHERE, guild)) is True)
-        grouped = cmd("requests", [], parent=cmd("shop", [purchase_check]))
+        grouped = cmd("requests", [], parent=cmd("shop", [staff_check]))
         check("a group carrying a staff predicate gates its children",
               await bot.tree.interaction_check(at(grouped, ELSEWHERE, guild)) is False)
         check("the key and revive-editor checks count as staff tools",

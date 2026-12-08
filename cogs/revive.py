@@ -19,7 +19,7 @@ from discord.ext import commands
 from core import db, ui
 from core.config import CONFIG
 from core.settings import cfg_for
-from core.staff import STAFF_CHECKS, staff_check
+from core.staff import STAFF_CHECKS, key_check
 
 DEFAULT_MINUTES = CONFIG.get("chatrevive", {}).get("cooldown_minutes", 60)
 
@@ -129,7 +129,7 @@ class Revive(commands.Cog):
         db.set_override(message.guild.id, "chatrevive_last_used", str(time.time()))
 
     @app_commands.command(name="setreviverole", description="[Staff] Set which role /chatrevive pings")
-    @app_commands.check(staff_check)
+    @app_commands.check(key_check)
     async def setreviverole(self, interaction: discord.Interaction, role: discord.Role):
         db.set_override(interaction.guild_id, "chatrevive_role_id", str(role.id))
         if not role.mentionable:
