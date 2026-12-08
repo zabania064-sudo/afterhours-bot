@@ -15,6 +15,9 @@ the list itself, so a new catch, ore, job, gear piece, achievement or
 mission is editable the moment it exists in config.
 """
 import copy
+import datetime
+
+import discord
 
 from core import db
 from core.config import CONFIG
@@ -163,13 +166,34 @@ def _assign(cfg: dict, key: str, value) -> None:
 _cfg_cache: dict[int, tuple[int, dict]] = {}
 
 
+def gate_channel_id(channel) -> int:
+    """The channel a gate should judge: a thread speaks with its
+    parent channel's ID, any other channel with its own. Every
+    channel gate (games, RPG, staff) resolves through here, so a
+    thread of the gated channel is treated as the channel itself —
+    and a thread of any other channel is not."""
+    if isinstance(channel, discord.Thread):
+        return channel.parent_id
+    return channel.id
+
+
+def log_gate_bounce(kind: str, guild_id: int, here_id: int, target_id: int):
+    """One console line per gate refusal, in the interaction logger's
+    style, so a bounce is evidence and not just a user's screenshot."""
+    print(f"[{datetime.datetime.now():%H:%M:%S}] GATE-BOUNCE {kind} "
+          f"guild={guild_id} from #{here_id} -> #{target_id}", flush=True)
+
+
 def games_channel_block(guild_id: int, channel_id: int) -> int | None:
     """The games channel a guild's gambling must move to, or None when
     gambling may run in channel_id: no games channel named for the
     guild, or this channel is it. Shared by the slash gate on the
     Gambling cog and the prefix layer's gambling dispatch."""
     games = cfg_for(guild_id).get("games_channel_id")
-    return games if games and channel_id != games else None
+    if games and channel_id != games:
+        log_gate_bounce("games", guild_id, channel_id, games)
+        return games
+    return None
 
 
 def cfg_for(guild_id: int) -> dict:

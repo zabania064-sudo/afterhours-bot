@@ -23,7 +23,7 @@ from core import db, ui
 from core import rpg as rpg_logic
 from core import rpg_battle
 from core.config import CONFIG
-from core.settings import cfg_for
+from core.settings import cfg_for, gate_channel_id, log_gate_bounce
 
 CODE = CONFIG["currency_code"]
 CFG = rpg_logic.CFG
@@ -755,7 +755,10 @@ class RPG(commands.GroupCog, group_name="rpg", group_description="Adventure, que
         if guild is None:
             return True
         channel_id = cfg_for(guild.id).get("rpg_channel_id")
-        if channel_id and interaction.channel_id != channel_id:
+        here = (gate_channel_id(interaction.channel)
+                if interaction.channel is not None else interaction.channel_id)
+        if channel_id and here != channel_id:
+            log_gate_bounce("rpg", guild.id, here, channel_id)
             await interaction.response.send_message(
                 embed=ui.result(f"The guild's adventure runs in <#{channel_id}> — "
                                 "your quests, party and gear wait for you there.",

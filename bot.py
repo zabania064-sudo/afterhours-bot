@@ -3,6 +3,7 @@
 Run:  python bot.py        (needs DISCORD_TOKEN in .env)
 """
 import asyncio
+import datetime
 import os
 
 import discord
@@ -11,7 +12,7 @@ from discord.ext import commands
 
 from core import ui
 from core.config import CONFIG, TOKEN
-from core.settings import cfg_for
+from core.settings import cfg_for, gate_channel_id, log_gate_bounce
 from core.staff import is_staff_command
 
 # Features unlock phase by phase (the owner's test plan). Only cogs whose
@@ -54,10 +55,13 @@ class GateTree(app_commands.CommandTree):
         if not raw:
             return True
         channel_id = int(raw)
-        if interaction.channel_id == channel_id:
+        here = (gate_channel_id(interaction.channel)
+                if interaction.channel is not None else interaction.channel_id)
+        if here == channel_id:
             return True
         if guild.get_channel(channel_id) is None:
             return True  # the staff channel is gone — never lock staff out
+        log_gate_bounce("staff", guild.id, here, channel_id)
         await interaction.response.send_message(
             embed=ui.result(f"Staff tools live in <#{channel_id}> — "
                             "the desk work stays at the desk.", refused=True),
@@ -114,8 +118,17 @@ class AfterHoursBot(commands.Bot):
             # guild makes the client show every command twice.
             print(f"Loaded {len(COGS)} cogs (dev mode: guild sync only).")
         else:
-            await self.tree.sync()
-            print(f"Loaded {len(COGS)} cogs, slash commands synced.")
+            try:
+                await self.tree.sync()
+                print(f"Loaded {len(COGS)} cogs, slash commands synced.")
+            except Exception as exc:
+                # A failed sync (a rate limit after repeated restarts, a
+                # command over Discord's cap) must never keep the bot
+                # offline: boot on the previously registered commands
+                # and shout about it, so the failure is impossible to miss.
+                print(f"[{datetime.datetime.now():%H:%M:%S}] GLOBAL SYNC "
+                      f"FAILED: {exc!r} — booting on previously registered "
+                      f"commands.", flush=True)
         await self._sync_test_guild()
 
     async def _sync_test_guild(self):

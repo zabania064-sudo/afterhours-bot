@@ -23,7 +23,7 @@ SECTIONS = [
                                  "/divorcerequest", "/divorceusers", "/familytree",
                                  "/disown", "/sibling", "/disownsibling", "/penaltyreset"]),
     (5, "💞 Interact", ["/kiss", "/hug", "/cuddle", "/iloveu", "/handhold", "/feed", "/pat", "/slap",
-                        "/punch", "/kick", "/bonk", "/bite", "/bully", "/yeet", "/poke", "/tickle",
+                        "/punch", "/kick", "/bonk", "/bite", "/bully", "/choke", "/yeet", "/poke", "/tickle",
                         "/highfive", "/wave", "/wink", "/stare", "/cry", "/blush", "/laugh", "/dance",
                         "/pout", "/smug", "/facepalm", "/sleep"]),
     (6, "⚔️ RPG", ["/rpg start", "/rpg profile", "/rpg characters", "/rpg party", "/rpg recruit",

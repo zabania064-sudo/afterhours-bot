@@ -56,6 +56,7 @@ class FakeResponse:
 def interaction(channel_id, guild_id=G):
     guild = SimpleNamespace(id=guild_id) if guild_id is not None else None
     return SimpleNamespace(guild=guild, channel_id=channel_id,
+                           channel=SimpleNamespace(id=channel_id),
                            response=FakeResponse())
 
 
@@ -132,6 +133,7 @@ def main():
     def at(command, channel_id, guild):
         return SimpleNamespace(guild=guild, guild_id=guild.id if guild else None,
                                channel_id=channel_id, command=command,
+                               channel=SimpleNamespace(id=channel_id),
                                response=FakeResponse())
 
     async def staff_gate():

@@ -70,7 +70,7 @@ def main():
     cog = Interact(None)
     urls = iter(["https://gif/1", "https://gif/2", "https://gif/3", "https://gif/4", "https://gif/5"])
 
-    async def fake_fetch(action, spec):
+    async def fake_fetch(action, spec, avoid=None):
         return next(urls)
 
     cog._fetch_gif = fake_fetch
@@ -117,7 +117,7 @@ def main():
     async def flaky():
         cog2 = Interact(None)
 
-        async def dead_fetch(action, spec):
+        async def dead_fetch(action, spec, avoid=None):
             return None
 
         cog2._fetch_gif = dead_fetch
@@ -152,10 +152,24 @@ def main():
         check("choke lands as a targeted interact embed",
               embed is not None and embed.image.url in ACTIONS["choke"]["urls"])
 
+        pool = ACTIONS["choke"]["urls"]
+        avoided = pool[0]
+        picks = set()
+        for _ in range(60):
+            picks.add(await cog4._fetch_gif("choke", ACTIONS["choke"], avoid=avoided))
+        check("a static pick never returns the avoided (last-shown) URL",
+              avoided not in picks and picks <= set(pool), str(picks))
+
+        from cogs.help import SECTIONS
+        listed = {cmd for _, _, cmds in SECTIONS for cmd in cmds}
+        missing = [a for a in ACTIONS if f"/{a}" not in listed]
+        check("help lists every interact action (none forgotten)",
+              not missing, str(missing))
+
         cog3 = Interact(None)
         seq = iter(["https://gif/same", "https://gif/same", "https://gif/new"])
 
-        async def repeat_fetch(action, spec):
+        async def repeat_fetch(action, spec, avoid=None):
             return next(seq)
 
         cog3._fetch_gif = repeat_fetch

@@ -14,7 +14,7 @@ from core import db, ui
 from core.config import CONFIG
 from core.family import is_restricted, restriction_text
 from core.progress import bump_missions, check_achievements, mission_suffix, unlock_suffix
-from core.settings import cfg_for, games_channel_block
+from core.settings import cfg_for, games_channel_block, gate_channel_id
 
 CODE = CONFIG["currency_code"]
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
@@ -82,7 +82,9 @@ class Gambling(commands.Cog):
         guild = interaction.guild
         if guild is None:
             return True
-        block = games_channel_block(guild.id, interaction.channel_id)
+        here = (gate_channel_id(interaction.channel)
+                if interaction.channel is not None else interaction.channel_id)
+        block = games_channel_block(guild.id, here)
         if block is not None:
             await interaction.response.send_message(
                 embed=ui.result(f"The tables live in <#{block}> — coinflip, "

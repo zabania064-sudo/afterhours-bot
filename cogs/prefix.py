@@ -20,7 +20,7 @@ import discord
 from discord.ext import commands
 
 from core import db, items, loot, ui
-from core.settings import cfg_for, games_channel_block
+from core.settings import cfg_for, games_channel_block, gate_channel_id, log_gate_bounce
 from core.config import CONFIG
 from core.prefix import canonical, parse
 from cogs.catalogue import CatalogueView, parse_query
@@ -94,7 +94,7 @@ class Prefix(commands.Cog):
         if name is None:
             return  # unknown command: silence, never spam
         if name in GAMBLING_PREFIX:
-            block = games_channel_block(message.guild.id, message.channel.id)
+            block = games_channel_block(message.guild.id, gate_channel_id(message.channel))
             if block is not None:
                 return await self._error(
                     message, f"The tables live in <#{block}> — gambling "
@@ -734,7 +734,9 @@ class Prefix(commands.Cog):
         # The RPG channel gate (Amendment J) binds the prefix mirror
         # exactly as it binds the slash group.
         rpg_channel_id = cfg_for(message.guild.id).get("rpg_channel_id")
-        if rpg_channel_id and message.channel.id != rpg_channel_id:
+        if rpg_channel_id and gate_channel_id(message.channel) != rpg_channel_id:
+            log_gate_bounce("rpg", message.guild.id,
+                            gate_channel_id(message.channel), rpg_channel_id)
             return await self._error(
                 message, f"The guild's adventure runs in <#{rpg_channel_id}> — "
                          "your quests, party and gear wait for you there.")

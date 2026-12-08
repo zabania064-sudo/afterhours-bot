@@ -85,9 +85,14 @@ class Interact(commands.Cog):
             return None
         return self.extract_url(source, payload)
 
-    async def _fetch_gif(self, action: str, spec: dict) -> str | None:
+    async def _fetch_gif(self, action: str, spec: dict,
+                         avoid: str | None = None) -> str | None:
         if spec["source"] == "static":
             urls = spec.get("urls") or []
+            if avoid is not None and len(urls) > 1:
+                fresh = [u for u in urls if u != avoid]
+                if fresh:
+                    urls = fresh
             return random.choice(urls) if urls else None
         url = await self._fetch_from(spec["source"], spec["endpoint"])
         if url is None and spec.get("fallback"):
@@ -112,7 +117,8 @@ class Interact(commands.Cog):
                 return None, f"You can't {action} yourself."
             if getattr(target, "bot", False):
                 return None, "Bots don't react much — pick a person."
-        url = await self._fetch_gif(action, spec)
+        url = await self._fetch_gif(
+            action, spec, avoid=self._last_gif.get((guild_id, action)))
         if url is not None and url == self._last_gif.get((guild_id, action)):
             again = await self._fetch_gif(action, spec)
             if again is not None:
