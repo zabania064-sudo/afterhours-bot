@@ -133,3 +133,11 @@ Theo and a friend were talking about building a Discord bot for the server, but 
 - One process lesson is recorded plainly: on 2026-12-07 a channel was created in the customer's server without asking first. The standing rule since: no state-changing actions in any Discord server without Grimm's explicit permission. Read-only checks are fine.
 
 *Project closed by Grimm, 2026-12-07.*
+
+## Patch — 2026-12-08 (post-close, Grimm's order)
+
+- **Diagnosis first:** the "commands only work in one channel" report was Discord's own application-command permissions on the customer server (all commands denied in all channels except #Bots, set in the Integrations menu), not bot code. Discord blocks bots from editing those permissions ("Bots cannot use this endpoint"), so the unlock is a server-admin flip in the Integrations menu; enforcement of the split moved into the code below.
+- **Games channel gate:** new per-guild setting `games_channel_id` (/edit registry + `/setup games_channel:` param). When set, the Gambling cog's slash commands refuse anywhere else with a private pointer at the channel, and the prefix layer gates its gambling names (cf, slots, dice, hl, bj, roulette, mine) the same way. Shared helper `games_channel_block` in core/settings.py, twin of the existing RPG channel gate. Unset = gambling runs anywhere, as before.
+- **/choke:** new targeted interact action (29 total). No GIF pool exists for it on nekos.best or waifu.pics, so the interact engine gained a "static" source: the spec carries 4 hand-picked, frame-verified Tenor GIF URLs and the fetcher picks from the list. Prefix form `ahc choke` included.
+- **Verification:** seven suites green, 811 checks (new tools/test_gambling.py adds 22 for the gate; interact 63 with choke coverage). pyflakes clean. Command count note: /choke takes the global registry to exactly 100, Discord's cap — no headroom for new top-level commands without removing or grouping one.
+- **Go-live split (Grimm's hands):** restart to deploy; in each server set `games_channel_id` and `rpg_channel_id` to its games channel (#Bots on the customer server; #ahc-bot-center stays staff-only and untouched); then, customer server only, allow all channels for the app in Server Settings → Integrations → AHC. Socials then work everywhere; gambling and /rpg stay at the tables.

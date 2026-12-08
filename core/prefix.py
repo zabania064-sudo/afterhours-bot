@@ -95,6 +95,7 @@ COMMANDS = {
     "wave": "wave",
     "wink": "wink",
     "stare": "stare",
+    "choke": "choke",
     "cry": "cry",
     "blush": "blush",
     "laugh": "laugh",

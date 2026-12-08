@@ -290,6 +290,7 @@
   "level_up_bonus_per_level": 100,
   "level_channel_id": null,
   "notif_channel_id": null,
+  "games_channel_id": null,
   "rpg_channel_id": null,
   "rpg_role_id": null,
   "ranks": [
@@ -1107,6 +1108,17 @@
           "endpoint": "stare",
           "emoji": "\ud83d\udc40",
           "verb": "stared at"
+        },
+        "choke": {
+          "source": "static",
+          "urls": [
+            "https://media.tenor.com/CzFhk3N8pcEAAAAM/angry-anime-choke.gif",
+            "https://media.tenor.com/GDdcxc8_rfcAAAAM/choke-anime-choking.gif",
+            "https://media.tenor.com/FmvmMp6ZsY4AAAAM/chie-strangle.gif",
+            "https://media.tenor.com/7s-CJ4Wudj8AAAAM/asuka-strangle.gif"
+          ],
+          "emoji": "\u270a",
+          "verb": "choked"
         },
         "cry": {
           "source": "nekos",

@@ -44,13 +44,17 @@ def member(uid, name="Tester", bot=False):
 
 def main():
     print("== config sanity ==")
-    check("28 actions configured", len(ACTIONS) == 28, str(len(ACTIONS)))
+    check("29 actions configured", len(ACTIONS) == 29, str(len(ACTIONS)))
     check("solo set matches the brief",
           {a for a, s in ACTIONS.items() if s.get("solo")} == SOLO)
     check("bully comes from waifu.pics, bonk moved to nekos",
           ACTIONS["bully"]["source"] == "waifu" and ACTIONS["bonk"]["source"] == "nekos")
-    check("everything else comes from nekos.best",
-          all(s["source"] == "nekos" for a, s in ACTIONS.items() if a not in ("bonk", "bully")))
+    check("everything else comes from nekos.best (choke is a static pool)",
+          all(s["source"] == "nekos" for a, s in ACTIONS.items() if a not in ("bonk", "bully", "choke")))
+    check("choke is a targeted static pool with a verb",
+          ACTIONS["choke"]["source"] == "static" and ACTIONS["choke"]["verb"] == "choked"
+          and len(ACTIONS["choke"]["urls"]) >= 3
+          and all(u.startswith("https://") for u in ACTIONS["choke"]["urls"]))
     check("iloveu borrows the kiss pool", ACTIONS["iloveu"]["endpoint"] == "kiss")
     check("every targeted action has a verb, every solo a solo_text",
           all(("verb" in s) != ("solo_text" in s) for s in ACTIONS.values()))
@@ -141,6 +145,13 @@ def main():
               ACTIONS["bonk"]["source"] == "nekos"
               and ACTIONS["bully"].get("fallback", {}).get("endpoint") == "baka")
 
+        url = await cog4._fetch_gif("choke", ACTIONS["choke"])
+        check("a static spec fetches straight from its own pool",
+              url in ACTIONS["choke"]["urls"], str(url))
+        embed, _ = await cog4.do_interact(G, A, B, "choke")
+        check("choke lands as a targeted interact embed",
+              embed is not None and embed.image.url in ACTIONS["choke"]["urls"])
+
         cog3 = Interact(None)
         seq = iter(["https://gif/same", "https://gif/same", "https://gif/new"])
 
@@ -161,8 +172,8 @@ def main():
         check(f"ahc {action} resolves", canonical(action) == action)
     check("interact lines count as commands (no chat XP)",
           is_command("ahc kiss @x") and is_command("ahc dance"))
-    check("all 28 slash commands registered on the cog",
-          len(Interact(None).__cog_app_commands__) == 28,
+    check("all 29 slash commands registered on the cog",
+          len(Interact(None).__cog_app_commands__) == 29,
           str(len(Interact(None).__cog_app_commands__)))
 
     print(f"\nALL {len(PASS)} CHECKS PASSED")

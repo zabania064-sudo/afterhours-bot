@@ -79,7 +79,7 @@ phases are live; a phase's commands don't exist in the server until it's approve
   Either sibling can end the bond with /disownsibling.
   /familytree draws the family as a PNG (avatars, pink wife
   cards, blue husband cards). Every number is owner-editable in
-  /settings. Plus **28 interact commands** (/kiss, /hug, /slap, /dance…)
+  /settings. Plus **29 interact commands** (/kiss, /hug, /slap, /dance…)
   with random anime GIFs (nekos.best; waifu.pics for bonk/bully) and
   per-pair counters — and the **UI overhaul**: one house style
   (`core/ui.py`, moonlight-violet accent, 🌙 footer, boxed results)

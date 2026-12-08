@@ -14,7 +14,7 @@ from core import db, ui
 from core.config import CONFIG
 from core.family import is_restricted, restriction_text
 from core.progress import bump_missions, check_achievements, mission_suffix, unlock_suffix
-from core.settings import cfg_for
+from core.settings import cfg_for, games_channel_block
 
 CODE = CONFIG["currency_code"]
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
@@ -73,6 +73,23 @@ class Gambling(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self._last_bet: dict[int, float] = {}
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        """The tables gate, twin of the RPG channel gate. Once a guild
+        names a games channel, every gambling command runs only there;
+        anywhere else earns a private pointer at the channel. Unset
+        means the tables run anywhere, as they always have."""
+        guild = interaction.guild
+        if guild is None:
+            return True
+        block = games_channel_block(guild.id, interaction.channel_id)
+        if block is not None:
+            await interaction.response.send_message(
+                embed=ui.result(f"The tables live in <#{block}> — coinflip, "
+                                "slots, blackjack and the rest wait for you "
+                                "there.", refused=True), ephemeral=True)
+            return False
+        return True
 
     def _place_bet(self, interaction: discord.Interaction, bet: int) -> tuple[str | None, int]:
         """Validates and deducts a bet. Returns (error, effective_bet); error

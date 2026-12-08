@@ -46,6 +46,7 @@ EDITABLE = {
     "level_up_bonus_per_level": ("Level-up bonus per level (AHC)", 0, 1000000),
     "level_channel_id": ("Level-up announcements channel (channel ID, 0 = where it happened)", 0, 9223372036854775807),
     "notif_channel_id": ("Notification channel: bot announcements land there (channel ID, 0 = where it happened)", 0, 9223372036854775807),
+    "games_channel_id": ("Games channel: gambling commands work only there (channel ID, 0 = anywhere)", 0, 9223372036854775807),
     "rpg_channel_id": ("RPG channel: /rpg commands work only there (channel ID, 0 = anywhere)", 0, 9223372036854775807),
     "rpg_role_id": ("RPG Adventurer role: granted on /rpg registration (role ID, 0 = none)", 0, 9223372036854775807),
     "profile.rep_cooldown_seconds": ("Reputation: /rep cooldown (seconds)", 0, 604800),
@@ -160,6 +161,15 @@ def _assign(cfg: dict, key: str, value) -> None:
 
 
 _cfg_cache: dict[int, tuple[int, dict]] = {}
+
+
+def games_channel_block(guild_id: int, channel_id: int) -> int | None:
+    """The games channel a guild's gambling must move to, or None when
+    gambling may run in channel_id: no games channel named for the
+    guild, or this channel is it. Shared by the slash gate on the
+    Gambling cog and the prefix layer's gambling dispatch."""
+    games = cfg_for(guild_id).get("games_channel_id")
+    return games if games and channel_id != games else None
 
 
 def cfg_for(guild_id: int) -> dict:

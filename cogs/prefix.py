@@ -20,7 +20,7 @@ import discord
 from discord.ext import commands
 
 from core import db, items, loot, ui
-from core.settings import cfg_for
+from core.settings import cfg_for, games_channel_block
 from core.config import CONFIG
 from core.prefix import canonical, parse
 from cogs.catalogue import CatalogueView, parse_query
@@ -66,6 +66,11 @@ def parse_amount(args: list[str], usage: str) -> tuple[int | None, str | None]:
     return None, f"Give an amount — {usage}"
 
 
+# The gambling suite's canonical prefix names — the games-channel
+# gate in dispatch applies to exactly these (see core/settings).
+GAMBLING_PREFIX = {"cf", "slots", "dice", "hl", "bj", "roulette", "mine"}
+
+
 class Prefix(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -88,6 +93,12 @@ class Prefix(commands.Cog):
         name = canonical(word)
         if name is None:
             return  # unknown command: silence, never spam
+        if name in GAMBLING_PREFIX:
+            block = games_channel_block(message.guild.id, message.channel.id)
+            if block is not None:
+                return await self._error(
+                    message, f"The tables live in <#{block}> — gambling "
+                             "commands run there.")
         await getattr(self, f"cmd_{name}")(message, args)
 
     # ---- gambling (phase 3) ----

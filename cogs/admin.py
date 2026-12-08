@@ -50,7 +50,7 @@ def setting_choices(current: str) -> list[app_commands.Choice]:
 # A key belongs to the section named by its first dotted segment.
 SETTINGS_SECTIONS = {
     "Economy": ("chat_reward", "xp_gain", "daily", "weekly", "work",
-                "gambling", "level_up_bonus_per_level", "level_channel_id", "notif_channel_id", "profile"),
+                "gambling", "level_up_bonus_per_level", "level_channel_id", "notif_channel_id", "games_channel_id", "profile"),
     "Fishing & mining": ("fishing", "mining"),
     "Marriage & family": ("marriage",),
     "Minigames": ("minigames",),
@@ -247,13 +247,14 @@ class Admin(commands.Cog):
             embed.add_field(name="Cleaned up", value=f"{cleaned} duplicate role(s) removed.", inline=False)
         await interaction.followup.send(embed=embed)
 
-    @app_commands.command(name="setup", description="[Staff] One-shot server setup: rank roles, staff channel, boards, RPG channel + role")
+    @app_commands.command(name="setup", description="[Staff] One-shot server setup: rank roles, staff channel, boards, RPG channel + role, games channel")
     @app_commands.check(staff_check)
     async def setup_all(self, interaction: discord.Interaction,
                         channel: discord.TextChannel | None = None,
                         notifications: discord.TextChannel | None = None,
                         rpg_channel: discord.TextChannel | None = None,
-                        rpg_role: discord.Role | None = None):
+                        rpg_role: discord.Role | None = None,
+                        games_channel: discord.TextChannel | None = None):
         await interaction.response.defer(ephemeral=True)
         guild = interaction.guild
         done, attention = [], []
@@ -335,6 +336,10 @@ class Admin(commands.Cog):
             db.set_override(guild.id, "rpg_channel_id", str(rpg_channel.id))
             done.append(("⚔️ RPG channel", f"{rpg_channel.mention} — /rpg commands "
                                             "work there and nowhere else"))
+        if games_channel is not None:
+            db.set_override(guild.id, "games_channel_id", str(games_channel.id))
+            done.append(("🎰 Games channel", f"{games_channel.mention} — the gambling "
+                                              "tables run there and nowhere else"))
         adv_role = rpg_role
         if adv_role is None:
             saved_role = db.get_overrides(guild.id).get("rpg_role_id")

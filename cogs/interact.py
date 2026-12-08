@@ -1,4 +1,4 @@
-"""Phase 5 interact commands: 28 config-driven social actions
+"""Phase 5 interact commands: 29 config-driven social actions
 (/kiss, /hug, /slap, /dance, ...) with a random anime GIF each and a
 running counter per (actor, target, action).
 
@@ -7,10 +7,14 @@ nearly every action; bully still points at waifu.pics with a nekos
 baka fallback (waifu.pics died on 2026-12-06 and took bonk with it —
 bonk moved to nekos outright, which has the endpoint). iloveu borrows
 the kiss pool. A spec's optional fallback is tried whenever its
-primary source returns nothing. A dead GIF service is a clean
+primary source returns nothing. choke has no pool on either service,
+so its spec is source "static": a small hand-picked list of GIF URLs
+the fetcher picks from directly. A dead GIF service is a clean
 refusal, never a crash, and the same GIF never repeats twice in a row
 for one action in one guild.
 """
+import random
+
 import discord
 from discord import app_commands
 from discord.ext import commands
@@ -82,6 +86,9 @@ class Interact(commands.Cog):
         return self.extract_url(source, payload)
 
     async def _fetch_gif(self, action: str, spec: dict) -> str | None:
+        if spec["source"] == "static":
+            urls = spec.get("urls") or []
+            return random.choice(urls) if urls else None
         url = await self._fetch_from(spec["source"], spec["endpoint"])
         if url is None and spec.get("fallback"):
             fallback = spec["fallback"]
