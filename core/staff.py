@@ -74,3 +74,23 @@ def key_check(interaction) -> bool:
 def purchase_check(interaction) -> bool:
     """app_commands.check predicate for the purchase-duty commands."""
     return is_mod(interaction)
+
+
+# Every predicate that marks a command as a staff tool. The
+# staff-channel gate in bot.py reads this registry; a module whose
+# check predates the registry (revive's owner/Key-only editor) adds
+# itself on import.
+STAFF_CHECKS = [staff_check, key_check, purchase_check]
+
+
+def is_staff_command(command) -> bool:
+    """True when a slash command, or any group above it, carries one
+    of the staff predicates — how the staff-channel gate tells desk
+    work from everything else."""
+    node = command
+    while node is not None:
+        for predicate in getattr(node, "checks", []):
+            if predicate in STAFF_CHECKS:
+                return True
+        node = getattr(node, "parent", None)
+    return False

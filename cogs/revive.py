@@ -19,7 +19,7 @@ from discord.ext import commands
 from core import db, ui
 from core.config import CONFIG
 from core.settings import cfg_for
-from core.staff import staff_check
+from core.staff import STAFF_CHECKS, staff_check
 
 DEFAULT_MINUTES = CONFIG.get("chatrevive", {}).get("cooldown_minutes", 60)
 
@@ -57,6 +57,11 @@ def revive_edit_check(interaction: discord.Interaction) -> bool:
     if interaction.guild is None or interaction.guild_id is None:
         return False
     return _is_key_or_owner(interaction.guild, interaction.user)
+
+
+# The cooldown editor is a staff tool too: it joins the registry the
+# staff-channel gate (bot.py) reads.
+STAFF_CHECKS.append(revive_edit_check)
 
 
 def _fmt_left(seconds: float) -> str:

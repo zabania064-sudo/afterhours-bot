@@ -6,10 +6,13 @@ import asyncio
 import os
 
 import discord
+from discord import app_commands
 from discord.ext import commands
 
 from core import ui
 from core.config import CONFIG, TOKEN
+from core.settings import cfg_for
+from core.staff import is_staff_command
 
 # Features unlock phase by phase (the owner's test plan). Only cogs whose
 # phase is listed in config.json "enabled_phases" are loaded, so a phase's
@@ -27,6 +30,40 @@ PHASE_COGS = {
 }
 COGS = [cog for phase, cogs in PHASE_COGS.items() if phase in CONFIG["enabled_phases"] for cog in cogs]
 
+# Staff tools that stay usable anywhere despite the staff-channel
+# gate (Grimm, 2026-12-08): the boards' ephemeral view opens wherever
+# a mod is standing, and marrying users is a public act, not desk work.
+STAFF_GATE_EXEMPT = {"board", "marryusers", "divorceusers"}
+
+
+class GateTree(app_commands.CommandTree):
+    """The stock tree plus one global gate: staff commands (anything
+    carrying a core.staff predicate) run only in the guild's staff
+    channel once one is set — the same shape as the games and RPG
+    channel gates. Unset, or the channel is gone, means anywhere: the
+    gate can never lock staff out of their own tools."""
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        command = interaction.command
+        guild = interaction.guild
+        if command is None or guild is None:
+            return True
+        if command.name in STAFF_GATE_EXEMPT or not is_staff_command(command):
+            return True
+        raw = cfg_for(guild.id).get("shop", {}).get("staff_channel_id")
+        if not raw:
+            return True
+        channel_id = int(raw)
+        if interaction.channel_id == channel_id:
+            return True
+        if guild.get_channel(channel_id) is None:
+            return True  # the staff channel is gone — never lock staff out
+        await interaction.response.send_message(
+            embed=ui.result(f"Staff tools live in <#{channel_id}> — "
+                            "the desk work stays at the desk.", refused=True),
+            ephemeral=True)
+        return False
+
 
 class AfterHoursBot(commands.Bot):
     def __init__(self):
@@ -36,7 +73,8 @@ class AfterHoursBot(commands.Bot):
         # Some hosts (this dev VM) can only reach Discord through an egress
         # proxy. discord.py does not read HTTPS_PROXY by itself, so pass it in.
         proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
-        super().__init__(command_prefix="!", intents=intents, proxy=proxy)
+        super().__init__(command_prefix="!", intents=intents, proxy=proxy,
+                         tree_cls=GateTree)
         self.tree.on_error = self._on_tree_error
 
     async def _on_tree_error(self, interaction: discord.Interaction, error: Exception):
@@ -44,6 +82,12 @@ class AfterHoursBot(commands.Bot):
         explain permission failures, and surface anything else plainly."""
         from discord import app_commands
         if isinstance(error, (app_commands.MissingPermissions, app_commands.CheckFailure)):
+            if interaction.response.is_done():
+                # A channel gate already explained itself with its own
+                # pointer message. A second, generic refusal on top
+                # would only confuse — and mislabel a channel bounce
+                # as a permissions failure.
+                return
             text = "⛔ That command is staff-only — it needs one of this server's AHC staff roles."
         else:
             name = interaction.command.name if interaction.command else "?"
