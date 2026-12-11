@@ -17,10 +17,10 @@ phases are live; a phase's commands don't exist in the server until it's approve
   (/give, /take for event rewards, /setupranks), **live settings editing** —
   /settings (sectioned: Economy, Fishing & mining, Marriage & family,
   Minigames, RPG, Achievements & missions, Shop prices, Roles & access),
-  /edit (every cooldown and economy value in the bot: rewards, XP rates,
-  bet limits, minigame prizes and timers, catch/ore sell prices, pickaxe
-  stats, marriage costs, and the RPG's quest payouts, market swing, regen,
-  recruit and gear prices), /editprice (shop prices), /resetsetting; edits
+  /edit (one editor, selection picker: rpg-price for RPG gear + loot,
+  server-price for shop items — each with an items list, All items stamp,
+  base price and x2-x10 multiplier override, markets independent — and
+  economy for cooldowns, rewards, bet limits and the rest), /resetsetting; edits
   are per-server, apply instantly, and survive restarts (stored as
   overrides over config.json)
 - **Phase 2 — shop & profiles (BUILT):** shop with categories (Personalization,

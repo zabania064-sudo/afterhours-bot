@@ -106,16 +106,26 @@ def _loot_entry(entry: dict) -> dict:
     }
 
 
-def registry() -> dict[str, dict]:
+def registry(guild_id: int | None = None) -> dict[str, dict]:
     """item_id -> entry, for every item in the bot. Built fresh from
     config on each call (like loot.catalog()), so it can never go stale
-    against the tables it aggregates. Each entry is stamped with its
+    against the tables it aggregates. With a guild_id, prices resolve
+    through that guild's effective config (final overridden prices);
+    without one, shipped defaults. Each entry is stamped with its
     catalogue number before returning (see _ordered)."""
+    if guild_id is not None:
+        from core.settings import cfg_for
+        cfg = cfg_for(guild_id)
+        shop_items = cfg["shop"]["items"]
+        loot_entries = loot.catalog_for(guild_id).values()
+    else:
+        shop_items = CONFIG["shop"]["items"]
+        loot_entries = loot.catalog().values()
     items: dict[str, dict] = {}
-    for item in CONFIG["shop"]["items"]:
+    for item in shop_items:
         entry = _shop_entry(item)
         items[entry["id"]] = entry
-    for entry in loot.catalog().values():
+    for entry in loot_entries:
         items[entry["id"]] = _loot_entry(entry)
     # RPG gear and specials ride LAST (the "RPG" bucket sorts last in
     # CATEGORIES), so every pre-RPG catalogue number stays exactly as
@@ -138,21 +148,21 @@ def _ordered(entries) -> list[dict]:
     return sorted(entries, key=lambda e: CATEGORIES.index(e["category"]))
 
 
-def all_items() -> list[dict]:
+def all_items(guild_id: int | None = None) -> list[dict]:
     """Every entry in catalogue order — the catalogue's default listing.
     Entry #n sits at index n-1."""
-    return _ordered(registry().values())
+    return _ordered(registry(guild_id).values())
 
 
-def get(item_id: str) -> dict | None:
+def get(item_id: str, guild_id: int | None = None) -> dict | None:
     """One entry by its exact id, or None."""
-    return registry().get(item_id)
+    return registry(guild_id).get(item_id)
 
 
-def by_number(number: int) -> dict | None:
+def by_number(number: int, guild_id: int | None = None) -> dict | None:
     """One entry by its catalogue number (#1 is the first entry), or
     None when the number is out of range."""
-    entries = all_items()
+    entries = all_items(guild_id)
     if 1 <= number <= len(entries):
         return entries[number - 1]
     return None
@@ -172,7 +182,7 @@ def catalogue_number(query) -> int | None:
     return None
 
 
-def resolve(query) -> tuple[dict | None, list[dict]]:
+def resolve(query, guild_id: int | None = None) -> tuple[dict | None, list[dict]]:
     """Resolve a /buy query to one catalogue entry. Accepts, in order:
     a catalogue number ("#3" or "3"), an exact id, an exact name
     (case-insensitive), then a partial name match (falling back to a
@@ -187,8 +197,8 @@ def resolve(query) -> tuple[dict | None, list[dict]]:
         return None, []
     number = catalogue_number(text)
     if number is not None:
-        return by_number(number), []
-    entries = all_items()
+        return by_number(number, guild_id), []
+    entries = all_items(guild_id)
     low = text.lower()
     for entry in entries:
         if entry["id"].lower() == low:
@@ -213,10 +223,11 @@ def ambiguous_text(query, matches: list[dict]) -> str:
             f"Buy one with /buy #<number>.")
 
 
-def search(query: str | None = None, category: str | None = None) -> list[dict]:
+def search(query: str | None = None, category: str | None = None,
+           guild_id: int | None = None) -> list[dict]:
     """Entries filtered by catalogue bucket and/or a text query matched
     (case-insensitively) against name and id. No filters = everything."""
-    entries = all_items()
+    entries = all_items(guild_id)
     if category is not None:
         entries = [e for e in entries if e["category"] == category]
     if query:

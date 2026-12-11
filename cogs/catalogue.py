@@ -119,7 +119,7 @@ class Catalogue(commands.Cog):
                         category: app_commands.Choice[str] | None = None,
                         search: str | None = None):
         cat = None if category is None or category.value == "All" else category.value
-        entries = items.search(search, cat)
+        entries = items.search(search, cat, interaction.guild_id)
         if not entries:
             await interaction.response.send_message(
                 embed=ui.result("No items match that — try another word, or open /catalogue with no filters.",

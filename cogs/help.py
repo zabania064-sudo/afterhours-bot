@@ -29,7 +29,7 @@ SECTIONS = [
     (6, "⚔️ RPG", ["/rpg start", "/rpg profile", "/rpg characters", "/rpg party", "/rpg recruit",
                     "/rpg quest", "/rpg boss", "/rpg shop", "/rpg equip", "/rpg use", "/rpg titles",
                     "/rpg leaderboard"]),
-    (1, "🛠️ Staff", ["/give", "/take", "/setlevel", "/setupranks", "/setup", "/settings", "/edit", "/editprice", "/resetsetting",
+    (1, "🛠️ Staff", ["/give", "/take", "/setlevel", "/setupranks", "/setup", "/settings", "/edit", "/resetsetting",
                      "/requests", "/approvepurchase", "/deny", "/setstaffchannel", "/board", "/linkrole",
                      "/staffrole", "/keyrole"]),
 ]

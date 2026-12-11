@@ -595,7 +595,7 @@ class Prefix(commands.Cog):
         # rest of the line is its details.
         entry, details, matches = None, None, []
         for k in range(len(args), 0, -1):
-            found, found_matches = items.resolve(" ".join(args[:k]))
+            found, found_matches = items.resolve(" ".join(args[:k]), message.guild.id)
             if found is not None:
                 entry, details = found, (" ".join(args[k:]) or None)
                 break
@@ -624,7 +624,7 @@ class Prefix(commands.Cog):
         if cog is None:
             return
         category, search = parse_query(args)
-        entries = items.search(search, category)
+        entries = items.search(search, category, message.guild.id)
         if not entries:
             return await self._error(message, "No items match that — try `ahc catalogue` on its own.")
         view = CatalogueView(entries, message.author.id, cog.heading_for(category, search))

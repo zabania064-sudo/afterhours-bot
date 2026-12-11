@@ -23,12 +23,12 @@ HEX_RE = re.compile(r"^#?[0-9a-fA-F]{6}$")
 HEX_FIND = re.compile(r"#?[0-9a-fA-F]{6}\b")
 
 
-def _item_suggestions(current: str):
+def _item_suggestions(current: str, guild_id: int | None = None):
     # "Name (#n)": the label teaches the catalogue number, the value IS
     # the id, so picking a suggestion and typing a name, an id or a
     # #number from /catalogue all land in exactly the same place —
     # purchase() resolves every form through the registry.
-    entries = registry.search(current) if current else registry.all_items()
+    entries = registry.search(current, guild_id=guild_id) if current else registry.all_items(guild_id)
     return [app_commands.Choice(name=f"{e['name']} (#{e['number']})", value=e["id"])
             for e in entries[:25]]
 
@@ -408,14 +408,14 @@ class Shop(commands.Cog):
         # number ("#3" or "3"), an exact id, an exact name, or a unique
         # partial name — so /buy, its autocomplete and ahc buy all land
         # on the same item the catalogue shows.
-        entry, matches = registry.resolve(item_id)
+        entry, matches = registry.resolve(item_id, guild.id)
         if matches:
             return registry.ambiguous_text(item_id, matches), True, None
         if entry is None:
             number = registry.catalogue_number(item_id)
             if number is not None:
                 return (f"There's no item **#{number}** — the catalogue runs to "
-                        f"**#{len(registry.all_items())}**."), True, None
+                        f"**#{len(registry.all_items(guild.id))}**."), True, None
             return "That item isn't in the shop anymore.", True, None
         if entry["buy_price"] is None:
             # A real item the catalogue lists but the shop doesn't sell
@@ -503,7 +503,7 @@ class Shop(commands.Cog):
 
     @buy.autocomplete("item")
     async def buy_item_autocomplete(self, interaction: discord.Interaction, current: str):
-        return _item_suggestions(current)
+        return _item_suggestions(current, interaction.guild_id)
 
     async def _apply_instant(self, guild: discord.Guild, member, spec: dict, details: str | None) -> str:
         kind = spec["kind"]

@@ -4,8 +4,8 @@ This is the quantity-based store that fishing and mining feed. It sits
 beside the Phase 2 shop collectibles (unique items on user_items, shown
 on /profile) and never touches them. Sell prices come from the guild's
 effective config via core.loot.catalog_for(), so a server's /edit sell
-price is the price a sale actually pays; the module-level CATALOG only
-feeds the /sell choice list (names and default prices).
+price is the price a sale actually pays — including in the /sell
+picker, which autocompletes from the same guild catalog.
 """
 import discord
 from discord import app_commands
@@ -17,12 +17,21 @@ from core.progress import check_achievements, unlock_suffix
 from core.settings import cfg_for
 
 CODE = CONFIG["currency_code"]
-CATALOG = loot.catalog()
 
 
-def _item_choices():
-    return [app_commands.Choice(name=f"{e['emoji']} {e['name']} — {e['sell_price']:,} {CODE}", value=item_id)
-            for item_id, e in CATALOG.items()]
+def sell_choices(guild_id: int, current: str) -> list[app_commands.Choice]:
+    """The /sell picker: final guild sell prices, capped at 25."""
+    needle = current.lower()
+    out = []
+    for item_id, e in loot.catalog_for(guild_id).items():
+        if needle and needle not in e["name"].lower() and needle not in item_id.lower():
+            continue
+        out.append(app_commands.Choice(
+            name=f"{e['emoji']} {e['name']} — {e['sell_price']:,} {CODE}"[:100],
+            value=item_id))
+        if len(out) >= 25:
+            break
+    return out
 
 
 class Inventory(commands.Cog):
@@ -108,10 +117,18 @@ class Inventory(commands.Cog):
         await interaction.response.send_message(embed=self.inventory_embed(interaction.guild_id, member))
 
     @app_commands.command(name="sell", description="Sell fish or ores from your inventory for AHC")
-    @app_commands.choices(item=_item_choices())
-    async def sell(self, interaction: discord.Interaction, item: app_commands.Choice[str], quantity: int = 1):
-        text, refused = self.sell_item(interaction.guild_id, interaction.user.id, item.value, quantity)
+    async def sell(self, interaction: discord.Interaction, item: str, quantity: int = 1):
+        if item not in loot.catalog_for(interaction.guild_id):
+            await interaction.response.send_message(
+                embed=ui.result("Pick an item from the list that pops up while you type.",
+                                refused=True), ephemeral=True)
+            return
+        text, refused = self.sell_item(interaction.guild_id, interaction.user.id, item, quantity)
         await interaction.response.send_message(embed=ui.result(text, refused, title="💰 Sold"), ephemeral=refused)
+
+    @sell.autocomplete("item")
+    async def _sell_autocomplete(self, interaction: discord.Interaction, current: str):
+        return sell_choices(interaction.guild_id, current)
 
     @app_commands.command(name="sellall", description="Sell everything in your inventory at once")
     async def sellall(self, interaction: discord.Interaction):

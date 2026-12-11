@@ -211,6 +211,21 @@ def _connect() -> sqlite3.Connection:
         )
         _conn.execute(
             """
+            CREATE TABLE IF NOT EXISTS price_audit (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                guild_id   INTEGER NOT NULL,
+                actor_id   INTEGER NOT NULL,
+                market     TEXT    NOT NULL,
+                item_id    TEXT    NOT NULL,
+                field      TEXT    NOT NULL,
+                old_value  TEXT    NOT NULL,
+                new_value  TEXT    NOT NULL,
+                created_at REAL    NOT NULL DEFAULT 0
+            )
+            """
+        )
+        _conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS user_items (
                 guild_id INTEGER NOT NULL,
                 user_id  INTEGER NOT NULL,
@@ -626,6 +641,64 @@ def clear_override(guild_id: int, key: str) -> None:
         conn.execute("DELETE FROM settings WHERE guild_id = ? AND key = ?", (guild_id, key))
         conn.commit()
     _bump_settings_version()
+
+
+def record_price_audit(guild_id: int, actor_id: int, market: str,
+                       item_id: str, field: str, old_value: str,
+                       new_value: str) -> None:
+    """One audit line per price/economy edit: who, market, item (or
+    ALL), field, old -> new. Append-only; never updated."""
+    conn = _connect()
+    with _lock:
+        conn.execute(
+            "INSERT INTO price_audit (guild_id, actor_id, market, item_id,"
+            " field, old_value, new_value, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (guild_id, actor_id, market, item_id, field, old_value,
+             new_value, now()),
+        )
+        conn.commit()
+
+
+def apply_price_writes(guild_id: int, writes: list, audits: list) -> None:
+    """One transaction for a whole price edit: override writes
+    ((key, value) sets, (key, None) clears) plus their audit rows
+    land together or not at all — an All-items stamp can never
+    half-apply."""
+    conn = _connect()
+    with _lock:
+        try:
+            for key, value in writes:
+                if value is None:
+                    conn.execute(
+                        "DELETE FROM settings WHERE guild_id = ? AND key = ?",
+                        (guild_id, key))
+                else:
+                    conn.execute(
+                        "INSERT INTO settings (guild_id, key, value) VALUES (?, ?, ?)"
+                        " ON CONFLICT(guild_id, key) DO UPDATE SET value = excluded.value",
+                        (guild_id, key, value))
+            for actor_id, market, item_id, field, old, new in audits:
+                conn.execute(
+                    "INSERT INTO price_audit (guild_id, actor_id, market, item_id,"
+                    " field, old_value, new_value, created_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (guild_id, actor_id, market, item_id, field, old, new, now()))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        _bump_settings_version()
+
+
+def price_audit_rows(guild_id: int, limit: int = 200) -> list[sqlite3.Row]:
+    conn = _connect()
+    with _lock:
+        return conn.execute(
+            "SELECT * FROM price_audit WHERE guild_id = ?"
+            " ORDER BY id DESC LIMIT ?",
+            (guild_id, limit),
+        ).fetchall()
 
 
 def get_user_items(guild_id: int, user_id: int) -> list[str]:

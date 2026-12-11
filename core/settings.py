@@ -19,7 +19,7 @@ import datetime
 
 import discord
 
-from core import db
+from core import db, prices
 from core.config import CONFIG
 
 # key -> (label, min_value, max_value)
@@ -140,6 +140,19 @@ def _generated_editable() -> dict:
 
 EDITABLE.update(_generated_editable())
 
+# The /edit economy selection's surface: cooldowns, rewards, bet
+# limits and friends. RPG entries and item price entries are OUT of
+# this list (Grimm, 2026-12-11) — prices live behind the rpg-price /
+# server-price selections (core/prices.py), and the registry above
+# stays whole only so cfg resolution and /settings keep working.
+def _is_economy_key(key: str) -> bool:
+    return not (key.startswith("rpg.")
+                or key.endswith(".sell_price")
+                or key.endswith(".price"))
+
+
+ECONOMY_EDITABLE = {k: v for k, v in EDITABLE.items() if _is_economy_key(k)}
+
 
 def resolve(cfg: dict, key: str):
     """Read a dotted key out of a config dict, walking list indices
@@ -239,6 +252,9 @@ def _build_cfg(guild_id: int) -> dict:
                 _assign(cfg, key, value)
             except (KeyError, IndexError, TypeError):
                 continue  # a stale override for a config entry that moved on
+    # Final prices last: the namespaced price authority (core/prices)
+    # wins over any legacy dotted price key applied above.
+    prices.apply_to_cfg(cfg, db.get_overrides(guild_id))
     return cfg
 
 

@@ -1,12 +1,14 @@
 """Staff tools: event payouts, balance adjustments, rank-role setup, and
-live economy settings (/settings, /edit, /editprice, /resetsetting)."""
+live economy settings (/settings, /edit, /resetsetting). /edit is the
+one editor: a selection picker routes to the RPG market, the server
+market, or plain economy values (core/prices.py)."""
 import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import db, family, ui
+from core import db, family, prices, ui
 from core.config import CONFIG
-from core.settings import EDITABLE, cfg_for, resolve
+from core.settings import ECONOMY_EDITABLE, EDITABLE, cfg_for, resolve
 from core.staff import key_check, staff_check
 from cogs.levels import rank_role_plan, xp_for_next
 
@@ -33,16 +35,47 @@ def field_chunks(lines: list[str], budget: int = 1000) -> list[str]:
     return chunks
 
 
-def setting_choices(current: str) -> list[app_commands.Choice]:
-    """Autocomplete matches for /edit: every registered setting whose
-    label or key contains what staff typed, capped at Discord's 25.
-    The registry is far past the static-choices cap, so /edit picks
-    from this live list instead."""
+def economy_choices(current: str) -> list[app_commands.Choice]:
+    """Autocomplete for /edit selection:economy — cooldowns, rewards,
+    bet limits and friends. RPG entries and item prices are NOT here
+    (Grimm, 2026-12-11); they live behind the price selections."""
     needle = current.lower()
     matches = [app_commands.Choice(name=label, value=key)
-               for key, (label, _lo, _hi) in EDITABLE.items()
+               for key, (label, _lo, _hi) in ECONOMY_EDITABLE.items()
                if needle in label.lower() or needle in key.lower()]
     return matches[:25]
+
+
+# Back-compat name for older callers/tests.
+setting_choices = economy_choices
+
+
+def item_choices(selection: str | None, current: str,
+                 guild_id: int | None = None) -> list[app_commands.Choice]:
+    """Autocomplete for /edit items: — the chosen market's items with
+    "All items" pinned first, capped at Discord's 25. No selection
+    picked yet means no list: pick the market first, then the item."""
+    if selection not in prices.MARKETS:
+        return []
+    needle = current.lower()
+    market_name = "RPG market" if selection == "rpg-price" else "server market"
+    out = []
+    if needle in "all items" or not needle:
+        out.append(app_commands.Choice(
+            name=f"★ All items — whole {market_name}", value=prices.ALL_ITEMS))
+    for entry in prices.catalog(selection):
+        if needle and needle not in entry["name"].lower() \
+                and needle not in entry["id"].lower():
+            continue
+        side = "sell" if entry["kind"] == "sell" else "buy"
+        label = f"{entry['name']} ({side})"
+        if guild_id is not None:
+            st = prices.state(guild_id, selection, entry["id"])
+            label += f" — base {st['base']:,} x{st['multiplier']:g} = {st['final']:,}"
+        out.append(app_commands.Choice(name=label[:100], value=entry["id"]))
+        if len(out) >= 25:
+            break
+    return out[:25]
 
 
 # /settings is sectioned: the full registry is thousands of characters
@@ -69,7 +102,22 @@ def settings_lines(cfg: dict, overrides: dict, section: str) -> list[str]:
         if key.split(".")[0] not in prefixes:
             continue
         node = resolve(cfg, key)
-        mark = " *(edited)*" if key in overrides else ""
+        edited = key in overrides
+        if not edited and (key.endswith(".price") or key.endswith(".sell_price")):
+            # Price entries: edited when a namespaced price/multiplier
+            # override exists for that item (core/prices.py).
+            parts = key.split(".")
+            try:
+                idx = int(parts[-2])
+                table = {"gear": CONFIG["rpg"]["gear"],
+                         "catches": CONFIG["fishing"]["catches"],
+                         "ores": CONFIG["mining"]["ores"]}[parts[-3]]
+                item_id = table[idx]["id"]
+                edited = any(k in overrides for k in
+                             (f"rpgprice:{item_id}", f"rpgmult:{item_id}"))
+            except (ValueError, KeyError, IndexError):
+                edited = False
+        mark = " *(edited)*" if edited else ""
         if node is None:
             lines.append(f"**{label}**: not set{mark}")
         elif key == "marriage.cheat_restrict_seconds":
@@ -399,7 +447,7 @@ class Admin(commands.Cog):
         name = section.value if section is not None else "Economy"
         embed = ui.embed(title=f"⚙️ Settings — {name} (this server)")
         if name == "Shop prices":
-            prices = [f"**{i['name']}**: {i['price']:,} {CODE}" + (" *(edited)*" if f"price:{i['id']}" in overrides else "")
+            prices = [f"**{i['name']}**: {i['price']:,} {CODE}" + (" *(edited)*" if f"price:{i['id']}" in overrides or f"servermult:{i['id']}" in overrides else "")
                       for i in cfg["shop"]["items"]]
             for i, chunk in enumerate(field_chunks(prices)):
                 embed.add_field(name="Shop prices" if i == 0 else "Shop prices (cont.)",
@@ -418,20 +466,75 @@ class Admin(commands.Cog):
                 embed.add_field(name="Values" if i == 0 else "Values (cont.)",
                                 value=chunk, inline=False)
         embed.set_footer(text="Sections: " + " · ".join((*SETTINGS_SECTIONS, *SETTINGS_EXTRAS))
-                              + " — change values with /edit and /editprice; /resetsetting restores a default.")
+                              + " — change values with /edit (selection: economy / rpg-price / server-price); /resetsetting restores a default.")
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
-    @app_commands.command(name="edit", description="[Staff] Edit an economy value for this server (cooldowns, rewards, bet limits)")
+    @app_commands.command(name="edit", description="[Staff] Edit prices or economy values — pick a selection, then an item or setting")
     @app_commands.check(key_check)
-    @app_commands.describe(setting="Start typing to find the value (cooldowns, rewards, prices, RPG economy)",
-                           value="New value (the cheating restriction also takes a duration: 30s / 15m / 2h / 1d)")
-    async def edit(self, interaction: discord.Interaction, setting: str, value: str):
-        if setting not in EDITABLE:
+    @app_commands.choices(selection=[
+        app_commands.Choice(name="RPG price (gear + loot)", value="rpg-price"),
+        app_commands.Choice(name="Server price (shop items)", value="server-price"),
+        app_commands.Choice(name="Economy (cooldowns, rewards, bet limits)", value="economy"),
+    ])
+    @app_commands.describe(
+        selection="What are you editing?",
+        items="Price selections: one item, or All items for the whole market",
+        price="New base price (price selections)",
+        multiplier="Price multiplier x2-x10; x1 clears it (price selections)",
+        setting="Economy selection: start typing to find the value",
+        value="Economy selection: the new value (durations like 30s / 15m / 2h / 1d where they apply)")
+    async def edit(self, interaction: discord.Interaction,
+                   selection: app_commands.Choice[str],
+                   items: str | None = None,
+                   price: int | None = None,
+                   multiplier: float | None = None,
+                   setting: str | None = None,
+                   value: str | None = None):
+        selection_value = getattr(selection, "value", selection)
+        if selection_value not in (*prices.MARKETS, "economy"):
             await interaction.response.send_message(
-                embed=ui.result("Pick a setting from the list that pops up while you type.",
+                embed=ui.result("Pick a selection: **rpg-price**, **server-price**, or **economy**.",
                                 refused=True), ephemeral=True)
             return
-        label, lo, hi = EDITABLE[setting]
+        if selection_value in prices.MARKETS:
+            if setting or value is not None:
+                await interaction.response.send_message(
+                    embed=ui.result("Price selections use **items** + **price**/**multiplier** — "
+                                    "leave setting/value empty.", refused=True), ephemeral=True)
+                return
+            if not items:
+                await interaction.response.send_message(
+                    embed=ui.result("Pick an item from the **items** list — or **★ All items** "
+                                    "to stamp the whole market.", refused=True),
+                    ephemeral=True)
+                return
+            text, refused = prices.apply_edit(
+                interaction.guild_id, interaction.user.id, selection_value,
+                items, price, multiplier)
+            await interaction.response.send_message(
+                embed=ui.result(text, refused=refused, title="⚙️ Price updated"),
+                ephemeral=True)
+            return
+        # selection: economy — cooldowns, rewards, bet limits.
+        if items or price is not None or multiplier is not None:
+            await interaction.response.send_message(
+                embed=ui.result("Economy edits use **setting** + **value** — "
+                                "leave items/price/multiplier empty.", refused=True), ephemeral=True)
+            return
+        if not setting or value is None:
+            await interaction.response.send_message(
+                embed=ui.result("Economy edits need a **setting** and a **value**.",
+                                refused=True), ephemeral=True)
+            return
+        if setting not in ECONOMY_EDITABLE:
+            hint = ("That one lives behind the price selections — use "
+                    "**selection: rpg-price** or **selection: server-price**."
+                    if setting in EDITABLE else
+                    "Pick a setting from the list that pops up while you type.")
+            await interaction.response.send_message(
+                embed=ui.result(hint, refused=True), ephemeral=True)
+            return
+        label, lo, hi = ECONOMY_EDITABLE[setting]
         is_duration = setting == "marriage.cheat_restrict_seconds"
         is_float = isinstance(lo, float) or isinstance(hi, float)
         if is_duration:
@@ -484,31 +587,35 @@ class Admin(commands.Cog):
                     embed=ui.result(f"That would put the maximum below the current minimum ({node:,}). "
                                     f"Lower the minimum first.", refused=True), ephemeral=True)
                 return
+        old_value = resolve(cfg, setting)
         db.set_override(interaction.guild_id, setting, str(parsed))
+        db.record_price_audit(interaction.guild_id, interaction.user.id,
+                              "economy", setting, "value",
+                              str(old_value), str(parsed))
         shown = f"{family.fmt_duration(parsed)} ({parsed:,} seconds)" if is_duration else f"{parsed:,}"
         await interaction.response.send_message(
             embed=ui.result(f"⚙️ **{label}** is now **{shown}** for this server.", title="⚙️ Setting updated"),
             ephemeral=True)
 
-    @edit.autocomplete("setting")
-    async def _edit_autocomplete(self, interaction: discord.Interaction, current: str):
-        # Autocomplete instead of static choices, like /resetsetting:
-        # the registry is far past Discord's 25-choice cap.
-        return setting_choices(current)
-
-    @app_commands.command(name="editprice", description="[Staff] Change a shop item's price for this server")
+    @edit.autocomplete("items")
     @app_commands.check(key_check)
-    @app_commands.choices(item=[app_commands.Choice(name=i["name"], value=i["id"]) for i in CONFIG["shop"]["items"]])
-    async def editprice(self, interaction: discord.Interaction, item: app_commands.Choice[str], price: int):
-        if not 0 <= price <= 100_000_000:
-            await interaction.response.send_message(
-                embed=ui.result("Price must be between 0 and 100,000,000.", refused=True), ephemeral=True)
-            return
-        db.set_override(interaction.guild_id, f"price:{item.value}", str(price))
-        name = next(i["name"] for i in CONFIG["shop"]["items"] if i["id"] == item.value)
-        await interaction.response.send_message(
-            embed=ui.result(f"⚙️ **{name}** now costs **{price:,}** {CODE} in this server.", title="⚙️ Price updated"),
-            ephemeral=True)
+    async def _edit_items_autocomplete(self, interaction: discord.Interaction, current: str):
+        # The list follows the selection already picked (the namespace
+        # carries filled-in options); no selection yet, no list.
+        selection = getattr(interaction.namespace, "selection", None)
+        if hasattr(selection, "value"):
+            selection = selection.value
+        return item_choices(selection, current, interaction.guild_id)
+
+    @edit.autocomplete("setting")
+    @app_commands.check(key_check)
+    async def _edit_autocomplete(self, interaction: discord.Interaction, current: str):
+        selection = getattr(interaction.namespace, "selection", None)
+        if hasattr(selection, "value"):
+            selection = selection.value
+        if selection in prices.MARKETS:
+            return []
+        return economy_choices(current)
 
     # ---------- staff roles: who may use AHC's staff commands ----------
 
@@ -576,16 +683,37 @@ class Admin(commands.Cog):
     @app_commands.command(name="resetsetting", description="[Staff] Reset one edited value back to its default")
     @app_commands.check(key_check)
     async def resetsetting(self, interaction: discord.Interaction, setting: str):
-        if setting not in db.get_overrides(interaction.guild_id):
+        overrides = db.get_overrides(interaction.guild_id)
+        if setting not in overrides:
             await interaction.response.send_message(
                 embed=ui.result("That setting hasn't been edited in this server.", refused=True), ephemeral=True)
             return
-        db.clear_override(interaction.guild_id, setting)
+        # Price keys reset as a pair: the namespaced key and its legacy
+        # dotted twin both go, or the survivor resurfaces as the base.
+        clears = [setting]
+        if setting.startswith("rpgprice:"):
+            legacy = prices._legacy_key(setting.split(":", 1)[1])
+            if legacy:
+                clears.append(legacy)
+        else:
+            item_id = prices.legacy_item_id(setting)
+            if item_id:
+                clears.append(f"rpgprice:{item_id}")
+        market = ("rpg-price" if setting.startswith(("rpgprice:", "rpgmult:"))
+                  or prices.legacy_item_id(setting)
+                  else "server-price" if setting.startswith(("price:", "servermult:"))
+                  else "economy")
+        db.apply_price_writes(
+            interaction.guild_id,
+            [(key, None) for key in clears],
+            [(interaction.user.id, market, setting, "reset",
+              overrides[setting], "default")])
         await interaction.response.send_message(
             embed=ui.result(f"↩️ **{setting}** reset to the default value.", title="↩️ Setting reset"),
             ephemeral=True)
 
     @resetsetting.autocomplete("setting")
+    @app_commands.check(key_check)
     async def _reset_autocomplete(self, interaction: discord.Interaction, current: str):
         # Autocomplete instead of static choices: the choice list grows with
         # the shop catalog and Discord caps static choices at 25. This lists
