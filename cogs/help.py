@@ -31,7 +31,7 @@ SECTIONS = [
                     "/rpg leaderboard"]),
     (1, "🛠️ Staff", ["/give", "/take", "/setlevel", "/setupranks", "/setup", "/settings", "/edit", "/resetsetting",
                      "/requests", "/approvepurchase", "/deny", "/setstaffchannel", "/board", "/linkrole",
-                     "/staffrole", "/keyrole"]),
+                     "/staffrole", "/keyrole", "/log"]),
 ]
 
 

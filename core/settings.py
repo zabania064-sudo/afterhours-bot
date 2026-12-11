@@ -245,8 +245,10 @@ def _build_cfg(guild_id: int) -> dict:
                     item["price"] = value
         elif key == "staff_channel_id":
             cfg["shop"]["staff_channel_id"] = value
-        elif key == "key_role_id":
-            cfg["key_role_id"] = value
+        elif key in ("key_role_id", "key_role2_id"):
+            # Key Role slots: slot 1 (key_role_id) and slot 2
+            # (key_role2_id, Grimm's alone — 2026-12-11).
+            cfg[key] = value
         elif key in EDITABLE:
             try:
                 _assign(cfg, key, value)

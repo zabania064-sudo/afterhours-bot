@@ -224,6 +224,23 @@ def _connect() -> sqlite3.Connection:
             )
             """
         )
+        # Bot log (2026-12-11, Theo's ask): who used what from the
+        # bot. One table, four categories (commands / moderation /
+        # economy / errors); price_audit stays its own table.
+        _conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS bot_log (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                guild_id   INTEGER NOT NULL DEFAULT 0,
+                category   TEXT    NOT NULL,
+                user_id    INTEGER NOT NULL DEFAULT 0,
+                user_name  TEXT    NOT NULL DEFAULT '',
+                action     TEXT    NOT NULL,
+                detail     TEXT    NOT NULL DEFAULT '',
+                created_at REAL    NOT NULL DEFAULT 0
+            )
+            """
+        )
         _conn.execute(
             """
             CREATE TABLE IF NOT EXISTS user_items (
@@ -441,6 +458,7 @@ def _connect() -> sqlite3.Connection:
             "CREATE INDEX IF NOT EXISTS idx_marriages_husband ON marriages (guild_id, husband_id, status)",
             "CREATE INDEX IF NOT EXISTS idx_marriages_wife ON marriages (guild_id, wife_id, status)",
             "CREATE INDEX IF NOT EXISTS idx_siblings_pair ON siblings (guild_id, user_a, user_b)",
+            "CREATE INDEX IF NOT EXISTS idx_bot_log_guild_cat ON bot_log (guild_id, category, id DESC)",
         ):
             _conn.execute(stmt)
         _conn.commit()
@@ -486,6 +504,12 @@ def add_wallet(guild_id: int, user_id: int, amount: int, *, earned: bool = False
     if earned and amount > 0:
         fields["total_earned"] = user["total_earned"] + amount
     update(guild_id, user_id, **fields)
+    if amount:
+        try:
+            add_bot_log(guild_id, "economy", user_id, "", "wallet",
+                        f"{amount:+,} AHC -> wallet {new_balance:,}")
+        except Exception:
+            pass  # a log write must never break the movement it records
     return new_balance
 
 
@@ -701,6 +725,34 @@ def price_audit_rows(guild_id: int, limit: int = 200) -> list[sqlite3.Row]:
         ).fetchall()
 
 
+def add_bot_log(guild_id: int, category: str, user_id: int,
+                user_name: str, action: str, detail: str = "") -> None:
+    conn = _connect()
+    with _lock:
+        conn.execute(
+            "INSERT INTO bot_log (guild_id, category, user_id, user_name,"
+            " action, detail, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (guild_id or 0, category, user_id or 0, user_name or "",
+             action, detail or "", now()),
+        )
+        conn.commit()
+
+
+def bot_log_rows(guild_id: int, category: str, user_id: int | None = None,
+                 limit: int = 20) -> list[sqlite3.Row]:
+    conn = _connect()
+    with _lock:
+        if user_id:
+            return conn.execute(
+                "SELECT * FROM bot_log WHERE guild_id = ? AND category = ?"
+                " AND user_id = ? ORDER BY id DESC LIMIT ?",
+                (guild_id, category, user_id, limit)).fetchall()
+        return conn.execute(
+            "SELECT * FROM bot_log WHERE guild_id = ? AND category = ?"
+            " ORDER BY id DESC LIMIT ?",
+            (guild_id, category, limit)).fetchall()
+
+
 def get_user_items(guild_id: int, user_id: int) -> list[str]:
     conn = _connect()
     with _lock:
@@ -722,6 +774,11 @@ def record_game(guild_id: int, user_id: int, wager: int, payout: int) -> None:
            games_played=user["games_played"] + 1,
            games_won=user["games_won"] + (1 if payout > wager else 0),
            biggest_win=max(user["biggest_win"], net if net > 0 else 0))
+    try:
+        add_bot_log(guild_id, "economy", user_id, "", "gambling",
+                    f"wager {wager:,} AHC, payout {payout:,} AHC (net {net:+,})")
+    except Exception:
+        pass
 
 
 def get_unlocked(guild_id: int, user_id: int) -> set[str]:

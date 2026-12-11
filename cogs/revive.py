@@ -19,7 +19,7 @@ from discord.ext import commands
 from core import db, ui
 from core.config import CONFIG
 from core.settings import cfg_for
-from core.staff import STAFF_CHECKS, key_check
+from core.staff import STAFF_CHECKS, key_check, key_role_ids
 
 DEFAULT_MINUTES = CONFIG.get("chatrevive", {}).get("cooldown_minutes", 60)
 
@@ -48,8 +48,10 @@ def _last_used(guild_id: int) -> float:
 def _is_key_or_owner(guild: discord.Guild, member) -> bool:
     if guild is not None and member.id == guild.owner_id:
         return True
-    key_role = cfg_for(guild.id).get("key_role_id") if guild is not None else None
-    return bool(key_role) and any(r.id == int(key_role) for r in getattr(member, "roles", []))
+    if guild is None:
+        return False
+    ids = key_role_ids(cfg_for(guild.id))
+    return any(r.id in ids for r in getattr(member, "roles", []))
 
 
 def revive_edit_check(interaction: discord.Interaction) -> bool:

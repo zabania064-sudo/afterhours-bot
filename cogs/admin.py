@@ -6,7 +6,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import db, family, prices, ui
+from core import botlog, db, family, prices, ui
 from core.config import CONFIG
 from core.settings import ECONOMY_EDITABLE, EDITABLE, cfg_for, resolve
 from core.staff import key_check, staff_check
@@ -411,14 +411,14 @@ class Admin(commands.Cog):
 
         # 3. Access: report only, /setup cannot pick roles for you.
         overrides = db.get_overrides(guild.id)
-        if overrides.get("key_role_id"):
+        if overrides.get("key_role_id") or overrides.get("key_role2_id"):
             access = "Key Role set — its holders hold the editing keys; staff roles manage"
         elif overrides.get("staff_role_ids"):
             access = "staff roles configured (managing; they can still edit until a Key Role is set)"
         else:
             access = "owner + Manage Server fallback (nothing configured)"
         done.append(("🔑 Staff access", access))
-        if not overrides.get("key_role_id") and not overrides.get("staff_role_ids"):
+        if not overrides.get("key_role_id") and not overrides.get("key_role2_id") and not overrides.get("staff_role_ids"):
             attention.append("No Key Role or staff roles yet — /keyrole or "
                              "/staffrole tightens who can run staff commands.")
 
@@ -453,9 +453,11 @@ class Admin(commands.Cog):
                 embed.add_field(name="Shop prices" if i == 0 else "Shop prices (cont.)",
                                 value=chunk, inline=False)
         elif name == "Roles & access":
-            key_role = cfg.get("key_role_id")
-            if key_role:
-                embed.add_field(name="🔑 Key Role (the editing system)", value=f"<@&{key_role}>", inline=False)
+            for label, cfg_key in (("🔑 Key Role slot 1 (the editing system)", "key_role_id"),
+                                   ("🔑 Key Role slot 2 (Grimm's)", "key_role2_id")):
+                key_role = cfg.get(cfg_key)
+                if key_role:
+                    embed.add_field(name=label, value=f"<@&{key_role}>", inline=False)
             staff_ids = cfg.get("staff_role_ids") or []
             staff_text = ", ".join(f"<@&{rid}>" for rid in staff_ids) if staff_ids else "*(none set — Manage Server permission decides)*"
             embed.add_field(name="Staff roles (the managing system)", value=staff_text, inline=False)
@@ -652,33 +654,86 @@ class Admin(commands.Cog):
             embed=ui.result(f"🛡️ {role.mention} removed. {note}", title="🛡️ Staff role removed"),
             ephemeral=True)
 
-    @app_commands.command(name="keyrole", description="[Staff] Set or remove the Key Role — the highest key, holder of the editing system")
+    @app_commands.command(name="keyrole", description="[Staff] Set or remove a Key Role slot — slot 1 server key, slot 2 Grimm's")
     @app_commands.check(key_check)
-    @app_commands.choices(action=[app_commands.Choice(name="Set", value="set"),
-                                  app_commands.Choice(name="Remove", value="remove")])
+    @app_commands.choices(
+        action=[app_commands.Choice(name="Set", value="set"),
+                app_commands.Choice(name="Remove", value="remove")],
+        slot=[app_commands.Choice(name="Slot 1 — server Key Role", value=1),
+              app_commands.Choice(name="Slot 2 — Grimm's key", value=2)])
+    @app_commands.describe(slot="Which key slot (slot 1 by default; slot 2 is Grimm's alone)")
     async def keyrole(self, interaction: discord.Interaction,
-                      action: app_commands.Choice[str], role: discord.Role | None = None):
+                      action: app_commands.Choice[str], role: discord.Role | None = None,
+                      slot: app_commands.Choice[int] | None = None):
+        slot_no = slot.value if slot is not None else 1
+        # Slot 2 is Grimm's alone (his instruction, 2026-12-11).
+        cfg_key = "key_role_id" if slot_no == 1 else "key_role2_id"
+        label = "Key Role" if slot_no == 1 else "Key Role slot 2 (Grimm's)"
         if action.value == "set":
             if role is None:
                 await interaction.response.send_message(
-                    embed=ui.result("Pick the role to set as the Key Role.", refused=True), ephemeral=True)
+                    embed=ui.result(f"Pick the role to set as the {label}.", refused=True), ephemeral=True)
                 return
-            db.set_override(interaction.guild_id, "key_role_id", str(role.id))
+            db.set_override(interaction.guild_id, cfg_key, str(role.id))
+            botlog.log_event("moderation", interaction.guild_id, interaction.user.id,
+                             str(interaction.user), "keyrole set",
+                             f"slot {slot_no} -> role {role.id}")
             await interaction.response.send_message(
                 embed=ui.result(
-                    f"🔑 {role.mention} is now the **Key Role**. Only its holders can use or edit AHC's staff commands — "
-                    "admin permissions no longer substitute. The server owner can always change or remove the key.",
+                    f"🔑 {role.mention} is now the **{label}**. Holders of either key slot "
+                    "can use the editing system — admin permissions no longer substitute. "
+                    "The server owner can always change or remove the keys.",
                     title="🔑 Key Role set"), ephemeral=True)
             return
-        if not cfg_for(interaction.guild_id).get("key_role_id"):
+        if not cfg_for(interaction.guild_id).get(cfg_key):
             await interaction.response.send_message(
-                embed=ui.result("No Key Role is set in this server.", refused=True), ephemeral=True)
+                embed=ui.result(f"No {label} is set in this server.", refused=True), ephemeral=True)
             return
-        db.clear_override(interaction.guild_id, "key_role_id")
+        db.clear_override(interaction.guild_id, cfg_key)
+        botlog.log_event("moderation", interaction.guild_id, interaction.user.id,
+                         str(interaction.user), "keyrole remove", f"slot {slot_no} cleared")
+        cfg = cfg_for(interaction.guild_id)
+        if cfg.get("key_role_id") or cfg.get("key_role2_id"):
+            note = "The other key slot still holds the editing system."
+        else:
+            note = ("Both key slots are empty — staff commands follow the staff roles again "
+                    "(or Manage Server if none are set).")
         await interaction.response.send_message(
-            embed=ui.result("🔓 Key Role removed. Staff commands follow the staff roles again "
-                            "(or Manage Server if none are set).", title="🔓 Key Role removed"),
+            embed=ui.result(f"🔓 {label} removed. {note}", title="🔓 Key Role removed"),
             ephemeral=True)
+
+    @app_commands.command(name="log", description="[Staff] Bot log — who used what: commands, moderation, economy, errors")
+    @app_commands.check(key_check)
+    @app_commands.choices(category=[
+        app_commands.Choice(name="[CMD] Commands — who ran what", value="commands"),
+        app_commands.Choice(name="[MOD] Moderation", value="moderation"),
+        app_commands.Choice(name="[ECO] Economy movements", value="economy"),
+        app_commands.Choice(name="[ERR] Errors", value="errors"),
+    ])
+    @app_commands.describe(category="Which log to read",
+                           user="Only entries from this member",
+                           limit="How many entries (default 20, max 50)")
+    async def log(self, interaction: discord.Interaction,
+                  category: app_commands.Choice[str],
+                  user: discord.Member | None = None,
+                  limit: app_commands.Range[int, 1, 50] = 20):
+        rows = botlog.recent(interaction.guild_id, category.value,
+                             user_id=user.id if user else None, limit=limit)
+        title = f"{botlog.TAGS[category.value]} Bot log — {category.value}"
+        if user:
+            title += f" · {user.display_name}"
+        if not rows:
+            await interaction.response.send_message(
+                embed=ui.result("No entries yet in this log"
+                                + (f" for {user.mention}." if user else "."),
+                                title=title), ephemeral=True)
+            return
+        lines = [botlog.format_row(r) for r in rows]
+        embed = ui.embed(title=title, description="Newest first.")
+        for i, chunk in enumerate(field_chunks(lines)):
+            embed.add_field(name="Entries" if i == 0 else "Entries (cont.)",
+                            value=chunk, inline=False)
+        await interaction.response.send_message(embed=embed, ephemeral=True)
 
     @app_commands.command(name="resetsetting", description="[Staff] Reset one edited value back to its default")
     @app_commands.check(key_check)

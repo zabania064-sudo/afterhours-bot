@@ -10,7 +10,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import ui
+from core import botlog, ui
 from core.config import CONFIG, TOKEN
 from core.settings import cfg_for, gate_channel_id, log_gate_bounce
 from core.staff import is_staff_command
@@ -96,6 +96,9 @@ class AfterHoursBot(commands.Bot):
         else:
             name = interaction.command.name if interaction.command else "?"
             print(f"Command error in /{name}: {error!r}")
+            botlog.log_event("errors", interaction.guild_id,
+                             interaction.user.id, str(interaction.user),
+                             f"/{name}", repr(error))
             text = "⚠️ That command hit an error — it's been logged. Try again in a moment."
         try:
             if interaction.response.is_done():
@@ -152,6 +155,40 @@ class AfterHoursBot(commands.Bot):
     async def on_interaction(self, interaction: discord.Interaction):
         cmd = interaction.command.name if interaction.command else "?"
         print(f"interaction: /{cmd} from user {interaction.user.id} in guild {interaction.guild_id}", flush=True)
+        # Bot log [CMD]: slash command invocations only (not buttons
+        # or autocomplete), who + command + channel + guild.
+        if interaction.type is discord.InteractionType.application_command \
+                and interaction.command is not None:
+            botlog.log_event("commands", interaction.guild_id,
+                             interaction.user.id, str(interaction.user),
+                             f"/{interaction.command.qualified_name}",
+                             f"channel {interaction.channel_id}")
+
+    async def on_command(self, ctx: commands.Context):
+        """Prefix commands land in the same [CMD] log."""
+        botlog.log_event("commands", ctx.guild.id if ctx.guild else 0,
+                         ctx.author.id, str(ctx.author),
+                         f"!{ctx.command.qualified_name if ctx.command else '?'}",
+                         f"channel {ctx.channel.id}")
+
+    async def on_audit_log_entry_create(self, entry: discord.AuditLogEntry):
+        """Moderation the bot observes: bans, kicks, timeouts, role
+        changes land in [MOD] whoever performed them."""
+        watched = {
+            discord.AuditLogAction.ban, discord.AuditLogAction.unban,
+            discord.AuditLogAction.kick,
+            discord.AuditLogAction.member_update,
+            discord.AuditLogAction.member_role_update,
+        }
+        if entry.action not in watched:
+            return
+        target = getattr(entry.target, "id", 0)
+        botlog.log_event("moderation", entry.guild.id,
+                         entry.user.id if entry.user else 0,
+                         str(entry.user) if entry.user else "",
+                         entry.action.name,
+                         f"target {target}"
+                         + (f" — {entry.reason}" if entry.reason else ""))
 
     async def on_ready(self):
         print(f"Logged in as {self.user} (id {self.user.id})")

@@ -3,14 +3,18 @@
 - **Key Role** (/keyrole): the EDITING system. The highest key in the
   bot: settings, prices, setup, role assignment. Given only to
   members recognized as trustworthy. Its holders also pass every
-  managing check: the highest key opens the lower doors too.
+  managing check: the highest key opens the lower doors too. Two
+  slots (2026-12-11): slot 1 is the server's Key Role; slot 2 is
+  Grimm's alone, so he can hold a key without sharing slot 1.
+  Either slot passing means key access.
 - **Staff Role** (/staffrole): the MANAGING system. Day-to-day staff
   work: give/take, setlevel, the boards, purchase duty. Holders do
   NOT pass editing checks once a Key Role exists.
 
 Recovery is never lost: the server owner passes both tiers always,
-and while no Key Role is set the managing tier can still edit (that
-is how the first key gets set). With nothing configured at all, the
+and while BOTH key slots are empty the managing tier can still edit
+(that is how the first key gets set). Once either slot is set, the
+bootstrap closes. With nothing configured at all, the
 Manage Server permission passes both, as it always has.
 """
 from core.settings import cfg_for
@@ -18,6 +22,24 @@ from core.settings import cfg_for
 
 def _holds(member, role_id: int) -> bool:
     return any(role.id == role_id for role in getattr(member, "roles", []))
+
+
+def key_role_ids(cfg: dict) -> list[int]:
+    """Both Key Role slots from effective config (slot 2 is Grimm's
+    alone). Empty slots are simply absent."""
+    ids = []
+    for key in ("key_role_id", "key_role2_id"):
+        raw = cfg.get(key)
+        if raw:
+            try:
+                ids.append(int(raw))
+            except (TypeError, ValueError):
+                continue
+    return ids
+
+
+def _holds_any_key(member, cfg: dict) -> bool:
+    return any(_holds(member, rid) for rid in key_role_ids(cfg))
 
 
 def _in_guild(interaction) -> bool:
@@ -34,30 +56,29 @@ def is_staff(interaction) -> bool:
     if member.id == interaction.guild.owner_id:
         return True
     cfg = cfg_for(interaction.guild_id)
-    key_role = cfg.get("key_role_id")
-    if key_role and _holds(member, int(key_role)):
+    if _holds_any_key(member, cfg):
         return True
     role_ids = cfg.get("staff_role_ids") or []
     if any(_holds(member, int(rid)) for rid in role_ids):
         return True
-    if not key_role and not role_ids:
+    if not key_role_ids(cfg) and not role_ids:
         perms = getattr(member, "guild_permissions", None)
         return bool(perms and perms.manage_guild)
     return False
 
 
 def holds_key(interaction) -> bool:
-    """The EDITING tier: the server owner, Key Role holders, or —
-    while no Key Role is set — the managing tier, which is the
-    bootstrap that sets the first key."""
+    """The EDITING tier: the server owner, holders of either Key
+    Role slot, or — while BOTH slots are empty — the managing tier,
+    which is the bootstrap that sets the first key."""
     if not _in_guild(interaction):
         return False
     member = interaction.user
     if member.id == interaction.guild.owner_id:
         return True
-    key_role = cfg_for(interaction.guild_id).get("key_role_id")
-    if key_role:
-        return _holds(member, int(key_role))
+    cfg = cfg_for(interaction.guild_id)
+    if key_role_ids(cfg):
+        return _holds_any_key(member, cfg)
     return is_staff(interaction)
 
 
