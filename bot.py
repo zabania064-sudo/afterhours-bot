@@ -10,7 +10,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import botlog, ui
+from core import birthday, botlog, ui
 from core.config import CONFIG, TOKEN
 from core.settings import cfg_for, gate_channel_id, log_gate_bounce
 from core.staff import is_staff_command
@@ -153,6 +153,7 @@ class AfterHoursBot(commands.Bot):
             await self._sync_test_guild()
 
     async def on_interaction(self, interaction: discord.Interaction):
+        birthday.maybe_greet(interaction)
         cmd = interaction.command.name if interaction.command else "?"
         print(f"interaction: /{cmd} from user {interaction.user.id} in guild {interaction.guild_id}", flush=True)
         # Bot log [CMD]: slash command invocations only (not buttons
