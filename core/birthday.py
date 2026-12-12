@@ -1,10 +1,11 @@
 """One-time birthday greeting (Grimm, 2026-12-12).
 
-Rie-rie (reirey.milkers) turns 18 on 2026-12-13 Asia/Manila. Ephemeral
-messages only exist as interaction replies, so the greeting rides her
-first slash-command interaction that day: after the command's own reply
-lands, a followup goes out ephemeral (only she sees it) with her ping.
-Delivered once, then never again; expires after Dec 13 Manila.
+Rie-rie (reirey.milkers) turns 18 on 2026-12-13. Fires 07:00 Asia/Manila.
+Ephemeral messages only exist as interaction replies and cannot be
+scheduled, so the 7am delivery is a DM (private to her, ping included).
+Backup: if the DM has not landed, her first slash-command interaction
+after 7am that day gets the greeting as an ephemeral followup instead.
+One shared marker = delivered once total, never again; dead after Dec 13.
 """
 import asyncio
 import datetime
@@ -14,47 +15,92 @@ from zoneinfo import ZoneInfo
 import discord
 
 USER_ID = 1265334321456353443
-BIRTHDAY = datetime.date(2026, 12, 13)
+TZ = ZoneInfo("Asia/Manila")
+FIRE_AT = datetime.datetime(2026, 12, 13, 7, 0, tzinfo=TZ)
+EXPIRES = datetime.datetime(2026, 12, 14, 0, 0, tzinfo=TZ)
 MESSAGE = "Happy Birthday Rie-rie i wish you best and for your growth"
 GIF_URL = "https://tenor.com/view/anime-dua-lipa-happy-birthday-gif-25008111"
 MARKER = os.path.join(os.path.dirname(__file__), "..", "data",
                       "birthday-rie-2026.done")
 _scheduled = False
+_task = None
 
 
 def _due(now=None):
-    now = now or datetime.datetime.now(ZoneInfo("Asia/Manila"))
-    return now.date() == BIRTHDAY and not os.path.exists(MARKER)
+    now = now or datetime.datetime.now(TZ)
+    return FIRE_AT <= now < EXPIRES and not os.path.exists(MARKER)
 
 
-async def _deliver(interaction):
+def _mark():
+    os.makedirs(os.path.dirname(MARKER), exist_ok=True)
+    with open(MARKER, "w") as f:
+        f.write(datetime.datetime.now(TZ).isoformat())
+
+
+def _content():
+    return f"<@{USER_ID}> {MESSAGE}\n{GIF_URL}"
+
+
+async def _send_dm(bot):
+    user = bot.get_user(USER_ID) or await bot.fetch_user(USER_ID)
+    await user.send(content=_content(),
+                    allowed_mentions=discord.AllowedMentions(
+                        everyone=False, users=True, roles=False))
+    _mark()
+    print("birthday greeting DM delivered to Rie-rie", flush=True)
+
+
+async def _scheduler(bot):
+    """Wait until 07:00 Manila Dec 13, then DM. Retries until expiry;
+    the ephemeral backup covers a closed-DM failure."""
+    while True:
+        now = datetime.datetime.now(TZ)
+        if now >= EXPIRES or os.path.exists(MARKER):
+            return
+        if now >= FIRE_AT:
+            try:
+                await _send_dm(bot)
+                return
+            except Exception as exc:
+                print(f"birthday DM failed, will retry: {exc!r}", flush=True)
+                await asyncio.sleep(300)
+        else:
+            await asyncio.sleep(min(60, (FIRE_AT - now).total_seconds()))
+
+
+def start(bot):
+    global _task
+    if _task is None and datetime.datetime.now(TZ) < EXPIRES \
+            and not os.path.exists(MARKER):
+        _task = asyncio.create_task(_scheduler(bot))
+
+
+async def _deliver_ephemeral(interaction):
     global _scheduled
     try:
-        # Wait for the command's own reply; followup needs it first.
+        if os.path.exists(MARKER):
+            return
         for _ in range(120):
             if interaction.response.is_done():
                 break
             await asyncio.sleep(0.5)
         else:
             return
+        if os.path.exists(MARKER):
+            return
         await interaction.followup.send(
-            content=f"<@{USER_ID}> {MESSAGE}\n{GIF_URL}",
-            ephemeral=True,
+            content=_content(), ephemeral=True,
             allowed_mentions=discord.AllowedMentions(
                 everyone=False, users=True, roles=False))
-        os.makedirs(os.path.dirname(MARKER), exist_ok=True)
-        with open(MARKER, "w") as f:
-            f.write(datetime.datetime.now(ZoneInfo("Asia/Manila")).isoformat())
-        print("birthday greeting delivered to Rie-rie", flush=True)
+        _mark()
+        print("birthday greeting ephemeral delivered to Rie-rie", flush=True)
     except Exception as exc:
-        print(f"birthday greeting failed: {exc!r}", flush=True)
+        print(f"birthday ephemeral failed: {exc!r}", flush=True)
     finally:
         _scheduled = False
 
 
 def maybe_greet(interaction):
-    """Call from on_interaction. No-op unless it's her, on the day,
-    on a slash command, and not yet delivered."""
     global _scheduled
     if _scheduled or interaction.user.id != USER_ID:
         return
@@ -63,4 +109,4 @@ def maybe_greet(interaction):
     if not _due():
         return
     _scheduled = True
-    asyncio.create_task(_deliver(interaction))
+    asyncio.create_task(_deliver_ephemeral(interaction))

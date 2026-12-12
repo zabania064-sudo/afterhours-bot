@@ -192,6 +192,7 @@ class AfterHoursBot(commands.Bot):
                          + (f" — {entry.reason}" if entry.reason else ""))
 
     async def on_ready(self):
+        birthday.start(self)
         print(f"Logged in as {self.user} (id {self.user.id})")
 
 
