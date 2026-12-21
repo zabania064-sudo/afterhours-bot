@@ -217,6 +217,18 @@ class Shop(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
+    @app_commands.command(name="linkrole", description="[Staff] Register an existing role as a member's personal role (so Role Color works on it)")
+    @app_commands.check(key_check)
+    async def linkrole(self, interaction: discord.Interaction, member: discord.Member, role: discord.Role):
+        db.set_personal_role(interaction.guild_id, member.id, role.id)
+        await lift_above_ranks(role)
+        await interaction.response.send_message(
+            embed=ui.result(
+                f"🔗 {role.mention} is now registered as {member.mention}'s personal role — "
+                "Role Color purchases will apply to it. (The role must sit below the bot's role in the role list for recoloring to work.)",
+                title="🔗 Personal role linked"),
+            ephemeral=True)
+
     @app_commands.command(name="setstaffchannel", description="[Staff] Set the staff channel where order/marriage/divorce pings land")
     @app_commands.check(key_check)
     async def setstaffchannel(self, interaction: discord.Interaction, channel: discord.TextChannel):

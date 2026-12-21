@@ -212,3 +212,4 @@ Verification: 927 checks green (901 baseline + 26 new tools/test_log_keyrole.py:
 - 2026-12-21: /boardwipe removed per Grimm (command, confirm view, wipe helper). Family board itself remains.
 - 2026-12-21: Order notification ID is Purchase ID #n (not user ID). Marriage/divorce filings ping boardroleping roles in staff channel like shop orders. /setup boardroleping_clear:true clears ping roles; /settings shows current board role pings.
 - 2026-12-21: /setstaffchannel restored per Grimm (channel-only; mods pinged in staff channel only). Board itself stays removed.
+- 2026-12-21: /linkrole restored — it was accidentally deleted with the shop board section in 17129d1 (caught by guidelines audit).
