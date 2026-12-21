@@ -41,6 +41,9 @@ class Translate(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self._last_use: dict[int, float] = {}
+        self.ctx_menu = app_commands.ContextMenu(
+            name="Translate", callback=self.translate_message)
+        bot.tree.add_command(self.ctx_menu)
 
     def _cooldown_left(self, user_id: int, text: str, target: str) -> float:
         """Seconds left on the member cooldown. Cache hits are exempt:
@@ -53,9 +56,6 @@ class Translate(commands.Cog):
             return left
         self._last_use[user_id] = now
         return 0.0
-        self.ctx_menu = app_commands.ContextMenu(
-            name="Translate", callback=self.translate_message)
-        bot.tree.add_command(self.ctx_menu)
 
     async def cog_unload(self):
         self.bot.tree.remove_command(self.ctx_menu.name, type=self.ctx_menu.type)
