@@ -70,10 +70,6 @@ class Translate(commands.Cog):
             return
         out, detected, via = result
         embed = ui.embed(title="🌐 Translation", description=out)
-        embed.add_field(
-            name="Route",
-            value=f"{detected} → {LANG_NAMES.get(target, target)} · via {via}",
-            inline=False)
         await interaction.followup.send(
             embed=embed, ephemeral=True,
             allowed_mentions=discord.AllowedMentions.none())
@@ -126,9 +122,6 @@ class Translate(commands.Cog):
             return
         out, detected, via = result
         embed = ui.embed(title="🌐 Translation", description=out)
-        embed.add_field(name="Route",
-                        value=f"{detected} → {LANG_NAMES.get(target, target)} · via {via}",
-                        inline=False)
         await message.reply(embed=embed,
                             allowed_mentions=discord.AllowedMentions.none())
 
