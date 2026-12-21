@@ -60,8 +60,31 @@ def _connect() -> sqlite3.Connection:
     return _db
 
 
+def _normalize(clean: str) -> str:
+    """Lookup form: lowercase, punctuation dropped, spaces collapsed.
+    'Kumusta ka?!' and 'kumusta ka' share one database entry. The stored
+    translation itself is untouched; original punctuation is reapplied
+    to the output at serve time (Grimm 2026-12-21)."""
+    text = re.sub(r"[^\w\s']", " ", clean.lower(), flags=re.UNICODE)
+    return " ".join(text.split())
+
+
 def _key(clean: str, target: str) -> str:
-    return hashlib.sha256(f"{target}\x00{clean.lower()}".encode()).hexdigest()
+    return hashlib.sha256(
+        f"{target}\x00{_normalize(clean)}".encode()).hexdigest()
+
+
+def _reapply_punctuation(original: str, output: str) -> str:
+    """Give the translation the original message's trailing punctuation
+    and opening capitalization, so 'Kumusta ka?!' reads back with the
+    same energy instead of a flat stored form."""
+    trail = re.search(r"([!?.,…]+)\s*$", original)
+    out = output.rstrip()
+    if trail:
+        out = re.sub(r"[!?.,…]+\s*$", "", out).rstrip() + trail.group(1)
+    if original[:1].isupper() and out[:1].islower():
+        out = out[:1].upper() + out[1:]
+    return out
 
 
 def cached(text: str, target: str = "en"):
@@ -70,10 +93,11 @@ def cached(text: str, target: str = "en"):
     clean = sanitize(text)
     if not clean:
         return None
-    mem_key = (clean.lower(), target)
+    mem_key = (_normalize(clean), target)
     if mem_key in _cache:
         _cache.move_to_end(mem_key)
-        return _cache[mem_key]
+        out, detected, via = _cache[mem_key]
+        return (_reapply_punctuation(clean, out), detected, via)
     try:
         row = _connect().execute(
             "SELECT output, detected, engine FROM translations WHERE key=?",
@@ -83,6 +107,7 @@ def cached(text: str, target: str = "en"):
     if row:
         result = (row[0], row[1], row[2])
         _cache[mem_key] = result
+        result = (_reapply_punctuation(clean, row[0]), row[1], row[2])
         if len(_cache) > CACHE_SIZE:
             _cache.popitem(last=False)
         try:
@@ -194,7 +219,7 @@ async def translate(text: str, target: str = "en"):
     hit = cached(clean, target)
     if hit is not None:
         return hit
-    key = (clean.lower(), target)
+    key = (_normalize(clean), target)
 
     detected_hint = None
     async with aiohttp.ClientSession(trust_env=True) as session:
@@ -219,5 +244,6 @@ async def translate(text: str, target: str = "en"):
             _cache[key] = result
             if len(_cache) > CACHE_SIZE:
                 _cache.popitem(last=False)
-            return result
+            return (_reapply_punctuation(clean, result[0]),
+                    result[1], result[2])
     return None
