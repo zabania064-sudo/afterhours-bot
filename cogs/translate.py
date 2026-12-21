@@ -26,6 +26,12 @@ LANGS = [
     app_commands.Choice(name="Chinese (Simplified)", value="zh-CN"),
 ]
 LANG_NAMES = {c.value: c.name for c in LANGS}
+# Prefix target aliases: `ahc translate ja`, `ahc tr japanese`, `ahc translate tagalog`
+LANG_ALIASES = {**{c.value.lower(): c.value for c in LANGS},
+                **{c.name.lower().split(" ")[0]: c.value for c in LANGS},
+                "english": "en", "tagalog": "tl", "japanese": "ja",
+                "korean": "ko", "spanish": "es", "indonesian": "id",
+                "chinese": "zh-CN", "zh": "zh-CN", "jp": "ja", "kr": "ko"}
 
 
 COOLDOWN_SECONDS = 10.0  # per member, all entry points (Grimm 2026-12-21)
@@ -100,7 +106,7 @@ class Translate(commands.Cog):
         parts = message.content.strip().lower().split()
         if len(parts) < 2 or parts[0] != "ahc" or parts[1] not in ("translate", "tr"):
             return
-        target = parts[2] if len(parts) > 2 and parts[2] in LANG_NAMES else "en"
+        target = LANG_ALIASES.get(parts[2], "en") if len(parts) > 2 else "en"
         ref = message.reference.resolved
         if ref is None or not hasattr(ref, "content"):
             try:
