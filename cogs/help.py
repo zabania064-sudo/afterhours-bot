@@ -30,7 +30,7 @@ SECTIONS = [
                     "/rpg quest", "/rpg boss", "/rpg shop", "/rpg equip", "/rpg use", "/rpg titles",
                     "/rpg leaderboard"]),
     (1, "🛠️ Staff", ["/give", "/take", "/setlevel", "/setupranks", "/setup", "/settings", "/edit", "/resetsetting",
-                     "/requests", "/approvepurchase", "/deny", "/linkrole",
+                     "/requests", "/approvepurchase", "/deny", "/setstaffchannel", "/linkrole",
                      "/staffrole", "/keyrole", "/log"]),
 ]
 

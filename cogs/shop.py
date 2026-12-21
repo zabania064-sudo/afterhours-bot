@@ -217,6 +217,17 @@ class Shop(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
+    @app_commands.command(name="setstaffchannel", description="[Staff] Set the staff channel where order/marriage/divorce pings land")
+    @app_commands.check(key_check)
+    async def setstaffchannel(self, interaction: discord.Interaction, channel: discord.TextChannel):
+        db.set_override(interaction.guild_id, "staff_channel_id", str(channel.id))
+        await interaction.response.send_message(
+            embed=ui.result(
+                f"📌 Staff channel set to {channel.mention} — shop orders, marriage and divorce "
+                "requests ping the boardroleping roles there, and only there. "
+                "Set the roles with /setup boardroleping1..5.", title="📌 Staff channel"),
+            ephemeral=True)
+
     # ---------------- browsing ----------------
 
     def shop_embed(self, guild_id: int, category: str | None = None) -> discord.Embed:
