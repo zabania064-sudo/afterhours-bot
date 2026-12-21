@@ -303,11 +303,11 @@ class Admin(commands.Cog):
                         rpg_channel: discord.TextChannel | None = None,
                         rpg_role: discord.Role | None = None,
                         games_channel: discord.TextChannel | None = None,
-                        ping_role1: discord.Role | None = None,
-                        ping_role2: discord.Role | None = None,
-                        ping_role3: discord.Role | None = None,
-                        ping_role4: discord.Role | None = None,
-                        ping_role5: discord.Role | None = None):
+                        boardroleping1: discord.Role | None = None,
+                        boardroleping2: discord.Role | None = None,
+                        boardroleping3: discord.Role | None = None,
+                        boardroleping4: discord.Role | None = None,
+                        boardroleping5: discord.Role | None = None):
         await interaction.response.defer(ephemeral=True)
         guild = interaction.guild
         done, attention = [], []
@@ -370,13 +370,13 @@ class Admin(commands.Cog):
         # Order-ping roles: set only when named, so re-running /setup
         # for other reasons never wipes them. (No separate command:
         # the bot sits at Discord's 100 slash-command cap.)
-        ping_roles, seen = [], set()
-        for r in (ping_role1, ping_role2, ping_role3, ping_role4, ping_role5):
+        boardrolepings, seen = [], set()
+        for r in (boardroleping1, boardroleping2, boardroleping3, boardroleping4, boardroleping5):
             if r is not None and r.id not in seen and not r.is_default():
-                seen.add(r.id); ping_roles.append(r)
-        if ping_roles:
-            db.set_override(guild.id, "order_ping_role_ids", ",".join(str(r.id) for r in ping_roles))
-            done.append(("🔔 Order pings", "new shop orders ping " + " ".join(r.mention for r in ping_roles)))
+                seen.add(r.id); boardrolepings.append(r)
+        if boardrolepings:
+            db.set_override(guild.id, "order_boardroleping_ids", ",".join(str(r.id) for r in boardrolepings))
+            done.append(("🔔 Order pings", "new shop orders ping " + " ".join(r.mention for r in boardrolepings)))
         done.append(("📌 Staff channel", f"{staff_channel.mention} — shop board and "
                                          "family board are live there"
                                          + (" (moved here; the old copies were deleted)"
