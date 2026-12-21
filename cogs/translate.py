@@ -7,6 +7,8 @@
 Engines live in core/translate.py: Google free endpoint primary, MyMemory
 human-memory fallback, cache in front, circuit breaker behind. No keys.
 """
+import time
+
 import discord
 from discord import app_commands
 from discord.ext import commands
@@ -26,9 +28,25 @@ LANGS = [
 LANG_NAMES = {c.value: c.name for c in LANGS}
 
 
+COOLDOWN_SECONDS = 10.0  # per member, all entry points (Grimm 2026-12-21)
+
+
 class Translate(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+        self._last_use: dict[int, float] = {}
+
+    def _cooldown_left(self, user_id: int, text: str, target: str) -> float:
+        """Seconds left on the member cooldown. Cache hits are exempt:
+        they cost no engine call, so there is nothing to throttle."""
+        if engine.cached(text, target) is not None:
+            return 0.0
+        now = time.monotonic()
+        left = COOLDOWN_SECONDS - (now - self._last_use.get(user_id, 0.0))
+        if left > 0:
+            return left
+        self._last_use[user_id] = now
+        return 0.0
         self.ctx_menu = app_commands.ContextMenu(
             name="Translate", callback=self.translate_message)
         bot.tree.add_command(self.ctx_menu)
@@ -37,6 +55,11 @@ class Translate(commands.Cog):
         self.bot.tree.remove_command(self.ctx_menu.name, type=self.ctx_menu.type)
 
     async def _run(self, interaction: discord.Interaction, text: str, target: str):
+        left = self._cooldown_left(interaction.user.id, text, target)
+        if left > 0:
+            await interaction.response.send_message(
+                f"Slow down a bit, try again in {left:.0f}s.", ephemeral=True)
+            return
         await interaction.response.defer(ephemeral=True)
         result = await engine.translate(text, target)
         if result is None:
@@ -60,7 +83,6 @@ class Translate(commands.Cog):
     @app_commands.describe(text="Text to translate (500 chars max)",
                            to="Target language (default English)")
     @app_commands.choices(to=LANGS)
-    @app_commands.checks.cooldown(1, 5.0, key=lambda i: i.user.id)
     async def translate_cmd(self, interaction: discord.Interaction,
                             text: str | None = None,
                             to: app_commands.Choice[str] | None = None):
@@ -91,6 +113,12 @@ class Translate(commands.Cog):
                 return
         if not ref.content.strip():
             return
+        left = self._cooldown_left(message.author.id, ref.content, target)
+        if left > 0:
+            await message.reply(
+                f"Slow down a bit, try again in {left:.0f}s.",
+                allowed_mentions=discord.AllowedMentions.none())
+            return
         result = await engine.translate(ref.content, target)
         if result is None:
             await message.reply("Translation engines are both down right now.",
@@ -104,7 +132,6 @@ class Translate(commands.Cog):
         await message.reply(embed=embed,
                             allowed_mentions=discord.AllowedMentions.none())
 
-    @app_commands.checks.cooldown(1, 5.0, key=lambda i: i.user.id)
     async def translate_message(self, interaction: discord.Interaction,
                                 message: discord.Message):
         if not message.content.strip():

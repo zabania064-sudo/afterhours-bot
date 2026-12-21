@@ -14,9 +14,12 @@ Failure shapes observed live and handled here:
   Unchanged output counts as engine failure and falls through.
 """
 import asyncio
+import hashlib
 import re
+import sqlite3
 import time
 from collections import OrderedDict
+from pathlib import Path
 
 import aiohttp
 
@@ -33,6 +36,78 @@ _URL = re.compile(r"https?://\S+")
 
 _cache: "OrderedDict[tuple[str, str], tuple[str, str, str]]" = OrderedDict()
 _breaker: dict[str, dict] = {}
+
+# Persistent translation memory (Grimm 2026-12-21): every successful
+# translation is stored once, bot-wide, so repeat phrases never touch an
+# engine again, across restarts. Separate file from economy.db so cache
+# writes never contend with money mutations.
+_DB_PATH = Path(__file__).resolve().parent.parent / "data" / "translations.db"
+_db: sqlite3.Connection | None = None
+
+
+def _connect() -> sqlite3.Connection:
+    global _db
+    if _db is None:
+        _DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+        _db = sqlite3.connect(_DB_PATH, check_same_thread=False)
+        _db.execute("PRAGMA journal_mode=WAL")
+        _db.execute(
+            "CREATE TABLE IF NOT EXISTS translations ("
+            " key TEXT PRIMARY KEY, source TEXT, target TEXT,"
+            " output TEXT, detected TEXT, engine TEXT,"
+            " hits INTEGER DEFAULT 0, created_at REAL)")
+        _db.commit()
+    return _db
+
+
+def _key(clean: str, target: str) -> str:
+    return hashlib.sha256(f"{target}\x00{clean.lower()}".encode()).hexdigest()
+
+
+def cached(text: str, target: str = "en"):
+    """Cache-only lookup (memory then DB). No engine call. Used by the cog
+    to skip the per-member cooldown when no API hit is needed."""
+    clean = sanitize(text)
+    if not clean:
+        return None
+    mem_key = (clean.lower(), target)
+    if mem_key in _cache:
+        _cache.move_to_end(mem_key)
+        return _cache[mem_key]
+    try:
+        row = _connect().execute(
+            "SELECT output, detected, engine FROM translations WHERE key=?",
+            (_key(clean, target),)).fetchone()
+    except sqlite3.Error:
+        return None
+    if row:
+        result = (row[0], row[1], row[2])
+        _cache[mem_key] = result
+        if len(_cache) > CACHE_SIZE:
+            _cache.popitem(last=False)
+        try:
+            _connect().execute(
+                "UPDATE translations SET hits=hits+1 WHERE key=?",
+                (_key(clean, target),))
+            _connect().commit()
+        except sqlite3.Error:
+            pass
+        return result
+    return None
+
+
+def _store(clean: str, target: str, result) -> None:
+    out, detected, engine_name = result
+    try:
+        _connect().execute(
+            "INSERT OR REPLACE INTO translations"
+            " (key, source, target, output, detected, engine, hits, created_at)"
+            " VALUES (?,?,?,?,?,?,0,?)",
+            (_key(clean, target), clean, target, out, detected,
+             engine_name, time.time()))
+        _connect().commit()
+    except sqlite3.Error:
+        pass
 
 
 def sanitize(text: str) -> str:
@@ -116,10 +191,10 @@ async def translate(text: str, target: str = "en"):
     clean = sanitize(text)
     if not clean:
         return None
+    hit = cached(clean, target)
+    if hit is not None:
+        return hit
     key = (clean.lower(), target)
-    if key in _cache:
-        _cache.move_to_end(key)
-        return _cache[key]
 
     detected_hint = None
     async with aiohttp.ClientSession(trust_env=True) as session:
@@ -140,6 +215,7 @@ async def translate(text: str, target: str = "en"):
                 continue
             _record(engine, True)
             result = (sanitize(out) or out, detected, engine)
+            _store(clean, target, result)
             _cache[key] = result
             if len(_cache) > CACHE_SIZE:
                 _cache.popitem(last=False)
