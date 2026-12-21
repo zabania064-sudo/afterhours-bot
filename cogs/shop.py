@@ -315,6 +315,27 @@ class Shop(commands.Cog):
                 "New requests also post a notification in that channel.", title="📌 Shop board"),
             ephemeral=True)
 
+
+    @app_commands.command(name="setorderping", description="[Staff] Set roles pinged when a shop order arrives (none = clear)")
+    @app_commands.check(key_check)
+    async def setorderping(self, interaction: discord.Interaction,
+                           role1: discord.Role | None = None, role2: discord.Role | None = None,
+                           role3: discord.Role | None = None, role4: discord.Role | None = None,
+                           role5: discord.Role | None = None):
+        roles = [r for r in (role1, role2, role3, role4, role5) if r is not None]
+        # dedupe, keep order; @everyone is never an order ping
+        seen, uniq = set(), []
+        for r in roles:
+            if r.id not in seen and not r.is_default():
+                seen.add(r.id); uniq.append(r)
+        if uniq:
+            db.set_override(interaction.guild_id, "order_ping_role_ids", ",".join(str(r.id) for r in uniq))
+            msg = "🔔 New shop orders will ping " + " ".join(r.mention for r in uniq) + " in the staff channel."
+        else:
+            db.clear_override(interaction.guild_id, "order_ping_role_ids")
+            msg = "🔕 Order pings cleared — new shop orders will post silently in the staff channel."
+        await interaction.response.send_message(embed=ui.result(msg, title="🔔 Order pings"), ephemeral=True)
+
     @app_commands.command(name="board", description="[Staff] Open the request boards right here")
     @app_commands.check(staff_check)
     async def board(self, interaction: discord.Interaction):
@@ -570,7 +591,7 @@ class Shop(commands.Cog):
     # ---------------- staff approval flow ----------------
 
     async def _notify_staff(self, guild: discord.Guild, member, req_id: int, spec: dict, details: str | None):
-        channel_id = CONFIG["shop"].get("staff_channel_id")
+        channel_id = cfg_for(guild.id)["shop"].get("staff_channel_id")
         if not channel_id:
             return
         channel = guild.get_channel(channel_id)
@@ -587,7 +608,10 @@ class Shop(commands.Cog):
                         value=f"Approve with /approvepurchase {req_id} or deny with /deny {req_id} "
                               f"(denial refunds the buyer).",
                         inline=False)
-        await channel.send(content=member.mention, embed=embed)
+        role_ids = [r for r in db.get_overrides(guild.id).get("order_ping_role_ids", "").split(",") if r]
+        mentions = " ".join(f"<@&{r}>" for r in role_ids if guild.get_role(int(r)) is not None)
+        await channel.send(content=mentions or None, embed=embed,
+                           allowed_mentions=discord.AllowedMentions(roles=True, users=False, everyone=False))
 
     @app_commands.command(name="requests", description="[Staff] Browse pending shop requests (arrow buttons flip pages)")
     @app_commands.check(staff_check)
