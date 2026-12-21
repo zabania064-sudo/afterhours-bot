@@ -307,7 +307,8 @@ class Admin(commands.Cog):
                         boardroleping2: discord.Role | None = None,
                         boardroleping3: discord.Role | None = None,
                         boardroleping4: discord.Role | None = None,
-                        boardroleping5: discord.Role | None = None):
+                        boardroleping5: discord.Role | None = None,
+                        boardroleping_clear: bool = False):
         await interaction.response.defer(ephemeral=True)
         guild = interaction.guild
         done, attention = [], []
@@ -374,6 +375,9 @@ class Admin(commands.Cog):
         if boardrolepings:
             db.set_override(guild.id, "order_ping_role_ids", ",".join(str(r.id) for r in boardrolepings))
             done.append(("🔔 Order pings", "new shop orders ping " + " ".join(r.mention for r in boardrolepings)))
+        elif boardroleping_clear:
+            db.clear_override(guild.id, "order_ping_role_ids")
+            done.append(("🔔 Order pings", "cleared, new shop orders ping nobody"))
         done.append(("📌 Staff channel", f"{staff_channel.mention} — order pings and the "
                                          "family board land there"
                                          + (" (moved here; the old copies were deleted)"
@@ -473,6 +477,9 @@ class Admin(commands.Cog):
             staff_ids = cfg.get("staff_role_ids") or []
             staff_text = ", ".join(f"<@&{rid}>" for rid in staff_ids) if staff_ids else "*(none set — Manage Server permission decides)*"
             embed.add_field(name="Staff roles (the managing system)", value=staff_text, inline=False)
+            ping_ids = [r for r in overrides.get("order_ping_role_ids", "").split(",") if r]
+            ping_text = ", ".join(f"<@&{rid}>" for rid in ping_ids) if ping_ids else "*(none set, set with /setup boardroleping1..5)*"
+            embed.add_field(name="🔔 Board role pings (new shop orders)", value=ping_text, inline=False)
         else:
             # Section values ride in continuation fields under the
             # 1024-character field cap.

@@ -424,6 +424,30 @@ class Marriage(commands.Cog):
         except discord.HTTPException:
             pass
 
+    async def _notify_staff(self, guild: discord.Guild, kind: str, board_no: int, requester, partner_id: int):
+        """Ping the /setup boardroleping roles in the staff channel when a
+        marriage/divorce request is filed, same as shop orders."""
+        channel_id = cfg_for(guild.id)["shop"].get("staff_channel_id")
+        if not channel_id:
+            return
+        channel = guild.get_channel(int(channel_id))
+        if channel is None:
+            return
+        icon = "💍" if kind == "marriage" else "💔"
+        embed = ui.embed(title=f"{icon} {kind.title()} request #{board_no}")
+        ui.stats(embed, [
+            ("Request ID", f"#{board_no}"),
+            ("Requester", requester.mention),
+            ("Partner", f"<@{partner_id}>"),
+        ])
+        role_ids = [r for r in db.get_overrides(guild.id).get("order_ping_role_ids", "").split(",") if r]
+        mentions = " ".join(f"<@&{r}>" for r in role_ids if guild.get_role(int(r)) is not None)
+        try:
+            await channel.send(content=mentions or None, embed=embed,
+                               allowed_mentions=discord.AllowedMentions(roles=True, users=False, everyone=False))
+        except discord.HTTPException:
+            pass
+
     @commands.Cog.listener()
     async def on_ready(self):
         for guild in self.bot.guilds:
@@ -616,8 +640,9 @@ class Marriage(commands.Cog):
                 f"A mod will pick it up and run the ceremony with /marryusers.")
         if cfg_for(guild_id)["shop"]["staff_channel_id"]:
             await self._refresh_board(guild)
+            await self._notify_staff(guild, "marriage", board_no, requester, partner.id)
         else:
-            text += "\n(No staff channel is set, so this request is posted here — a mod can set one with /setstaffchannel.)"
+            text += "\n(No staff channel is set, so this request is posted here — a mod can set one with /setup.)"
         return text, False
 
     async def _consent_round(self, channel, target, ping_text: str, detail: str, cfg) -> bool | None:
@@ -831,6 +856,7 @@ class Marriage(commands.Cog):
                 f"A mod will pick this up and mediate what happens to the children.")
         if cfg_for(guild_id)["shop"]["staff_channel_id"]:
             await self._refresh_board(guild)
+            await self._notify_staff(guild, "divorce", board_no, requester, spouse_id)
         else:
             text += "\n(No staff channel is set, so this request is posted here.)"
         return text, False

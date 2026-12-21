@@ -459,8 +459,8 @@ class Shop(commands.Cog):
             return
         embed = ui.embed(title=f"🛎️ Shop request #{req_id}")
         ui.stats(embed, [
+            ("Purchase ID", f"#{req_id}"),
             ("Buyer", member.mention),
-            ("Buyer ID", f"`{member.id}`"),
             ("Item", f"**{spec['name']}**"),
             ("Price", ui.money(spec["price"])),
         ])

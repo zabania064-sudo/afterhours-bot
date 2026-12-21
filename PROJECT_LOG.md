@@ -210,3 +210,4 @@ Verification: 927 checks green (901 baseline + 26 new tools/test_log_keyrole.py:
 - 2026-12-21: /setup ping options renamed ping_role1..5 -> boardroleping1..5 per Grimm.
 - 2026-12-21: Shop board removed per Grimm (order ping makes it redundant): /board and /setstaffchannel deleted, board refresh gone, staff channel + boardroleping via /setup only. Order notification gains Buyer ID, Next step field removed. Marriage family board untouched.
 - 2026-12-21: /boardwipe removed per Grimm (command, confirm view, wipe helper). Family board itself remains.
+- 2026-12-21: Order notification ID is Purchase ID #n (not user ID). Marriage/divorce filings ping boardroleping roles in staff channel like shop orders. /setup boardroleping_clear:true clears ping roles; /settings shows current board role pings.
