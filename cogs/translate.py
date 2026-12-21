@@ -26,12 +26,10 @@ LANGS = [
     app_commands.Choice(name="Chinese (Simplified)", value="zh-CN"),
 ]
 LANG_NAMES = {c.value: c.name for c in LANGS}
-# Prefix target aliases: `ahc translate ja`, `ahc tr japanese`, `ahc translate tagalog`
+# Prefix target codes only: `ahc translate ja`, `ahc tr tl` (Grimm: codes,
+# not whole words). zh/jp/kr are the codes members actually type.
 LANG_ALIASES = {**{c.value.lower(): c.value for c in LANGS},
-                **{c.name.lower().split(" ")[0]: c.value for c in LANGS},
-                "english": "en", "tagalog": "tl", "japanese": "ja",
-                "korean": "ko", "spanish": "es", "indonesian": "id",
-                "chinese": "zh-CN", "zh": "zh-CN", "jp": "ja", "kr": "ko"}
+                "zh": "zh-CN", "jp": "ja", "kr": "ko"}
 
 
 COOLDOWN_SECONDS = 10.0  # per member, all entry points (Grimm 2026-12-21)
