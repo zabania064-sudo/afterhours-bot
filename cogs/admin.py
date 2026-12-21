@@ -375,7 +375,7 @@ class Admin(commands.Cog):
             if r is not None and r.id not in seen and not r.is_default():
                 seen.add(r.id); boardrolepings.append(r)
         if boardrolepings:
-            db.set_override(guild.id, "order_boardroleping_ids", ",".join(str(r.id) for r in boardrolepings))
+            db.set_override(guild.id, "order_ping_role_ids", ",".join(str(r.id) for r in boardrolepings))
             done.append(("🔔 Order pings", "new shop orders ping " + " ".join(r.mention for r in boardrolepings)))
         done.append(("📌 Staff channel", f"{staff_channel.mention} — shop board and "
                                          "family board are live there"
