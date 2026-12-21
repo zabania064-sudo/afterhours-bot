@@ -361,9 +361,6 @@ class Admin(commands.Cog):
             db.clear_override(guild.id, "board_message_id")
             db.clear_override(guild.id, "family_board_message_id")
         db.set_override(guild.id, "staff_channel_id", str(staff_channel.id))
-        shop = self.bot.get_cog("Shop")
-        if shop is not None:
-            await shop._refresh_board(guild)
         marriage = self.bot.get_cog("Marriage")
         if marriage is not None:
             await marriage._refresh_board(guild)
@@ -377,8 +374,8 @@ class Admin(commands.Cog):
         if boardrolepings:
             db.set_override(guild.id, "order_ping_role_ids", ",".join(str(r.id) for r in boardrolepings))
             done.append(("🔔 Order pings", "new shop orders ping " + " ".join(r.mention for r in boardrolepings)))
-        done.append(("📌 Staff channel", f"{staff_channel.mention} — shop board and "
-                                         "family board are live there"
+        done.append(("📌 Staff channel", f"{staff_channel.mention} — order pings and the "
+                                         "family board land there"
                                          + (" (moved here; the old copies were deleted)"
                                             if moved else "")))
 

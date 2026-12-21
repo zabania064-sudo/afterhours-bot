@@ -217,124 +217,6 @@ class Shop(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    # ---------- the staff board: ONE message in the staff channel that the
-    # bot keeps edited with the current pending list, so requests never get
-    # buried under chat flood ----------
-
-    # The board's table columns: (header, width, align). Names ride as
-    # plain text — a monospace table can't hold clickable mentions.
-    _BOARD_COLUMNS = [("ID", 6), ("Buyer", 16), ("Item", 18)]
-
-    async def _display_names(self, guild: discord.Guild, user_ids) -> dict:
-        """user_id → display name for board tables. Falls back to the
-        raw id when a member can't be resolved."""
-        names = {}
-        for uid in dict.fromkeys(user_ids):
-            member = guild.get_member(uid)
-            if member is None:
-                try:
-                    member = await guild.fetch_member(uid)
-                except (discord.NotFound, discord.HTTPException):
-                    member = None
-            names[uid] = member.display_name if member is not None else f"User {uid}"
-        return names
-
-    def _board_embed(self, guild_id: int, pending=None, names=None) -> discord.Embed:
-        if pending is None:
-            pending = db.pending_requests(guild_id, limit=200)
-        names = names or {}
-        embed = ui.embed(title="🛒 Shop Requests — Pending Board")
-        if not pending:
-            embed.description = "No pending requests. New purchases that need staff action will appear here."
-        else:
-            rows = []
-            for req in pending:
-                item = ITEMS.get(req["item_id"], {}).get("name", req["item_id"])
-                rows.append((f"#{req['id']}",
-                             names.get(req["user_id"], f"User {req['user_id']}"),
-                             item))
-            block, hidden = ui.table(self._BOARD_COLUMNS, rows)
-            embed.description = block
-            if hidden:
-                embed.description += f"\n+{hidden} more pending — the full list is in /requests."
-        embed.set_footer(text="Handle with /approvepurchase <id> or /deny <id> (denials refund in full). This board updates itself.")
-        return embed
-
-    async def _refresh_board(self, guild: discord.Guild):
-        channel_id = cfg_for(guild.id)["shop"].get("staff_channel_id")
-        if not channel_id:
-            return
-        channel = guild.get_channel(int(channel_id))
-        if channel is None:
-            return
-        pending = db.pending_requests(guild.id, limit=200)
-        names = await self._display_names(guild, [r["user_id"] for r in pending])
-        embed = self._board_embed(guild.id, pending, names)
-        message_id = db.get_overrides(guild.id).get("board_message_id")
-        message = None
-        if message_id:
-            try:
-                message = await channel.fetch_message(int(message_id))
-            except (discord.NotFound, discord.HTTPException):
-                message = None
-        if message is None:
-            message = await channel.send(embed=embed)
-            db.set_override(guild.id, "board_message_id", str(message.id))
-        else:
-            await message.edit(embed=embed)
-
-    @commands.Cog.listener()
-    async def on_ready(self):
-        for guild in self.bot.guilds:
-            try:
-                await self._refresh_board(guild)
-            except Exception as exc:
-                print(f"board refresh failed for guild {guild.id}: {exc!r}")
-
-    @app_commands.command(name="linkrole", description="[Staff] Register an existing role as a member's personal role (so Role Color works on it)")
-    @app_commands.check(key_check)
-    async def linkrole(self, interaction: discord.Interaction, member: discord.Member, role: discord.Role):
-        db.set_personal_role(interaction.guild_id, member.id, role.id)
-        await lift_above_ranks(role)
-        await interaction.response.send_message(
-            embed=ui.result(
-                f"🔗 {role.mention} is now registered as {member.mention}'s personal role — "
-                "Role Color purchases will apply to it. (The role must sit below the bot's role in the role list for recoloring to work.)",
-                title="🔗 Personal role linked"),
-            ephemeral=True)
-
-    @app_commands.command(name="setstaffchannel", description="[Staff] Set the channel where the shop request board lives")
-    @app_commands.check(key_check)
-    async def setstaffchannel(self, interaction: discord.Interaction, channel: discord.TextChannel):
-        db.set_override(interaction.guild_id, "staff_channel_id", str(channel.id))
-        db.clear_override(interaction.guild_id, "board_message_id")
-        await self._refresh_board(interaction.guild)
-        await interaction.response.send_message(
-            embed=ui.result(
-                f"📌 Shop board is live in {channel.mention} — every new request appears there and stays until it's handled. "
-                "New requests also post a notification in that channel. Order ping roles live in /setup.", title="📌 Shop board"),
-            ephemeral=True)
-
-    @app_commands.command(name="board", description="[Staff] Open the request boards right here")
-    @app_commands.check(staff_check)
-    async def board(self, interaction: discord.Interaction):
-        """Both staff boards on demand, in an ephemeral pair of cards:
-        the same embeds the staff channel carries, rendered fresh, so
-        staff can check the queues from anywhere without walking to
-        the board channel."""
-        await interaction.response.defer(ephemeral=True)
-        guild = interaction.guild
-        pending = db.pending_requests(guild.id, limit=200)
-        names = await self._display_names(guild, [r["user_id"] for r in pending])
-        embeds = [self._board_embed(guild.id, pending, names)]
-        marriage = self.bot.get_cog("Marriage")
-        if marriage is not None:
-            fam = db.pending_family_requests(guild.id, limit=200)
-            fids = [r["user_id"] for r in fam] + [r["partner_id"] for r in fam]
-            fnames = await marriage._display_names(guild, fids)
-            embeds.append(marriage._board_embed(guild.id, fam, fnames))
-        await interaction.followup.send(embeds=embeds, ephemeral=True)
-
     # ---------------- browsing ----------------
 
     def shop_embed(self, guild_id: int, category: str | None = None) -> discord.Embed:
@@ -476,7 +358,6 @@ class Shop(commands.Cog):
         if kind == "request" or spec.get("request"):
             req_id = db.create_request(guild_id, user_id, spec["id"], details or "", spec["price"])
             await self._notify_staff(guild, member, req_id, spec, details)
-            await self._refresh_board(guild)
             return (f"Request **#{req_id}** sent to staff: **{spec['name']}** ({spec['price']:,} {CODE} paid). "
                     f"You'll be refunded in full if it's denied."), False, None
 
@@ -579,14 +460,11 @@ class Shop(commands.Cog):
         embed = ui.embed(title=f"🛎️ Shop request #{req_id}")
         ui.stats(embed, [
             ("Buyer", member.mention),
+            ("Buyer ID", f"`{member.id}`"),
             ("Item", f"**{spec['name']}**"),
             ("Price", ui.money(spec["price"])),
         ])
         embed.add_field(name="Details", value=details or "—", inline=False)
-        embed.add_field(name="Next step",
-                        value=f"Approve with /approvepurchase {req_id} or deny with /deny {req_id} "
-                              f"(denial refunds the buyer).",
-                        inline=False)
         role_ids = [r for r in db.get_overrides(guild.id).get("order_ping_role_ids", "").split(",") if r]
         mentions = " ".join(f"<@&{r}>" for r in role_ids if guild.get_role(int(r)) is not None)
         await channel.send(content=mentions or None, embed=embed,
@@ -630,7 +508,6 @@ class Shop(commands.Cog):
                 ephemeral=True)
             return
         db.set_request_status(request_id, "approved")
-        await self._refresh_board(interaction.guild)
         await interaction.followup.send(
             embed=ui.embed(title=f"✅ Request #{request_id} approved", description=note, color=ui.SUCCESS),
             ephemeral=True)
@@ -671,7 +548,6 @@ class Shop(commands.Cog):
             return
         db.set_request_status(request_id, "denied")
         db.add_wallet(interaction.guild_id, req["user_id"], req["price"])
-        await self._refresh_board(interaction.guild)
         await interaction.response.send_message(
             embed=ui.embed(title=f"❌ Request #{request_id} denied",
                            description=f"{ui.money(req['price'])} refunded to <@{req['user_id']}>.",

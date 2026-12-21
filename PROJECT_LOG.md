@@ -208,3 +208,4 @@ Verification: 927 checks green (901 baseline + 26 new tools/test_log_keyrole.py:
 - 2026-12-21: /setorderping exceeded Discord 100 slash-command cap (bot was at exactly 100), RPG cog failed to load. Folded ping roles into /setstaffchannel as ping_role1..5; all cogs load again at cap.
 - 2026-12-21: Order ping roles moved into /setup as ping_role1..5 per Grimm (set only when named; re-running /setup never wipes them). /setstaffchannel back to channel-only.
 - 2026-12-21: /setup ping options renamed ping_role1..5 -> boardroleping1..5 per Grimm.
+- 2026-12-21: Shop board removed per Grimm (order ping makes it redundant): /board and /setstaffchannel deleted, board refresh gone, staff channel + boardroleping via /setup only. Order notification gains Buyer ID, Next step field removed. Marriage family board untouched.
