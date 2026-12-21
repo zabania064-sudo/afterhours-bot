@@ -1,0 +1,147 @@
+"""Double-stack translation: Google free endpoint + MyMemory fallback.
+
+Grimm's call 2026-12-21 (Theo's feature request): no API keys, no cards.
+Primary is the translate.google.com web endpoint (unofficial, auto-detect,
+tested live); fallback is MyMemory's human translation memory (documented
+free tier, 50k chars/day when a contact email is configured). Either engine
+failing falls through to the next; a circuit breaker benches a dead engine
+for 5 minutes so users never wait through it twice.
+
+Failure shapes observed live and handled here:
+- MyMemory returns quota warnings as HTTP 200 translatedText. That text is
+  a failure, never a translation, and must never reach a member.
+- Google auto-detect into Tagalog can return the input unchanged.
+  Unchanged output counts as engine failure and falls through.
+"""
+import asyncio
+import re
+import time
+from collections import OrderedDict
+
+import aiohttp
+
+from core.config import CONFIG
+
+MAX_CHARS = 500
+CACHE_SIZE = 512
+BREAKER_FAILS = 3
+BREAKER_SECONDS = 300
+TIMEOUT = aiohttp.ClientTimeout(total=6)
+
+_MENTION = re.compile(r"<@[!&]?\d+>|<#\d+>|@everyone|@here")
+_URL = re.compile(r"https?://\S+")
+
+_cache: "OrderedDict[tuple[str, str], tuple[str, str, str]]" = OrderedDict()
+_breaker: dict[str, dict] = {}
+
+
+def sanitize(text: str) -> str:
+    """Strip mentions and URLs so translation can't become a ping cannon."""
+    text = _MENTION.sub("", text)
+    text = _URL.sub("", text)
+    return " ".join(text.split())[:MAX_CHARS].strip()
+
+
+def _bench(engine: str) -> bool:
+    state = _breaker.get(engine)
+    return bool(state and state["until"] > time.monotonic())
+
+
+def _record(engine: str, ok: bool) -> None:
+    state = _breaker.setdefault(engine, {"fails": 0, "until": 0.0})
+    if ok:
+        state["fails"] = 0
+        state["until"] = 0.0
+    else:
+        state["fails"] += 1
+        if state["fails"] >= BREAKER_FAILS:
+            state["until"] = time.monotonic() + BREAKER_SECONDS
+            state["fails"] = 0
+
+
+def guess_source(text: str) -> str:
+    """Cheap source guess for MyMemory, which cannot auto-detect."""
+    if re.search(r"[぀-ヿ]", text):
+        return "ja"
+    if re.search(r"[가-힣]", text):
+        return "ko"
+    if re.search(r"[一-鿿]", text):
+        return "zh-CN"
+    tl_words = {"ang", "ng", "sa", "na", "ako", "ka", "tara", "kumusta",
+                "salamat", "gutom", "beh", "bai", "mahal", "oo", "hindi"}
+    words = set(re.findall(r"[a-z']+", text.lower()))
+    if len(words & tl_words) >= 2:
+        return "tl"
+    return "en"
+
+
+async def _google(session: aiohttp.ClientSession, text: str, target: str):
+    params = {"client": "gtx", "sl": "auto", "tl": target, "dt": "t", "q": text}
+    async with session.get(
+        "https://translate.googleapis.com/translate_a/single",
+        params=params, headers={"User-Agent": "Mozilla/5.0"}, timeout=TIMEOUT,
+    ) as resp:
+        if resp.status != 200:
+            raise RuntimeError(f"google http {resp.status}")
+        data = await resp.json(content_type=None)
+    out = "".join(seg[0] for seg in data[0] if seg and seg[0]).strip()
+    detected = data[2] if len(data) > 2 and data[2] else "auto"
+    return out, detected
+
+
+async def _mymemory(session: aiohttp.ClientSession, text: str, target: str,
+                    source_hint: str | None):
+    source = source_hint or guess_source(text)
+    if source == target:
+        source = "tl" if target == "en" else "en"
+    params = {"q": text[:500], "langpair": f"{source}|{target}"}
+    email = CONFIG.get("translate_contact_email")
+    if email:
+        params["de"] = email
+    async with session.get(
+        "https://api.mymemory.translated.net/get",
+        params=params, headers={"User-Agent": "Mozilla/5.0"}, timeout=TIMEOUT,
+    ) as resp:
+        if resp.status != 200:
+            raise RuntimeError(f"mymemory http {resp.status}")
+        data = await resp.json(content_type=None)
+    out = (data.get("responseData") or {}).get("translatedText", "").strip()
+    if not out or "MYMEMORY WARNING" in out.upper() or "QUERY LENGTH LIMIT" in out.upper():
+        raise RuntimeError("mymemory quota/limit")
+    return out, source
+
+
+async def translate(text: str, target: str = "en"):
+    """Returns (translated, detected_source, engine) or None if all fail."""
+    clean = sanitize(text)
+    if not clean:
+        return None
+    key = (clean.lower(), target)
+    if key in _cache:
+        _cache.move_to_end(key)
+        return _cache[key]
+
+    detected_hint = None
+    async with aiohttp.ClientSession(trust_env=True) as session:
+        for engine, fn in (("google", _google), ("mymemory", _mymemory)):
+            if _bench(engine):
+                continue
+            try:
+                if engine == "mymemory":
+                    out, detected = await fn(session, clean, target, detected_hint)
+                else:
+                    out, detected = await fn(session, clean, target)
+                    detected_hint = detected if detected != "auto" else None
+                if not out or out.lower() == clean.lower():
+                    raise RuntimeError("unchanged output")
+            except (aiohttp.ClientError, asyncio.TimeoutError, RuntimeError,
+                    ValueError, IndexError, KeyError, TypeError):
+                _record(engine, False)
+                continue
+            _record(engine, True)
+            result = (sanitize(out) or out, detected, engine)
+            _cache[key] = result
+            if len(_cache) > CACHE_SIZE:
+                _cache.popitem(last=False)
+            return result
+    return None

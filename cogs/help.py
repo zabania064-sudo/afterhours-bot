@@ -14,7 +14,7 @@ SECTIONS = [
     (3, "🎲 Gambling", ["/coinflip", "/slots", "/dice", "/highlow", "/blackjack", "/roulette", "/mine"]),
     (3, "🏆 Progress", ["/leaderboard", "/achievements", "/missions"]),
     (3, "🎨 Colors", ["/colors"]),
-    (3, "💬 Community", ["/chatrevive", "/setreviverole", "/revivecooldown"]),
+    (3, "💬 Community", ["/chatrevive", "/setreviverole", "/revivecooldown", "/translate"]),
     (3, "🎮 Minigames", ["/tictactoe", "/quiz", "/reaction", "/riddle"]),
     (4, "🎣 Gathering", ["/fish", "/mining"]),
     (4, "🎒 Inventory", ["/inventory", "/sell", "/sellall"]),
