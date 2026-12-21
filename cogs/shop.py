@@ -303,38 +303,33 @@ class Shop(commands.Cog):
                 title="🔗 Personal role linked"),
             ephemeral=True)
 
-    @app_commands.command(name="setstaffchannel", description="[Staff] Set the channel where the shop request board lives")
+    @app_commands.command(name="setstaffchannel", description="[Staff] Set shop board channel + roles pinged on new orders")
     @app_commands.check(key_check)
-    async def setstaffchannel(self, interaction: discord.Interaction, channel: discord.TextChannel):
+    async def setstaffchannel(self, interaction: discord.Interaction, channel: discord.TextChannel,
+                              ping_role1: discord.Role | None = None, ping_role2: discord.Role | None = None,
+                              ping_role3: discord.Role | None = None, ping_role4: discord.Role | None = None,
+                              ping_role5: discord.Role | None = None):
+        # Order-ping roles ride this command: the bot sits at Discord's
+        # 100 slash-command cap, so a separate /setorderping cannot exist.
         db.set_override(interaction.guild_id, "staff_channel_id", str(channel.id))
         db.clear_override(interaction.guild_id, "board_message_id")
+        roles, seen = [], set()
+        for r in (ping_role1, ping_role2, ping_role3, ping_role4, ping_role5):
+            if r is not None and r.id not in seen and not r.is_default():
+                seen.add(r.id); roles.append(r)
+        if roles:
+            db.set_override(interaction.guild_id, "order_ping_role_ids", ",".join(str(r.id) for r in roles))
+            ping_note = " New orders will ping " + " ".join(r.mention for r in roles) + "."
+        else:
+            db.clear_override(interaction.guild_id, "order_ping_role_ids")
+            ping_note = " No ping roles set — orders post silently. Add ping_role1..5 to change that."
         await self._refresh_board(interaction.guild)
         await interaction.response.send_message(
             embed=ui.result(
-                f"📌 Shop board is live in {channel.mention} — every new request appears there and stays until it's handled. "
-                "New requests also post a notification in that channel.", title="📌 Shop board"),
+                f"📌 Shop board is live in {channel.mention} — every new request appears there and stays until it's handled."
+                + ping_note, title="📌 Shop board"),
             ephemeral=True)
 
-
-    @app_commands.command(name="setorderping", description="[Staff] Set roles pinged when a shop order arrives (none = clear)")
-    @app_commands.check(key_check)
-    async def setorderping(self, interaction: discord.Interaction,
-                           role1: discord.Role | None = None, role2: discord.Role | None = None,
-                           role3: discord.Role | None = None, role4: discord.Role | None = None,
-                           role5: discord.Role | None = None):
-        roles = [r for r in (role1, role2, role3, role4, role5) if r is not None]
-        # dedupe, keep order; @everyone is never an order ping
-        seen, uniq = set(), []
-        for r in roles:
-            if r.id not in seen and not r.is_default():
-                seen.add(r.id); uniq.append(r)
-        if uniq:
-            db.set_override(interaction.guild_id, "order_ping_role_ids", ",".join(str(r.id) for r in uniq))
-            msg = "🔔 New shop orders will ping " + " ".join(r.mention for r in uniq) + " in the staff channel."
-        else:
-            db.clear_override(interaction.guild_id, "order_ping_role_ids")
-            msg = "🔕 Order pings cleared — new shop orders will post silently in the staff channel."
-        await interaction.response.send_message(embed=ui.result(msg, title="🔔 Order pings"), ephemeral=True)
 
     @app_commands.command(name="board", description="[Staff] Open the request boards right here")
     @app_commands.check(staff_check)
