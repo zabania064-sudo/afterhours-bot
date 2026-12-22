@@ -292,27 +292,22 @@ class Poll(commands.Cog):
 
     @poll.command(name="reveal", description="Reveal poll results now")
     @app_commands.describe(
-        reveal="true = reveal your most recent open poll immediately",
-        poll="Pick a specific open poll of yours")
+        poll="Pick a specific open poll of yours (blank = most recent)")
     async def reveal(self, interaction: discord.Interaction,
-                     reveal: bool = True, poll: int | None = None):
+                     poll: int | None = None):
         if poll is not None:
             row = _get_poll(poll)
             if row is None or row["status"] != "open" or row["guild_id"] != interaction.guild_id:
                 await interaction.response.send_message(
                     "That poll is not open here.", ephemeral=True)
                 return
-        elif reveal:
+        else:
             rows = _open_polls(interaction.guild_id, interaction.user.id)
             if not rows:
                 await interaction.response.send_message(
                     "You have no open polls.", ephemeral=True)
                 return
             row = rows[0]
-        else:
-            await interaction.response.send_message(
-                "Set reveal:true or pick a poll.", ephemeral=True)
-            return
         if row["creator_id"] != interaction.user.id and not staff.is_staff(interaction):
             await interaction.response.send_message(
                 "Only the poll creator or staff can reveal it.", ephemeral=True)
