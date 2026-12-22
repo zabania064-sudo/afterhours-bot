@@ -246,6 +246,18 @@ class Poll(commands.Cog):
     async def create(self, interaction: discord.Interaction, question: str,
                      options: str, duration: int = 0, allow_change: bool = True):
         opts = [o.strip() for o in options.split(",") if o.strip()]
+        # Resolve <@id> mentions to display names: buttons cannot render
+        # mentions, they show raw <@123...> text (live bug 2026-12-22).
+        import re as _re
+        resolved = []
+        for o in opts:
+            m = _re.fullmatch(r"<@!?(\d+)>", o)
+            if m and interaction.guild is not None:
+                member = interaction.guild.get_member(int(m.group(1)))
+                resolved.append(member.display_name if member else o)
+            else:
+                resolved.append(o)
+        opts = resolved
         if len(opts) < 2 or len(opts) > MAX_OPTIONS:
             await interaction.response.send_message(
                 f"Need 2 to {MAX_OPTIONS} options, got {len(opts)}.", ephemeral=True)
