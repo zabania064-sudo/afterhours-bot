@@ -41,6 +41,7 @@ def _ensure_tables():
                 options      TEXT    NOT NULL,
                 ends_at      REAL,
                 allow_change INTEGER NOT NULL DEFAULT 1,
+                poll_type    TEXT    NOT NULL DEFAULT 'single',
                 status       TEXT    NOT NULL DEFAULT 'open',
                 created_at   REAL    NOT NULL
             );
@@ -48,11 +49,15 @@ def _ensure_tables():
                 poll_id      INTEGER NOT NULL,
                 user_id      INTEGER NOT NULL,
                 option_index INTEGER NOT NULL,
-                PRIMARY KEY (poll_id, user_id)
+                PRIMARY KEY (poll_id, user_id, option_index)
             );
             """
         )
         conn.commit()
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(polls)")]
+        if "poll_type" not in cols:
+            conn.execute("ALTER TABLE polls ADD COLUMN poll_type TEXT NOT NULL DEFAULT 'single'")
+            conn.commit()
 
 
 def _get_poll(poll_id: int):
@@ -93,12 +98,16 @@ def result_text(question: str, options: list[str], counts: list[int]) -> str:
     """Grimm's reveal format: question, Result, bar + number per option."""
     top = max(counts) if counts else 0
     lines = [question, "", "Result"]
-    width = max(len(o) for o in options)
     for opt, c in zip(options, counts):
         bar = "█" * round(BAR_WIDTH * c / top) if top and c else ""
         crown = " 👑" if top and c == top else ""
-        lines.append(f"{opt:<{width}} {bar} {c}{crown}".rstrip())
-    return "\n".join(lines)
+        # Name on its own line, bar below it: Discord mobile wraps
+        # long names and the bar lands underneath anyway, so stack
+        # it deliberately. One blank line of spacing per name.
+        lines.append(opt)
+        lines.append(f"{bar} {c}{crown}".strip())
+        lines.append("")
+    return "\n".join(lines).rstrip()
 
 
 class PollView(discord.ui.View):
@@ -148,17 +157,20 @@ class Poll(commands.Cog):
             return
         conn = db._connect()
         with db._lock:
-            existing = conn.execute(
+            mine = [r["option_index"] for r in conn.execute(
                 "SELECT option_index FROM poll_votes WHERE poll_id=? AND user_id=?",
-                (poll_id, interaction.user.id)).fetchone()
-            if existing and not row["allow_change"]:
+                (poll_id, interaction.user.id))]
+            if mine and not row["allow_change"]:
                 msg = "Your vote is locked for this poll."
-            elif existing and existing["option_index"] == index:
-                conn.execute("DELETE FROM poll_votes WHERE poll_id=? AND user_id=?",
-                             (poll_id, interaction.user.id))
+            elif index in mine:
+                conn.execute("DELETE FROM poll_votes WHERE poll_id=? AND user_id=? AND option_index=?",
+                             (poll_id, interaction.user.id, index))
                 conn.commit()
                 msg = f"Vote removed: {label}"
             else:
+                if row["poll_type"] == "single":
+                    conn.execute("DELETE FROM poll_votes WHERE poll_id=? AND user_id=?",
+                                 (poll_id, interaction.user.id))
                 conn.execute(
                     "INSERT OR REPLACE INTO poll_votes (poll_id, user_id, option_index) VALUES (?,?,?)",
                     (poll_id, interaction.user.id, index))
@@ -192,6 +204,8 @@ class Poll(commands.Cog):
         e.add_field(name="Votes cast", value=f"**{_total_votes(row['id'])}**", inline=True)
         if row["ends_at"]:
             e.add_field(name="Reveal", value=when, inline=True)
+        if row["poll_type"] == "multiple":
+            e.add_field(name="Type", value="Multiple pick", inline=True)
         if not row["allow_change"]:
             e.add_field(name="Votes", value="Locked once cast", inline=True)
         return e
@@ -223,7 +237,7 @@ class Poll(commands.Cog):
         elif announce:
             await channel.send(f"📊 Poll #{row['id']} results are in.")
 
-    @tasks.loop(seconds=30)
+    @tasks.loop(seconds=5)
     async def timer_loop(self):
         conn = db._connect()
         with db._lock:
@@ -243,9 +257,14 @@ class Poll(commands.Cog):
         question="The poll question / message",
         options="Comma-separated options, 2 to 10 (e.g. Grimm, Myu, Astra)",
         duration="Minutes until auto-reveal. Blank or 0 = manual reveal",
-        allow_change="Let voters change their vote (default true)")
+        allow_change="Let voters change their vote (default true)",
+        type="single = one pick, multiple = pick several")
+    @app_commands.choices(type=[
+        app_commands.Choice(name="single", value="single"),
+        app_commands.Choice(name="multiple", value="multiple")])
     async def create(self, interaction: discord.Interaction, question: str,
-                     options: str, duration: int = 0, allow_change: bool = True):
+                     options: str, duration: int = 0, allow_change: bool = True,
+                     type: str = "single"):
         if interaction.guild is None:
             await interaction.response.send_message(
                 "Polls only work in a server channel.", ephemeral=True)
@@ -286,9 +305,9 @@ class Poll(commands.Cog):
         with db._lock:
             cur = conn.execute(
                 "INSERT INTO polls (guild_id, channel_id, creator_id, question, options,"
-                " ends_at, allow_change, created_at) VALUES (?,?,?,?,?,?,?,?)",
+                " ends_at, allow_change, poll_type, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
                 (interaction.guild_id, interaction.channel_id, interaction.user.id,
-                 question, json.dumps(opts), ends_at, int(allow_change), time.time()))
+                 question, json.dumps(opts), ends_at, int(allow_change), type, time.time()))
             poll_id = cur.lastrowid
             conn.commit()
         row = _get_poll(poll_id)
