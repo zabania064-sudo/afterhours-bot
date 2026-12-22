@@ -245,19 +245,28 @@ class Poll(commands.Cog):
         allow_change="Let voters change their vote (default true)")
     async def create(self, interaction: discord.Interaction, question: str,
                      options: str, duration: int = 0, allow_change: bool = True):
+        if interaction.guild is None:
+            await interaction.response.send_message(
+                "Polls only work in a server channel.", ephemeral=True)
+            return
         opts = [o.strip() for o in options.split(",") if o.strip()]
-        # Resolve <@id> mentions to display names: buttons cannot render
-        # mentions, they show raw <@123...> text (live bug 2026-12-22).
+        # Resolve mentions to display names anywhere in the option text:
+        # buttons cannot render mentions, they show raw <@123...> text
+        # (live bug 2026-12-22). Users, roles, and channels.
         import re as _re
-        resolved = []
-        for o in opts:
-            m = _re.fullmatch(r"<@!?(\d+)>", o)
-            if m and interaction.guild is not None:
-                member = interaction.guild.get_member(int(m.group(1)))
-                resolved.append(member.display_name if member else o)
-            else:
-                resolved.append(o)
-        opts = resolved
+        def _resolve(text):
+            def sub(m):
+                kind, ident = m.group(1), int(m.group(2))
+                if kind == "@&":
+                    role = interaction.guild.get_role(ident)
+                    return role.name if role else m.group(0)
+                if kind == "#":
+                    chan = interaction.guild.get_channel(ident)
+                    return f"#{chan.name}" if chan else m.group(0)
+                member = interaction.guild.get_member(ident)
+                return member.display_name if member else m.group(0)
+            return _re.sub(r"<(@&|@!?|#)(\d+)>", sub, text)
+        opts = [_resolve(o)[:80] for o in opts]
         if len(opts) < 2 or len(opts) > MAX_OPTIONS:
             await interaction.response.send_message(
                 f"Need 2 to {MAX_OPTIONS} options, got {len(opts)}.", ephemeral=True)
