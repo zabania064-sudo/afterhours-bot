@@ -190,7 +190,8 @@ class Poll(commands.Cog):
         e = ui.embed(title=f"📊 {row['question']}",
                      description="\n".join(lines))
         e.add_field(name="Votes cast", value=f"**{_total_votes(row['id'])}**", inline=True)
-        e.add_field(name="Reveal", value=when, inline=True)
+        if row["ends_at"]:
+            e.add_field(name="Reveal", value=when, inline=True)
         if not row["allow_change"]:
             e.add_field(name="Votes", value="Locked once cast", inline=True)
         return e
