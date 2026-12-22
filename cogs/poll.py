@@ -42,6 +42,7 @@ def _ensure_tables():
                 ends_at      REAL,
                 allow_change INTEGER NOT NULL DEFAULT 1,
                 poll_type    TEXT    NOT NULL DEFAULT 'single',
+                pick_limit   INTEGER NOT NULL DEFAULT 0,
                 status       TEXT    NOT NULL DEFAULT 'open',
                 created_at   REAL    NOT NULL
             );
@@ -57,6 +58,31 @@ def _ensure_tables():
         cols = [r[1] for r in conn.execute("PRAGMA table_info(polls)")]
         if "poll_type" not in cols:
             conn.execute("ALTER TABLE polls ADD COLUMN poll_type TEXT NOT NULL DEFAULT 'single'")
+            conn.commit()
+        if "pick_limit" not in cols:
+            conn.execute("ALTER TABLE polls ADD COLUMN pick_limit INTEGER NOT NULL DEFAULT 0")
+            conn.commit()
+        # Migrate poll_votes PK (poll_id, user_id) -> (poll_id, user_id,
+        # option_index). CREATE TABLE IF NOT EXISTS above cannot change
+        # an existing table, and with the old PK a multiple-pick vote
+        # INSERT OR REPLACEs the voter's previous pick instead of
+        # adding to it, so multiple silently behaves as single.
+        pk = [r[1] for r in conn.execute("PRAGMA table_info(poll_votes)") if r[5]]
+        if pk == ["poll_id", "user_id"]:
+            conn.executescript(
+                """
+                ALTER TABLE poll_votes RENAME TO poll_votes_old;
+                CREATE TABLE poll_votes (
+                    poll_id      INTEGER NOT NULL,
+                    user_id      INTEGER NOT NULL,
+                    option_index INTEGER NOT NULL,
+                    PRIMARY KEY (poll_id, user_id, option_index)
+                );
+                INSERT OR IGNORE INTO poll_votes
+                    SELECT poll_id, user_id, option_index FROM poll_votes_old;
+                DROP TABLE poll_votes_old;
+                """
+            )
             conn.commit()
 
 
@@ -160,13 +186,19 @@ class Poll(commands.Cog):
             mine = [r["option_index"] for r in conn.execute(
                 "SELECT option_index FROM poll_votes WHERE poll_id=? AND user_id=?",
                 (poll_id, interaction.user.id))]
-            if mine and not row["allow_change"]:
+            if mine and not row["allow_change"] and (
+                    row["poll_type"] == "single" or index in mine):
+                # Locked: single-pick cannot change; multiple-pick can
+                # still add new picks, just never remove one.
                 msg = "Your vote is locked for this poll."
             elif index in mine:
                 conn.execute("DELETE FROM poll_votes WHERE poll_id=? AND user_id=? AND option_index=?",
                              (poll_id, interaction.user.id, index))
                 conn.commit()
                 msg = f"Vote removed: {label}"
+            elif (row["poll_type"] == "multiple" and row["pick_limit"]
+                    and len(mine) >= row["pick_limit"]):
+                msg = f"Pick limit reached: max {row['pick_limit']}."
             else:
                 if row["poll_type"] == "single":
                     conn.execute("DELETE FROM poll_votes WHERE poll_id=? AND user_id=?",
@@ -205,7 +237,10 @@ class Poll(commands.Cog):
         if row["ends_at"]:
             e.add_field(name="Reveal", value=when, inline=True)
         if row["poll_type"] == "multiple":
-            e.add_field(name="Type", value="Multiple pick", inline=True)
+            label = "Multiple pick"
+            if row["pick_limit"]:
+                label += f", max {row['pick_limit']}"
+            e.add_field(name="Type", value=label, inline=True)
         if not row["allow_change"]:
             e.add_field(name="Votes", value="Locked once cast", inline=True)
         return e
@@ -258,13 +293,14 @@ class Poll(commands.Cog):
         options="Comma-separated options, 2 to 10 (e.g. Grimm, Myu, Astra)",
         duration="Minutes until auto-reveal. Blank or 0 = manual reveal",
         allow_change="Let voters change their vote (default true)",
-        type="single = one pick, multiple = pick several")
+        type="single = one pick, multiple = pick several",
+        limit="Multiple only: max picks per user (blank = all options)")
     @app_commands.choices(type=[
         app_commands.Choice(name="single", value="single"),
         app_commands.Choice(name="multiple", value="multiple")])
     async def create(self, interaction: discord.Interaction, question: str,
                      options: str, duration: int = 0, allow_change: bool = True,
-                     type: str = "single"):
+                     type: str = "single", limit: int = 0):
         if interaction.guild is None:
             await interaction.response.send_message(
                 "Polls only work in a server channel.", ephemeral=True)
@@ -300,14 +336,19 @@ class Poll(commands.Cog):
                 f"Duration is minutes, 0 (manual) to {MAX_DURATION_MIN} (7 days).",
                 ephemeral=True)
             return
+        if type == "multiple" and limit and not (1 <= limit <= len(opts)):
+            await interaction.response.send_message(
+                f"Limit must be 1 to {len(opts)} (total options).", ephemeral=True)
+            return
         ends_at = time.time() + duration * 60 if duration else None
         conn = db._connect()
         with db._lock:
             cur = conn.execute(
                 "INSERT INTO polls (guild_id, channel_id, creator_id, question, options,"
-                " ends_at, allow_change, poll_type, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                " ends_at, allow_change, poll_type, pick_limit, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (interaction.guild_id, interaction.channel_id, interaction.user.id,
-                 question, json.dumps(opts), ends_at, int(allow_change), type, time.time()))
+                 question, json.dumps(opts), ends_at, int(allow_change), type,
+                 limit if type == "multiple" else 0, time.time()))
             poll_id = cur.lastrowid
             conn.commit()
         row = _get_poll(poll_id)
