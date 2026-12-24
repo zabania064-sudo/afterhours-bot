@@ -170,7 +170,6 @@ After month 6 the cycle repeats, or new batches get authored. Every month's stro
 | `/rpg titles` | Your titles; wear one |
 | `/rpg leaderboard` | Server rankings by main character |
 
-Owner-only test tools (Grimm's account only, temporary, deleted before launch): `/rpg testreq` (the full requirement sheet), `/rpg testbatch <0-6>` (pin the monster rotation), `/rpg testmax [level]` (jump the main character to a level to preview the profile tiers).
 
 ## 11. Not in yet
 

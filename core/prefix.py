@@ -46,7 +46,6 @@ COMMANDS = {
     "riddle": "riddle",
     "profile": "profile",
     "rank": "rank",
-    "testlevel": "testlevel",
     "lb": "lb",
     "leaderboard": "lb",
     "missions": "missions",

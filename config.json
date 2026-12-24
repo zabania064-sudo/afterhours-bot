@@ -1178,8 +1178,6 @@
       }
     },
   "rpg": {
-    "test_owner_id": 0,
-    "test_owner_username": "",
     "recruit_cost": 1000,
     "recruit_pity_pulls": 10,
     "boss_cooldown_seconds": 86400,

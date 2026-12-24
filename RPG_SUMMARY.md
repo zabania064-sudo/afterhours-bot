@@ -78,8 +78,6 @@ A complete OwO-style character RPG as a **sealed add-on** inside the existing bo
 | `/rpg use` | Use a potion or other consumable from your pack |
 | `/rpg titles` | Your earned titles; wear one |
 | `/rpg leaderboard` | Top main characters in the server |
-| `/rpg testreq` | TEMPORARY owner-only test tool: the full requirement sheet (slots, ranks, bosses, recruitment, titles) |
-| `/rpg testbatch <0–6>` | TEMPORARY owner-only test tool: pin the monster rotation to a batch (0 = back to automatic) |
 
 Every `/rpg` command also has an `ahc rpg …` prefix mirror, matching the bot's existing dual interface. The two test tools are gated to the configured test owner (by user ID **or** username) or the bot's application owner, live in one clearly fenced block at the end of `cogs/rpg.py`, and are built to be deleted in one cut before launch.
 
