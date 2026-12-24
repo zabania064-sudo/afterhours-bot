@@ -34,7 +34,9 @@ COGS = [cog for phase, cogs in PHASE_COGS.items() if phase in CONFIG["enabled_ph
 # Staff tools that stay usable anywhere despite the staff-channel
 # gate (Grimm, 2026-12-08): the boards' ephemeral view opens wherever
 # a mod is standing, and marrying users is a public act, not desk work.
-STAFF_GATE_EXEMPT = {"board", "marryusers", "divorceusers"}
+# /chatrevive joined 2026-12-24 when it became mods/owner-only: the
+# ping belongs in the channel being revived, not at the desk.
+STAFF_GATE_EXEMPT = {"board", "marryusers", "divorceusers", "chatrevive"}
 
 
 class GateTree(app_commands.CommandTree):

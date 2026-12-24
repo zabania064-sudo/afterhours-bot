@@ -46,16 +46,16 @@ def _in_guild(interaction) -> bool:
     return interaction.guild is not None and interaction.guild_id is not None
 
 
-def is_staff(interaction) -> bool:
-    """The MANAGING tier: the server owner, Key Role holders,
-    staff-role holders, or — with nothing configured at all — the
-    Manage Server permission."""
-    if not _in_guild(interaction):
+def is_staff_member(guild, member) -> bool:
+    """The MANAGING tier for a bare member (message listeners have no
+    interaction): the server owner, Key Role holders, staff-role
+    holders, or — with nothing configured at all — the Manage Server
+    permission."""
+    if guild is None or member is None:
         return False
-    member = interaction.user
-    if member.id == interaction.guild.owner_id:
+    if member.id == guild.owner_id:
         return True
-    cfg = cfg_for(interaction.guild_id)
+    cfg = cfg_for(guild.id)
     if _holds_any_key(member, cfg):
         return True
     role_ids = cfg.get("staff_role_ids") or []
@@ -65,6 +65,13 @@ def is_staff(interaction) -> bool:
         perms = getattr(member, "guild_permissions", None)
         return bool(perms and perms.manage_guild)
     return False
+
+
+def is_staff(interaction) -> bool:
+    """The MANAGING tier, interaction-shaped (see is_staff_member)."""
+    if not _in_guild(interaction):
+        return False
+    return is_staff_member(interaction.guild, interaction.user)
 
 
 def holds_key(interaction) -> bool:
