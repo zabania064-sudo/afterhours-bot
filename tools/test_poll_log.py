@@ -182,6 +182,46 @@ check("resolver fetch_user fallback", names[43] == "Rie Fan (@riefan)")
 check("resolver stored fallback", names[44] == "Stored Name")
 check("resolver unknown last resort", names[45] == "Unknown user (45)")
 
+# Self-vote ban: stored mention mapping + legacy name-only option.
+with db._lock:
+    cur = conn.execute(
+        "INSERT INTO polls (guild_id, channel_id, creator_id, question,"
+        " options, option_user_ids, allow_change, poll_type, pick_limit,"
+        " status, created_at) VALUES (?,?,?,?,?,?,1,'multiple',0,'open',?)",
+        (G, 7, OWNER, "Mod selection 2?", json.dumps(["Theo", "Rie"]),
+         json.dumps([[42], [43]]), time.time()))
+    PID2 = cur.lastrowid
+    # Pre-existing self-vote from before the rule.
+    conn.execute("INSERT INTO poll_votes (poll_id,user_id,option_index,active)"
+                 " VALUES (?,?,0,1)", (PID2, 42))
+    conn.commit()
+
+def vote2(uid, index, label, display=""):
+    user = type("U", (), {"id": uid, "display_name": display,
+                          "name": display.lower(),
+                          "__str__": lambda s: display or f"user{uid}"})()
+    inter = SimpleNamespace(user=user, response=Resp(), guild=None)
+    cog = poll_cog.Poll.__new__(poll_cog.Poll)
+    cog.bot = SimpleNamespace(get_channel=lambda cid: None)
+    asyncio.run(cog.handle_vote(inter, PID2, index, label))
+    return inter.response.sent[-1][0]
+
+check("existing self-vote removed on click",
+      "existing self-vote was removed" in vote2(42, 0, "Theo"))
+check("self-vote rejected clear",
+      vote2(42, 0, "Theo") == "You can't vote for yourself in this poll.")
+check("contestant can vote for other", vote2(42, 1, "Rie") == "Voted: Rie")
+check("other contestant self-vote rejected",
+      "can't vote for yourself" in vote2(43, 1, "Rie"))
+check("non-contestant can vote", vote2(44, 0, "Theo") == "Voted: Theo")
+check("self-vote counts excluded", poll_cog._counts(PID2, 2) == [1, 1])
+with db._lock:
+    acts = [r["action"] for r in conn.execute(
+        "SELECT action FROM poll_vote_log WHERE poll_id=? ORDER BY id",
+        (PID2,))]
+check("self-vote removal in permanent history",
+      "self-vote removed" in acts, str(acts))
+
 print(f"{checks - len(failures)}/{checks} checks pass")
 for f in failures:
     print("FAIL", f)

@@ -48,6 +48,7 @@ def _ensure_tables():
                 creator_id   INTEGER NOT NULL,
                 question     TEXT    NOT NULL,
                 options      TEXT    NOT NULL,
+                option_user_ids TEXT NOT NULL DEFAULT '[]',
                 ends_at      REAL,
                 allow_change INTEGER NOT NULL DEFAULT 1,
                 poll_type    TEXT    NOT NULL DEFAULT 'single',
@@ -88,6 +89,9 @@ def _ensure_tables():
             conn.commit()
         if "pick_limit" not in cols:
             conn.execute("ALTER TABLE polls ADD COLUMN pick_limit INTEGER NOT NULL DEFAULT 0")
+            conn.commit()
+        if "option_user_ids" not in cols:
+            conn.execute("ALTER TABLE polls ADD COLUMN option_user_ids TEXT NOT NULL DEFAULT '[]'")
             conn.commit()
         # Migrate poll_votes PK (poll_id, user_id) -> (poll_id, user_id,
         # option_index). CREATE TABLE IF NOT EXISTS above cannot change
@@ -234,6 +238,51 @@ def result_text(question: str, options: list[str], counts: list[int]) -> str:
     return "\n".join(lines).rstrip()
 
 
+def _norm_name(text):
+    return " ".join(str(text or "").casefold().split())
+
+
+def contestant_ids(row, index, guild=None):
+    """User IDs mapped to an option. New polls store mention IDs at
+    creation; older name-only polls fall back to an exact unique guild
+    member name match (display, username, or global name)."""
+    try:
+        stored = json.loads(row["option_user_ids"] or "[]")
+    except (KeyError, IndexError, TypeError, ValueError):
+        stored = []
+    if index < len(stored) and stored[index]:
+        ids = stored[index]
+        return {int(i) for i in (ids if isinstance(ids, list) else [ids])}
+    if guild is None:
+        return set()
+    options = json.loads(row["options"])
+    if index >= len(options):
+        return set()
+    wanted = _norm_name(options[index])
+    matches = set()
+    for member in getattr(guild, "members", []) or []:
+        names = {_norm_name(getattr(member, "display_name", "")),
+                 _norm_name(getattr(member, "name", "")),
+                 _norm_name(getattr(member, "global_name", ""))}
+        if wanted and wanted in names:
+            matches.add(member.id)
+    return matches if len(matches) == 1 else set()
+
+
+def is_self_vote(row, index, user, guild=None):
+    if user.id in contestant_ids(row, index, guild):
+        return True
+    # Legacy polls stored only the contestant's name as option text.
+    options = json.loads(row["options"])
+    if index >= len(options):
+        return False
+    wanted = _norm_name(options[index])
+    names = {_norm_name(getattr(user, "display_name", "")),
+             _norm_name(getattr(user, "name", "")),
+             _norm_name(getattr(user, "global_name", ""))}
+    return bool(wanted and wanted in names)
+
+
 class PollView(discord.ui.View):
     """Persistent buttons, one per option. custom_id poll:{id}:{index}."""
 
@@ -291,7 +340,21 @@ class Poll(commands.Cog):
                 "SELECT option_index FROM poll_votes WHERE poll_id=? AND user_id=? AND active=1",
                 (poll_id, interaction.user.id))]
             now = time.time()
-            if mine and not row["allow_change"] and (
+            if is_self_vote(row, index, interaction.user,
+                            getattr(interaction, "guild", None)):
+                if index in mine:
+                    conn.execute(
+                        "UPDATE poll_votes SET active=0, updated_at=?"
+                        " WHERE poll_id=? AND user_id=? AND option_index=?",
+                        (now, poll_id, interaction.user.id, index))
+                    _log_vote(conn, row, interaction.user,
+                              "self-vote removed", index, mine)
+                    conn.commit()
+                    msg = ("You can't vote for yourself. "
+                           "Your existing self-vote was removed.")
+                else:
+                    msg = "You can't vote for yourself in this poll."
+            elif mine and not row["allow_change"] and (
                     row["poll_type"] == "single" or index in mine):
                 # Locked: single-pick cannot change; multiple-pick can
                 # still add new picks, just never remove one.
@@ -366,6 +429,28 @@ class Poll(commands.Cog):
     # -- reveal ----------------------------------------------------------
     async def reveal_poll(self, row, announce: bool = False):
         options = json.loads(row["options"])
+        # Existing self-votes never count: deactivate (never delete)
+        # and keep the append-only history event as evidence.
+        guild = self.bot.get_guild(row["guild_id"]) if hasattr(self.bot, "get_guild") else None
+        conn0 = db._connect()
+        with db._lock:
+            active = conn0.execute(
+                "SELECT * FROM poll_votes WHERE poll_id=? AND active=1",
+                (row["id"],)).fetchall()
+            for vote in active:
+                member = guild.get_member(vote["user_id"]) if guild else None
+                user = member or type("U", (), {
+                    "id": vote["user_id"],
+                    "__str__": lambda s, uid=vote["user_id"]: str(uid)})()
+                if is_self_vote(row, vote["option_index"], user, guild):
+                    conn0.execute(
+                        "UPDATE poll_votes SET active=0, updated_at=?"
+                        " WHERE poll_id=? AND user_id=? AND option_index=?",
+                        (time.time(), row["id"], vote["user_id"],
+                         vote["option_index"]))
+                    _log_vote(conn0, row, user, "self-vote removed",
+                              vote["option_index"], [vote["option_index"]])
+            conn0.commit()
         counts = _counts(row["id"], len(options))
         conn = db._connect()
         with db._lock:
@@ -431,6 +516,10 @@ class Poll(commands.Cog):
                 "Polls only work in a server channel.", ephemeral=True)
             return
         opts = [o.strip() for o in options.split(",") if o.strip()]
+        import re as _re_ids
+        option_user_ids = [
+            [int(uid) for uid in _re_ids.findall(r"<@!?(\d+)>", o)]
+            for o in opts]
         # Resolve mentions to display names anywhere in the option text:
         # buttons cannot render mentions, they show raw <@123...> text
         # (live bug 2026-12-22). Users, roles, and channels.
@@ -470,9 +559,11 @@ class Poll(commands.Cog):
         with db._lock:
             cur = conn.execute(
                 "INSERT INTO polls (guild_id, channel_id, creator_id, question, options,"
-                " ends_at, allow_change, poll_type, pick_limit, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                " option_user_ids, ends_at, allow_change, poll_type, pick_limit, created_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                 (interaction.guild_id, interaction.channel_id, interaction.user.id,
-                 question, json.dumps(opts), ends_at, int(allow_change), type,
+                 question, json.dumps(opts), json.dumps(option_user_ids),
+                 ends_at, int(allow_change), type,
                  limit if type == "multiple" else 0, time.time()))
             poll_id = cur.lastrowid
             conn.commit()
