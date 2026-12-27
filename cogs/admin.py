@@ -831,9 +831,9 @@ class Admin(commands.Cog):
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     async def _poll_log(self, interaction, user, limit, poll_id):
-        """[POLL] view: a specific revealed poll's who-voted-whom plus
-        its permanent vote history, or recent revealed-poll history.
-        Open polls are never shown: votes stay hidden until reveal."""
+        """[POLL] view: a specific revealed poll's who-voted-whom, or
+        recent revealed-poll history. Open polls are never shown: votes
+        stay hidden until reveal."""
         import datetime as _dt
         import json as _json
 
@@ -861,9 +861,11 @@ class Admin(commands.Cog):
             voters = poll_cog.poll_voters(poll_id)
             if user is not None:
                 voters = [v for v in voters if v["user_id"] == user.id]
+            # History is not displayed for a specific poll; it only
+            # supplies stored names if Discord name resolution fails.
             history = poll_cog.poll_history(
                 interaction.guild_id, poll_id=poll_id,
-                user_id=user.id if user else None, limit=limit)
+                user_id=user.id if user else None, limit=50)
             # Name resolution may fetch uncached members/users; defer so
             # a large poll cannot blow the 3s interaction window.
             await interaction.response.defer(ephemeral=False)
@@ -871,30 +873,21 @@ class Admin(commands.Cog):
                       if h["user_name"]}
             names = await resolve_poll_names(
                 self.bot, interaction.guild,
-                [v["user_id"] for v in voters]
-                + [h["user_id"] for h in history], stored)
+                [v["user_id"] for v in voters], stored)
             lines = [f"**#{row['id']} {row['question'][:180]}**", ""]
             for i, opt in enumerate(options):
                 who = [names[v["user_id"]] for v in voters
                        if v["option_index"] == i]
-                lines.append(f"**{opt[:80]}** ({len(who)})")
+                lines.append(f"**Choice {i + 1}: {opt[:80]}**")
                 if not who:
-                    lines.append("—")
-                for j in range(0, len(who), 8):
-                    lines.append(", ".join(who[j:j + 8]))
-            lines += ["", "**Vote history** (permanent, newest first)"]
-            for h in history:
-                opts = _json.loads(h["options"])
-                opt = (opts[h["option_index"]]
-                       if h["option_index"] is not None
-                       and 0 <= h["option_index"] < len(opts) else "?")
-                lines.append(
-                    f"[POLL] {when(h['created_at'])} {names[h['user_id']]}"
-                    f" {h['action']} → {opt}")
-            if not history:
-                lines.append("No vote history recorded.")
+                    lines.append("- —")
+                for voter in who:
+                    lines.append(f"- {voter}")
+                lines.append("")
+            if lines and lines[-1] == "":
+                lines.pop()
             embed = ui.embed(title=f"[POLL] Poll #{row['id']} voters",
-                             description="Visible record. History is never deleted.")
+                             description="Visible record.")
             for i, chunk in enumerate(field_chunks(lines)[:20]):
                 embed.add_field(
                     name="Who voted for whom" if i == 0 else "Voters (cont.)",

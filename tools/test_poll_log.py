@@ -144,14 +144,16 @@ with db._lock:
     conn.commit()
 
 embed = run_log(poll=PID)
-body = " ".join(f.value for f in embed.fields)
-check("closed poll who-voted-whom names not IDs",
-      "Theo Voter (@theovoter)" in body and "Rie" in body
+body = "\n".join(f.value for f in embed.fields)
+check("closed poll choice voter-list format with names not IDs",
+      "**Choice 1: Theo**\n- —\n\n**Choice 2: Rie**\n"
+      "- Theo Voter (@theovoter)" in body
       and "<@42>" not in body and "<@43>" not in body)
-check("history fetch_user name", "Rie Fan (@riefan)" in body)
+check("specific poll omits history below",
+      "Vote history" not in body and "removed" not in body
+      and "changed" not in body and "Rie Fan (@riefan)" not in body)
 check("poll log visible persistent not ephemeral",
       run_log.last_ephemeral is False and run_log.last_deferred is False)
-check("history shown incl removed", "removed" in body and "changed" in body)
 check("picker lists closed poll",
       [r["id"] for r in poll_cog.closed_polls(G)] == [PID])
 embed = run_log()
