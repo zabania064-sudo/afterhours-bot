@@ -9,6 +9,7 @@ from discord.ext import commands
 from core import botlog, db, family, prices, ui
 from core.config import CONFIG
 from core.settings import ECONOMY_EDITABLE, EDITABLE, cfg_for, resolve
+from core import staff
 from core.staff import key_check, staff_check
 from cogs.levels import rank_role_plan, xp_for_next
 
@@ -721,21 +722,27 @@ class Admin(commands.Cog):
             embed=ui.result(f"🔓 {label} removed. {note}", title="🔓 Key Role removed"),
             ephemeral=True)
 
-    @app_commands.command(name="log", description="[Staff] Bot log — who used what: commands, moderation, economy, errors")
+    @app_commands.command(name="log", description="[Staff] Bot log — commands, moderation, economy, errors, poll voters")
     @app_commands.check(key_check)
     @app_commands.choices(category=[
         app_commands.Choice(name="[CMD] Commands — who ran what", value="commands"),
         app_commands.Choice(name="[MOD] Moderation", value="moderation"),
         app_commands.Choice(name="[ECO] Economy movements", value="economy"),
         app_commands.Choice(name="[ERR] Errors", value="errors"),
+        app_commands.Choice(name="[POLL] Polls — who voted for whom (revealed only)", value="polls"),
     ])
     @app_commands.describe(category="Which log to read",
                            user="Only entries from this member",
-                           limit="How many entries (default 20, max 50)")
+                           limit="How many entries (default 20, max 50)",
+                           poll="[POLL] Specific revealed poll: who voted for whom")
     async def log(self, interaction: discord.Interaction,
                   category: app_commands.Choice[str],
                   user: discord.Member | None = None,
-                  limit: app_commands.Range[int, 1, 50] = 20):
+                  limit: app_commands.Range[int, 1, 50] = 20,
+                  poll: int | None = None):
+        if category.value == "polls":
+            await self._poll_log(interaction, user, limit, poll)
+            return
         rows = botlog.recent(interaction.guild_id, category.value,
                              user_id=user.id if user else None, limit=limit)
         title = f"{botlog.TAGS[category.value]} Bot log — {category.value}"
@@ -753,6 +760,113 @@ class Admin(commands.Cog):
             embed.add_field(name="Entries" if i == 0 else "Entries (cont.)",
                             value=chunk, inline=False)
         await interaction.response.send_message(embed=embed, ephemeral=True)
+
+    async def _poll_log(self, interaction, user, limit, poll_id):
+        """[POLL] view: a specific revealed poll's who-voted-whom plus
+        its permanent vote history, or recent revealed-poll history.
+        Open polls are never shown: votes stay hidden until reveal."""
+        import datetime as _dt
+        import json as _json
+
+        from cogs import poll as poll_cog
+
+        def when(ts):
+            return _dt.datetime.fromtimestamp(ts).strftime("%m-%d %H:%M")
+
+        if poll_id is not None:
+            row = poll_cog._get_poll(poll_id)
+            if row is None or row["guild_id"] != interaction.guild_id:
+                await interaction.response.send_message(
+                    embed=ui.result("No such poll in this server.",
+                                    title="[POLL] Poll log"),
+                    ephemeral=True)
+                return
+            if row["status"] != "closed":
+                await interaction.response.send_message(
+                    embed=ui.result(
+                        "That poll is still open. Votes stay hidden "
+                        "until it is revealed.", title="[POLL] Poll log"),
+                    ephemeral=True)
+                return
+            options = _json.loads(row["options"])
+            voters = poll_cog.poll_voters(poll_id)
+            if user is not None:
+                voters = [v for v in voters if v["user_id"] == user.id]
+            lines = [f"**#{row['id']} {row['question'][:180]}**", ""]
+            for i, opt in enumerate(options):
+                who = [f"<@{v['user_id']}>" for v in voters
+                       if v["option_index"] == i]
+                lines.append(f"**{opt[:80]}** ({len(who)})")
+                if not who:
+                    lines.append("—")
+                for j in range(0, len(who), 8):
+                    lines.append(", ".join(who[j:j + 8]))
+            history = poll_cog.poll_history(
+                interaction.guild_id, poll_id=poll_id,
+                user_id=user.id if user else None, limit=limit)
+            lines += ["", "**Vote history** (permanent, newest first)"]
+            for h in history:
+                opts = _json.loads(h["options"])
+                opt = (opts[h["option_index"]]
+                       if h["option_index"] is not None
+                       and 0 <= h["option_index"] < len(opts) else "?")
+                lines.append(
+                    f"[POLL] {when(h['created_at'])} <@{h['user_id']}>"
+                    f" {h['action']} → {opt}")
+            if not history:
+                lines.append("No vote history recorded.")
+            embed = ui.embed(title=f"[POLL] Poll #{row['id']} voters",
+                             description="Staff only. History is never deleted.")
+            for i, chunk in enumerate(field_chunks(lines)[:20]):
+                embed.add_field(
+                    name="Who voted for whom" if i == 0 else "Voters (cont.)",
+                    value=chunk, inline=False)
+            await interaction.response.send_message(embed=embed, ephemeral=True)
+            return
+        history = poll_cog.poll_history(
+            interaction.guild_id, user_id=user.id if user else None,
+            limit=limit)
+        title = "[POLL] Bot log — polls"
+        if user:
+            title += f" · {user.display_name}"
+        if not history:
+            await interaction.response.send_message(
+                embed=ui.result(
+                    "No revealed-poll vote history yet. Pick a specific "
+                    "revealed poll in the poll field for who voted for whom.",
+                    title=title), ephemeral=True)
+            return
+        lines = []
+        for h in history:
+            opts = _json.loads(h["options"])
+            opt = (opts[h["option_index"]]
+                   if h["option_index"] is not None
+                   and 0 <= h["option_index"] < len(opts) else "?")
+            lines.append(
+                f"[POLL] {when(h['created_at'])} <@{h['user_id']}>"
+                f" {h['action']} → {opt} · poll #{h['poll_id']}"
+                f" {h['question']}"[:200])
+        embed = ui.embed(
+            title=title,
+            description="Revealed polls only, newest first. "
+                        "Pick a poll for the full who-voted-whom.")
+        for i, chunk in enumerate(field_chunks(lines)):
+            embed.add_field(name="Entries" if i == 0 else "Entries (cont.)",
+                            value=chunk, inline=False)
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+
+    @log.autocomplete("poll")
+    async def log_poll_autocomplete(self, interaction: discord.Interaction,
+                                    current: str):
+        if not staff.holds_key(interaction):
+            return []
+        from cogs import poll as poll_cog
+
+        rows = poll_cog.closed_polls(interaction.guild_id)
+        return [app_commands.Choice(
+                    name=f"#{r['id']} {r['question']}"[:100], value=r["id"])
+                for r in rows
+                if current.lower() in r["question"].lower()][:25]
 
     @app_commands.command(name="resetsetting", description="[Staff] Reset one edited value back to its default")
     @app_commands.check(key_check)

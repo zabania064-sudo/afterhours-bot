@@ -9,7 +9,10 @@
 
 Votes are button presses, hidden while open (only total votes shown).
 Reveal edits the message into Grimm's Result format: bars + numbers.
-Storage in the shared SQLite (polls + poll_votes, PK poll+user).
+Storage in the shared SQLite. poll_votes is permanent (removal/change
+only deactivates a row) and poll_vote_log is append-only history:
+every vote, change, and removal is kept forever. Staff read a closed
+poll's who-voted-whom through /log category:[POLL] Polls.
 Persistent views survive restarts; a 30s loop auto-reveals timed polls.
 """
 import json
@@ -19,14 +22,20 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from core import db, staff, ui
+from core import botlog, db, staff, ui
 
 MAX_OPTIONS = 10
 MAX_DURATION_MIN = 10080  # 7 days
 BAR_WIDTH = 20
 
 
+_tables_ready = False
+
+
 def _ensure_tables():
+    global _tables_ready
+    if _tables_ready:
+        return
     conn = db._connect()
     with db._lock:
         conn.executescript(
@@ -50,8 +59,26 @@ def _ensure_tables():
                 poll_id      INTEGER NOT NULL,
                 user_id      INTEGER NOT NULL,
                 option_index INTEGER NOT NULL,
+                active       INTEGER NOT NULL DEFAULT 1,
+                voted_at     REAL,
+                updated_at   REAL,
                 PRIMARY KEY (poll_id, user_id, option_index)
             );
+            CREATE TABLE IF NOT EXISTS poll_vote_log (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                poll_id      INTEGER NOT NULL,
+                guild_id     INTEGER NOT NULL,
+                user_id      INTEGER NOT NULL,
+                user_name    TEXT    NOT NULL DEFAULT '',
+                action       TEXT    NOT NULL,
+                option_index INTEGER,
+                previous     TEXT    NOT NULL DEFAULT '[]',
+                created_at   REAL    NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_poll_vote_log_poll
+                ON poll_vote_log (poll_id, id);
+            CREATE INDEX IF NOT EXISTS idx_poll_vote_log_guild
+                ON poll_vote_log (guild_id, id DESC);
             """
         )
         conn.commit()
@@ -84,6 +111,77 @@ def _ensure_tables():
                 """
             )
             conn.commit()
+        vote_cols = [r[1] for r in conn.execute("PRAGMA table_info(poll_votes)")]
+        for col, ddl in (("active", "INTEGER NOT NULL DEFAULT 1"),
+                         ("voted_at", "REAL"), ("updated_at", "REAL")):
+            if col not in vote_cols:
+                conn.execute(f"ALTER TABLE poll_votes ADD COLUMN {col} {ddl}")
+        # Permanent history for votes cast before poll_vote_log existed.
+        # Idempotent: only rows with no history event at all are seeded,
+        # stamped at poll creation because the true vote time is unknown.
+        conn.execute(
+            """
+            INSERT INTO poll_vote_log
+                (poll_id, guild_id, user_id, user_name, action,
+                 option_index, previous, created_at)
+            SELECT v.poll_id, p.guild_id, v.user_id, '', 'existing vote',
+                   v.option_index, '[]', p.created_at
+            FROM poll_votes v JOIN polls p ON p.id = v.poll_id
+            WHERE NOT EXISTS (
+                SELECT 1 FROM poll_vote_log l
+                WHERE l.poll_id = v.poll_id AND l.user_id = v.user_id)
+            """)
+        conn.commit()
+    _tables_ready = True
+
+
+def _log_vote(conn, row, user, action, index, previous):
+    conn.execute(
+        "INSERT INTO poll_vote_log (poll_id, guild_id, user_id, user_name,"
+        " action, option_index, previous, created_at) VALUES (?,?,?,?,?,?,?,?)",
+        (row["id"], row["guild_id"], user.id, str(user), action, index,
+         json.dumps(previous), time.time()))
+
+
+def closed_polls(guild_id: int):
+    _ensure_tables()
+    conn = db._connect()
+    with db._lock:
+        return conn.execute(
+            "SELECT * FROM polls WHERE guild_id=? AND status='closed'"
+            " ORDER BY id DESC", (guild_id,)).fetchall()
+
+
+def poll_voters(poll_id: int):
+    """Current (active) voters of one poll, grouped by option later."""
+    _ensure_tables()
+    conn = db._connect()
+    with db._lock:
+        return conn.execute(
+            "SELECT * FROM poll_votes WHERE poll_id=? AND active=1"
+            " ORDER BY option_index, user_id", (poll_id,)).fetchall()
+
+
+def poll_history(guild_id: int, poll_id: int | None = None,
+                 user_id: int | None = None, limit: int = 20):
+    """Append-only vote history, closed polls only (open votes stay
+    hidden until reveal). Newest first."""
+    _ensure_tables()
+    sql = ("SELECT l.*, p.question, p.options FROM poll_vote_log l"
+           " JOIN polls p ON p.id = l.poll_id"
+           " WHERE l.guild_id=? AND p.status='closed'")
+    args = [guild_id]
+    if poll_id is not None:
+        sql += " AND l.poll_id=?"
+        args.append(poll_id)
+    if user_id is not None:
+        sql += " AND l.user_id=?"
+        args.append(user_id)
+    sql += " ORDER BY l.created_at DESC, l.id DESC LIMIT ?"
+    args.append(max(1, min(limit, 50)))
+    conn = db._connect()
+    with db._lock:
+        return conn.execute(sql, args).fetchall()
 
 
 def _get_poll(poll_id: int):
@@ -104,7 +202,7 @@ def _counts(poll_id: int, n_options: int) -> list[int]:
     conn = db._connect()
     with db._lock:
         rows = conn.execute(
-            "SELECT option_index, COUNT(*) c FROM poll_votes WHERE poll_id=? GROUP BY option_index",
+            "SELECT option_index, COUNT(*) c FROM poll_votes WHERE poll_id=? AND active=1 GROUP BY option_index",
             (poll_id,)).fetchall()
     counts = [0] * n_options
     for r in rows:
@@ -117,7 +215,7 @@ def _total_votes(poll_id: int) -> int:
     conn = db._connect()
     with db._lock:
         return conn.execute(
-            "SELECT COUNT(*) c FROM poll_votes WHERE poll_id=?", (poll_id,)).fetchone()["c"]
+            "SELECT COUNT(*) c FROM poll_votes WHERE poll_id=? AND active=1", (poll_id,)).fetchone()["c"]
 
 
 def result_text(question: str, options: list[str], counts: list[int]) -> str:
@@ -183,29 +281,49 @@ class Poll(commands.Cog):
             return
         conn = db._connect()
         with db._lock:
+            fresh = conn.execute(
+                "SELECT status FROM polls WHERE id=?", (poll_id,)).fetchone()
+            if fresh is None or fresh["status"] != "open":
+                await interaction.response.send_message(
+                    "This poll is closed.", ephemeral=True)
+                return
             mine = [r["option_index"] for r in conn.execute(
-                "SELECT option_index FROM poll_votes WHERE poll_id=? AND user_id=?",
+                "SELECT option_index FROM poll_votes WHERE poll_id=? AND user_id=? AND active=1",
                 (poll_id, interaction.user.id))]
+            now = time.time()
             if mine and not row["allow_change"] and (
                     row["poll_type"] == "single" or index in mine):
                 # Locked: single-pick cannot change; multiple-pick can
                 # still add new picks, just never remove one.
                 msg = "Your vote is locked for this poll."
             elif index in mine:
-                conn.execute("DELETE FROM poll_votes WHERE poll_id=? AND user_id=? AND option_index=?",
-                             (poll_id, interaction.user.id, index))
+                # Never delete a vote: deactivate it, keep the row and
+                # the append-only history event forever.
+                conn.execute(
+                    "UPDATE poll_votes SET active=0, updated_at=?"
+                    " WHERE poll_id=? AND user_id=? AND option_index=?",
+                    (now, poll_id, interaction.user.id, index))
+                _log_vote(conn, row, interaction.user, "removed", index, mine)
                 conn.commit()
                 msg = f"Vote removed: {label}"
             elif (row["poll_type"] == "multiple" and row["pick_limit"]
                     and len(mine) >= row["pick_limit"]):
                 msg = f"Pick limit reached: max {row['pick_limit']}."
             else:
+                action = "changed" if mine and row["poll_type"] == "single" else "voted"
                 if row["poll_type"] == "single":
-                    conn.execute("DELETE FROM poll_votes WHERE poll_id=? AND user_id=?",
-                                 (poll_id, interaction.user.id))
+                    conn.execute(
+                        "UPDATE poll_votes SET active=0, updated_at=?"
+                        " WHERE poll_id=? AND user_id=? AND active=1",
+                        (now, poll_id, interaction.user.id))
                 conn.execute(
-                    "INSERT OR REPLACE INTO poll_votes (poll_id, user_id, option_index) VALUES (?,?,?)",
-                    (poll_id, interaction.user.id, index))
+                    "INSERT INTO poll_votes (poll_id, user_id, option_index,"
+                    " active, voted_at, updated_at) VALUES (?,?,?,1,?,?)"
+                    " ON CONFLICT(poll_id, user_id, option_index) DO UPDATE"
+                    " SET active=1, voted_at=excluded.voted_at,"
+                    " updated_at=excluded.updated_at",
+                    (poll_id, interaction.user.id, index, now, now))
+                _log_vote(conn, row, interaction.user, action, index, mine)
                 conn.commit()
                 msg = f"Voted: {label}"
         await interaction.response.send_message(msg, ephemeral=True)
@@ -251,8 +369,15 @@ class Poll(commands.Cog):
         counts = _counts(row["id"], len(options))
         conn = db._connect()
         with db._lock:
-            conn.execute("UPDATE polls SET status='closed' WHERE id=?", (row["id"],))
+            cur = conn.execute(
+                "UPDATE polls SET status='closed' WHERE id=? AND status='open'",
+                (row["id"],))
             conn.commit()
+            if not cur.rowcount:
+                return
+        botlog.log_event("polls", row["guild_id"], row["creator_id"], "",
+                         f"poll #{row['id']} revealed",
+                         f"{sum(counts)} votes; voter history in /log")
         text = result_text(row["question"], options, counts)
         embed = ui.embed(title="📊 Poll Result", description=f"```\n{text}\n```")
         channel = self.bot.get_channel(row["channel_id"])
@@ -352,6 +477,9 @@ class Poll(commands.Cog):
             poll_id = cur.lastrowid
             conn.commit()
         row = _get_poll(poll_id)
+        botlog.log_event("polls", interaction.guild_id, interaction.user.id,
+                         str(interaction.user), f"poll #{poll_id} created",
+                         question)
         await interaction.response.send_message(
             embed=self._open_embed(row, opts), view=PollView(poll_id, opts))
         message = await interaction.original_response()

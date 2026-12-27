@@ -1,0 +1,138 @@
+"""Poll voter log harness: permanent history, never-delete votes,
+/log [POLL] staff view, open-poll privacy. Throwaway DB."""
+import asyncio
+import json
+import sys
+import tempfile
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from core import db  # noqa: E402
+
+SCRATCH = tempfile.mkdtemp(prefix="ahc-poll-test-", dir=str(Path.home() / "workspace"))
+db.DB_PATH = Path(SCRATCH) / "test.db"
+
+from core import botlog  # noqa: E402
+from core.staff import key_check  # noqa: E402
+from cogs import poll as poll_cog  # noqa: E402
+from cogs.admin import Admin  # noqa: E402
+
+G, OWNER = 999002, 1
+checks, failures = 0, []
+
+
+def check(name, cond, extra=""):
+    global checks
+    checks += 1
+    if not cond:
+        failures.append(f"{name} {extra}")
+
+
+poll_cog._ensure_tables()
+conn = db._connect()
+with db._lock:
+    cur = conn.execute(
+        "INSERT INTO polls (guild_id, channel_id, creator_id, question,"
+        " options, allow_change, poll_type, pick_limit, status, created_at)"
+        " VALUES (?,?,?,?,?,1,'single',0,'open',?)",
+        (G, 7, OWNER, "Mod selection?", json.dumps(["Theo", "Rie"]),
+         time.time()))
+    PID = cur.lastrowid
+    conn.commit()
+
+
+class Resp:
+    def __init__(self):
+        self.sent = []
+
+    async def send_message(self, content=None, embed=None, ephemeral=False, **kw):
+        self.sent.append((content, embed, ephemeral))
+
+
+def vote(uid, index, label):
+    inter = SimpleNamespace(
+        user=SimpleNamespace(id=uid, __str__=lambda s: f"user{uid}"),
+        response=Resp())
+    # SimpleNamespace __str__ trick does not bind; set plain attrs instead
+    inter.user = type("U", (), {"id": uid, "__str__": lambda s: f"user{uid}"})()
+    cog = poll_cog.Poll.__new__(poll_cog.Poll)
+    cog.bot = SimpleNamespace(get_channel=lambda cid: None)
+    asyncio.run(cog.handle_vote(inter, PID, index, label))
+    return inter.response.sent[-1][0]
+
+
+check("vote Theo", vote(42, 0, "Theo") == "Voted: Theo")
+check("change to Rie", vote(42, 1, "Rie") == "Voted: Rie")
+check("second voter Theo", vote(43, 0, "Theo") == "Voted: Theo")
+check("remove vote", vote(43, 0, "Theo") == "Vote removed: Theo")
+
+with db._lock:
+    rows = conn.execute(
+        "SELECT * FROM poll_votes WHERE poll_id=? ORDER BY user_id, option_index",
+        (PID,)).fetchall()
+    hist = conn.execute(
+        "SELECT * FROM poll_vote_log WHERE poll_id=? ORDER BY id",
+        (PID,)).fetchall()
+check("votes never deleted (3 user-option rows kept)", len(rows) == 3, str(len(rows)))
+check("only current vote active",
+      [(r["user_id"], r["option_index"]) for r in rows if r["active"]] == [(42, 1)])
+check("history permanent 4 events", len(hist) == 4)
+check("history actions systematic",
+      [h["action"] for h in hist] == ["voted", "changed", "voted", "removed"])
+check("history previous recorded",
+      json.loads(hist[1]["previous"]) == [0])
+check("counts active only", poll_cog._counts(PID, 2) == [0, 1])
+check("open poll history hidden", poll_cog.poll_history(G, poll_id=PID) == [])
+check("open poll not in picker", poll_cog.closed_polls(G) == [])
+
+# /log open-poll privacy + staff gate
+check("/log key_check gate", key_check in Admin.log.checks)
+
+
+def run_log(poll=None, user=None):
+    inter = SimpleNamespace(
+        guild=SimpleNamespace(id=G, owner_id=OWNER), guild_id=G,
+        user=SimpleNamespace(id=OWNER, roles=[],
+                             guild_permissions=SimpleNamespace(manage_guild=True)),
+        response=Resp())
+    asyncio.run(Admin.log.callback(
+        Admin(None), inter, category=SimpleNamespace(value="polls"),
+        user=user, limit=20, poll=poll))
+    return inter.response.sent[-1][1]
+
+
+embed = run_log(poll=PID)
+check("open poll refused in /log",
+      "still open" in (embed.description or ""))
+
+with db._lock:
+    conn.execute("UPDATE polls SET status='closed' WHERE id=?", (PID,))
+    conn.commit()
+
+embed = run_log(poll=PID)
+body = " ".join(f.value for f in embed.fields)
+check("closed poll who-voted-whom", "<@42>" in body and "Rie" in body)
+check("history shown incl removed", "removed" in body and "changed" in body)
+check("picker lists closed poll",
+      [r["id"] for r in poll_cog.closed_polls(G)] == [PID])
+embed = run_log()
+body = " ".join(f.value for f in embed.fields)
+check("recent poll history view", "[POLL]" in body and "Mod selection" in body)
+
+botlog.log_event("polls", G, OWNER, "grimm", f"poll #{PID} revealed", "1 votes")
+rows = botlog.recent(G, "polls")
+check("[POLL] botlog category", rows and botlog.format_row(rows[0]).startswith("[POLL]"))
+
+# Existing-vote backfill idempotent on re-ensure
+poll_cog._ensure_tables()
+with db._lock:
+    n = conn.execute("SELECT COUNT(*) c FROM poll_vote_log WHERE poll_id=?",
+                     (PID,)).fetchone()["c"]
+check("re-ensure adds no duplicate history", n == 4, str(n))
+
+print(f"{checks - len(failures)}/{checks} checks pass")
+for f in failures:
+    print("FAIL", f)
+sys.exit(1 if failures else 0)

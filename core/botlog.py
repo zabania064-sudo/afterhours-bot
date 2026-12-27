@@ -1,7 +1,9 @@
 """Bot log — who used what from the bot (Theo's ask, 2026-12-11).
 
-One bot_log table, four categories, prefix-tagged display lines:
-[CMD] commands, [MOD] moderation, [ECO] economy, [ERR] errors.
+One bot_log table, five categories, prefix-tagged display lines:
+[CMD] commands, [MOD] moderation, [ECO] economy, [ERR] errors,
+[POLL] polls (create/reveal; voter history lives in poll_vote_log
+and is read through /log only after a poll is revealed).
 Price edits keep their own price_audit table.
 
 Every write is failure-proof: a log error must never break the
@@ -11,9 +13,9 @@ import datetime
 
 from core import db
 
-CATEGORIES = ("commands", "moderation", "economy", "errors")
+CATEGORIES = ("commands", "moderation", "economy", "errors", "polls")
 TAGS = {"commands": "[CMD]", "moderation": "[MOD]",
-        "economy": "[ECO]", "errors": "[ERR]"}
+        "economy": "[ECO]", "errors": "[ERR]", "polls": "[POLL]"}
 
 
 def log_event(category: str, guild_id, user_id=0, user_name: str = "",
