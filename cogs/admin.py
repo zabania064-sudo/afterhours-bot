@@ -2,6 +2,8 @@
 live economy settings (/settings, /edit, /resetsetting). /edit is the
 one editor: a selection picker routes to the RPG market, the server
 market, or plain economy values (core/prices.py)."""
+import asyncio
+
 import discord
 from discord import app_commands
 from discord.ext import commands
@@ -34,6 +36,73 @@ def field_chunks(lines: list[str], budget: int = 1000) -> list[str]:
     if current:
         chunks.append(current)
     return chunks
+
+
+def _person_label(person) -> str:
+    """Plain-text Discord name for embeds. Mentions render as raw IDs
+    when the viewer client has not cached that member, so poll logs
+    must carry the resolved name itself, not only <@id>."""
+    display = (getattr(person, "display_name", None)
+               or getattr(person, "global_name", None)
+               or getattr(person, "name", None) or "")
+    username = getattr(person, "name", "") or ""
+    display = discord.utils.escape_markdown(str(display).strip())
+    username = discord.utils.escape_markdown(str(username).strip())
+    if display and username and display.casefold() != username.casefold():
+        return f"{display} (@{username})"
+    return display or (f"@{username}" if username else "")
+
+
+async def resolve_poll_names(bot, guild, user_ids, stored_names=None):
+    """Resolve every poll voter to a display name.
+
+    Order: guild member cache -> guild.fetch_member -> bot user cache
+    -> bot.fetch_user -> name stored in vote history -> Unknown user.
+    Fetches run concurrently (bounded) so a big Mod poll does not
+    serialize one Discord request per voter."""
+    stored_names = stored_names or {}
+    ids = list(dict.fromkeys(int(uid) for uid in user_ids if uid))
+    names = {}
+    missing = []
+    get_member = getattr(guild, "get_member", None)
+    get_user = getattr(bot, "get_user", None)
+    for uid in ids:
+        person = get_member(uid) if get_member else None
+        if person is None and get_user:
+            person = get_user(uid)
+        label = _person_label(person) if person is not None else ""
+        if label:
+            names[uid] = label
+        else:
+            missing.append(uid)
+    semaphore = asyncio.Semaphore(10)
+
+    async def fetch_one(uid):
+        async with semaphore:
+            fetch_member = getattr(guild, "fetch_member", None)
+            if fetch_member is not None:
+                try:
+                    label = _person_label(await fetch_member(uid))
+                    if label:
+                        return uid, label
+                except Exception:
+                    pass  # left server / not a member: try global user
+            fetch_user = getattr(bot, "fetch_user", None)
+            if fetch_user is not None:
+                try:
+                    label = _person_label(await fetch_user(uid))
+                    if label:
+                        return uid, label
+                except Exception:
+                    pass  # deleted/inaccessible account: stored name next
+            stored = str(stored_names.get(uid) or "").strip()
+            if stored:
+                return uid, discord.utils.escape_markdown(stored)
+            return uid, f"Unknown user ({uid})"
+
+    if missing:
+        names.update(await asyncio.gather(*(fetch_one(uid) for uid in missing)))
+    return names
 
 
 def economy_choices(current: str) -> list[app_commands.Choice]:
@@ -779,31 +848,40 @@ class Admin(commands.Cog):
                 await interaction.response.send_message(
                     embed=ui.result("No such poll in this server.",
                                     title="[POLL] Poll log"),
-                    ephemeral=True)
+                    ephemeral=False)
                 return
             if row["status"] != "closed":
                 await interaction.response.send_message(
                     embed=ui.result(
                         "That poll is still open. Votes stay hidden "
                         "until it is revealed.", title="[POLL] Poll log"),
-                    ephemeral=True)
+                    ephemeral=False)
                 return
             options = _json.loads(row["options"])
             voters = poll_cog.poll_voters(poll_id)
             if user is not None:
                 voters = [v for v in voters if v["user_id"] == user.id]
+            history = poll_cog.poll_history(
+                interaction.guild_id, poll_id=poll_id,
+                user_id=user.id if user else None, limit=limit)
+            # Name resolution may fetch uncached members/users; defer so
+            # a large poll cannot blow the 3s interaction window.
+            await interaction.response.defer(ephemeral=False)
+            stored = {h["user_id"]: h["user_name"] for h in history
+                      if h["user_name"]}
+            names = await resolve_poll_names(
+                self.bot, interaction.guild,
+                [v["user_id"] for v in voters]
+                + [h["user_id"] for h in history], stored)
             lines = [f"**#{row['id']} {row['question'][:180]}**", ""]
             for i, opt in enumerate(options):
-                who = [f"<@{v['user_id']}>" for v in voters
+                who = [names[v["user_id"]] for v in voters
                        if v["option_index"] == i]
                 lines.append(f"**{opt[:80]}** ({len(who)})")
                 if not who:
                     lines.append("—")
                 for j in range(0, len(who), 8):
                     lines.append(", ".join(who[j:j + 8]))
-            history = poll_cog.poll_history(
-                interaction.guild_id, poll_id=poll_id,
-                user_id=user.id if user else None, limit=limit)
             lines += ["", "**Vote history** (permanent, newest first)"]
             for h in history:
                 opts = _json.loads(h["options"])
@@ -811,17 +889,17 @@ class Admin(commands.Cog):
                        if h["option_index"] is not None
                        and 0 <= h["option_index"] < len(opts) else "?")
                 lines.append(
-                    f"[POLL] {when(h['created_at'])} <@{h['user_id']}>"
+                    f"[POLL] {when(h['created_at'])} {names[h['user_id']]}"
                     f" {h['action']} → {opt}")
             if not history:
                 lines.append("No vote history recorded.")
             embed = ui.embed(title=f"[POLL] Poll #{row['id']} voters",
-                             description="Staff only. History is never deleted.")
+                             description="Visible record. History is never deleted.")
             for i, chunk in enumerate(field_chunks(lines)[:20]):
                 embed.add_field(
                     name="Who voted for whom" if i == 0 else "Voters (cont.)",
                     value=chunk, inline=False)
-            await interaction.response.send_message(embed=embed, ephemeral=True)
+            await interaction.followup.send(embed=embed, ephemeral=False)
             return
         history = poll_cog.poll_history(
             interaction.guild_id, user_id=user.id if user else None,
@@ -834,8 +912,14 @@ class Admin(commands.Cog):
                 embed=ui.result(
                     "No revealed-poll vote history yet. Pick a specific "
                     "revealed poll in the poll field for who voted for whom.",
-                    title=title), ephemeral=True)
+                    title=title), ephemeral=False)
             return
+        await interaction.response.defer(ephemeral=False)
+        stored = {h["user_id"]: h["user_name"] for h in history
+                  if h["user_name"]}
+        names = await resolve_poll_names(
+            self.bot, interaction.guild,
+            [h["user_id"] for h in history], stored)
         lines = []
         for h in history:
             opts = _json.loads(h["options"])
@@ -843,7 +927,7 @@ class Admin(commands.Cog):
                    if h["option_index"] is not None
                    and 0 <= h["option_index"] < len(opts) else "?")
             lines.append(
-                f"[POLL] {when(h['created_at'])} <@{h['user_id']}>"
+                f"[POLL] {when(h['created_at'])} {names[h['user_id']]}"
                 f" {h['action']} → {opt} · poll #{h['poll_id']}"
                 f" {h['question']}"[:200])
         embed = ui.embed(
@@ -853,7 +937,7 @@ class Admin(commands.Cog):
         for i, chunk in enumerate(field_chunks(lines)):
             embed.add_field(name="Entries" if i == 0 else "Entries (cont.)",
                             value=chunk, inline=False)
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        await interaction.followup.send(embed=embed, ephemeral=False)
 
     @log.autocomplete("poll")
     async def log_poll_autocomplete(self, interaction: discord.Interaction,
