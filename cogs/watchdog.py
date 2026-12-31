@@ -74,6 +74,11 @@ class Watchdog(commands.Cog):
             signals.append(f"rule: {rid}")
         if category is None and detect.band(heat) in ("alert", "urgent"):
             category = "argument"
+        ai_only = False
+        if category is None and detect.band(heat) == "watch":
+            # Possible non-English violation patterns missed: let the
+            # redacted AI translate-then-judge before deciding.
+            category, ai_only = "argument", True
         if category is None:
             return
         key = f"{message.channel.id}:{category}"
@@ -101,6 +106,16 @@ class Watchdog(commands.Cog):
             print(f"Watchdog suppressed joke-context {category} "
                   f"heat {score:.0f}", flush=True)
             return
+        if ai_only:
+            # Watch-band candidate: alert only if AI confirms a real
+            # category or scores it heated. No verdict = stay silent.
+            if not verdict or (
+                    verdict.get("category") in (None, "none")
+                    and float(verdict.get("score", 0)) < 7):
+                return
+            if verdict.get("category") not in (None, "none"):
+                category = verdict["category"]
+                score = max(score, 65)
         shadow = self.mode == "shadow"
         title = (f"{'SHADOW · ' if shadow else ''}👁️ Watchdog · {category} "
                  f"in #{message.channel.name} · heat {score:.0f}")
@@ -112,6 +127,9 @@ class Watchdog(commands.Cog):
             lines.append(f"**AI verdict:** {verdict.get('verdict')} "
                          f"{verdict.get('score')}/10 · "
                          f"{verdict.get('reason', '')}")
+            if verdict.get("translated"):
+                lines.append(f"**Translated:** "
+                             f"{detect.redact_pii(verdict['translated'])[:300]}")
         lines.append(f"[Jump to message]({message.jump_url})")
         lines.append("Shadow mode: no ping, no action taken. "
                      "Label real/false in staff chat to tune."

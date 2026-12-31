@@ -10,7 +10,12 @@ PROMPT = (
     "like I1-U1. Reply JSON only: {\"score\": 0-10, \"verdict\": "
     "\"fight|heated|joke|vent|threat\", \"mutual\": bool, "
     "\"escalated_by\": \"I1-U1\", \"flagged\": [\"exact sentences\"], "
-    "\"reason\": \"one line\"}. Joke/roast with mutual laughter scores low."
+    "\"category\": \"argument|doxxing|directed-hate|scam|none\", "
+    "\"translated\": \"English translation if not English, else empty\", "
+    "\"reason\": \"one line\"}. Messages may be Tagalog, Bisaya, or "
+    "other languages: translate mentally first, then judge. A disclosure "
+    "of someone's address, school, number, or identity in ANY language "
+    "is category doxxing. Joke/roast with mutual laughter scores low."
 )
 
 
