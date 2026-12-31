@@ -102,9 +102,15 @@ class Watchdog(commands.Cog):
         # low score suppresses non-urgent alerts (the KYS-slang case).
         # AI down or uncertain redaction: software alert stands.
         import asyncio
+        # AI only when software cannot read it confidently:
+        # watch-band candidates, or low signal diversity. Clear
+        # alert/urgent with strong signals stays software-only,
+        # preserving free-tier quota (429 observed 2026-12-31).
+        strong = len(set(signals)) >= 3 or detect.band(score) == "urgent"
+        need_ai = ai_only or not strong
         transcript, _map, ok = watchdog_redact.redact(window[-15:])
         verdict = None
-        if ok:
+        if ok and need_ai:
             verdict = await asyncio.to_thread(
                 watchdog_ai.verdict, transcript, score, signals)
         if verdict and verdict.get("verdict") == "joke" \
