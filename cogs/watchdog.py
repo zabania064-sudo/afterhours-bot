@@ -138,10 +138,11 @@ class Watchdog(commands.Cog):
         ping = ""
         if not shadow:
             ov = db.get_overrides(message.guild.id)
-            role_id = ov.get("watchdog_ping_role_id")
+            role_ids = [x for x in ov.get(
+                "watchdog_ping_role_ids", "").split(",") if x.strip()]
             threshold = int(ov.get("watchdog_ping_heat", "85"))
-            if role_id and score >= threshold:
-                ping = f"<@&{role_id}> "
+            if role_ids and score >= threshold:
+                ping = " ".join(f"<@&{r}>" for r in role_ids) + " "
         await channel.send(
             content=ping or None,
             embed=ui.result(title + "\n\n" + "\n\n".join(lines)),
@@ -189,8 +190,13 @@ class Watchdog(commands.Cog):
         if mode is not None:
             self.mode = mode.value
         if ping_role is not None:
-            db.set_override(guild.id, "watchdog_ping_role_id",
-                            str(ping_role.id))
+            raw = db.get_overrides(guild.id).get(
+                "watchdog_ping_role_ids", "")
+            ids = [x for x in raw.split(",") if x.strip().isdigit()]
+            if str(ping_role.id) not in ids:
+                ids.append(str(ping_role.id))
+            db.set_override(guild.id, "watchdog_ping_role_ids",
+                            ",".join(ids))
         if ping_heat is not None:
             db.set_override(guild.id, "watchdog_ping_heat", str(ping_heat))
         await interaction.response.send_message(
@@ -253,6 +259,23 @@ class Watchdog(commands.Cog):
         await interaction.response.send_message(
             self._status_text(guild), ephemeral=True)
 
+    @watchdog.command(name="unping",
+                      description="Remove a ping role (none = clear all)")
+    @app_commands.check(staff_check)
+    async def wd_unping(self, interaction, role: discord.Role = None):
+        guild = interaction.guild
+        if role is None:
+            db.set_override(guild.id, "watchdog_ping_role_ids", "")
+        else:
+            raw = db.get_overrides(guild.id).get(
+                "watchdog_ping_role_ids", "")
+            ids = [x for x in raw.split(",")
+                   if x.strip().isdigit() and x != str(role.id)]
+            db.set_override(guild.id, "watchdog_ping_role_ids",
+                            ",".join(ids))
+        await interaction.response.send_message(
+            self._status_text(guild), ephemeral=True)
+
     def _status_text(self, guild):
         ov = db.get_overrides(guild.id)
         alert = ov.get("watchdog_alert_channel_id")
@@ -262,7 +285,7 @@ class Watchdog(commands.Cog):
                 f"Watching: {', '.join(f'<#{i}>' for i in watch.split(',') if i) if watch else 'all channels'}\n"
                 "Radar: argument heat 40 watch · 65 alert · 85 urgent, "
                 "plus doxxing and directed-hate detection. "
-                f"Ping: {('<@&' + ov['watchdog_ping_role_id'] + '>') if ov.get('watchdog_ping_role_id') else 'none set'} "
+                f"Ping: {', '.join(f'<@&{r}>' for r in ov.get('watchdog_ping_role_ids','').split(',') if r) or 'none set'} "
                 f"at heat {ov.get('watchdog_ping_heat', '85')}+ (live only)\n"
                 f"Rules enforced (opt-in): "
                 f"{', '.join(sorted(self._enabled_rules(guild.id))) or 'none'}\n"
