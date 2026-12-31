@@ -138,34 +138,34 @@ class Watchdog(commands.Cog):
                       description="Set alert channel, watched channel, mode")
     @app_commands.check(staff_check)
     @app_commands.describe(
-        alert_channel="Staff channel where alerts land",
-        watch="Channel to watch (run again to add more; none = all)",
+        channel_alert="Staff channel where alerts land",
+        channel_monitor="Channel to watch (run again to add more; none = all)",
         mode="shadow (default, no ping), live, or off")
     @app_commands.choices(mode=[app_commands.Choice(name=m, value=m)
                                 for m in ("shadow", "live", "off")])
     async def wd_setup(self, interaction,
-                       alert_channel: app_commands.AppCommandChannel = None,
-                       watch: app_commands.AppCommandChannel = None,
+                       channel_alert: app_commands.AppCommandChannel = None,
+                       channel_monitor: app_commands.AppCommandChannel = None,
                        mode: app_commands.Choice[str] = None,
                        ping_role: discord.Role = None,
                        ping_heat: app_commands.Range[int, 40, 100] = None):
         guild = interaction.guild
-        if alert_channel is not None:
-            resolved = guild.get_channel(alert_channel.id)
+        if channel_alert is not None:
+            resolved = guild.get_channel(channel_alert.id)
             if resolved is None or not hasattr(resolved, "send"):
                 await interaction.response.send_message(
-                    f"⚠️ I cannot see or post in {alert_channel.name}. "
+                    f"⚠️ I cannot see or post in {channel_alert.name}. "
                     "Grant my role View Channel + Send Messages there.",
                     ephemeral=True)
                 return
             db.set_override(guild.id, "watchdog_alert_channel_id",
-                            str(alert_channel.id))
-        if watch is not None:
+                            str(channel_alert.id))
+        if channel_monitor is not None:
             raw = db.get_overrides(guild.id).get(
                 "watchdog_watch_channels", "")
             ids = [x for x in raw.split(",") if x.strip().isdigit()]
-            if str(watch.id) not in ids:
-                ids.append(str(watch.id))
+            if str(channel_monitor.id) not in ids:
+                ids.append(str(channel_monitor.id))
             db.set_override(guild.id, "watchdog_watch_channels",
                             ",".join(ids))
         if mode is not None:
