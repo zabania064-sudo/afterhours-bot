@@ -14,7 +14,8 @@ from core import db, detect, ui, watchdog_ai, watchdog_redact
 from core.settings import cfg_for
 from core.staff import staff_check
 
-COOLDOWN_S = 600
+COOLDOWN_SHADOW_S = 60
+COOLDOWN_LIVE_S = 600
 
 
 class Watchdog(commands.Cog):
@@ -88,7 +89,9 @@ class Watchdog(commands.Cog):
         if category is None:
             return
         key = f"{message.channel.id}:{category}"
-        if time.time() - self.last_alert.get(key, 0) < COOLDOWN_S \
+        cooldown = (COOLDOWN_SHADOW_S if self.mode == "shadow"
+                    else COOLDOWN_LIVE_S)
+        if time.time() - self.last_alert.get(key, 0) < cooldown \
                 and detect.band(score) != "urgent":
             return
         self.last_alert[key] = time.time()

@@ -62,33 +62,51 @@ def detect_message(text):
     return out
 
 def score_window(messages):
-    """Argument heat over last-15 window. messages: {author_id,text,reply_to}."""
-    heat, signals = 0.0, []
+    """Argument heat, last-15 window. Per-author cap + position decay
+    so profanity-dense banter cannot saturate the scale (Grimm,
+    2026-12-31: normal conversation read as heat 100). Escalation
+    shape required: recent messages weigh most."""
+    signals = []
     recent = messages[-15:]
     authors = [m["author_id"] for m in recent]
-    for m in recent:
+    per_author = {}
+    n = len(recent)
+    for i, m in enumerate(recent):
         text = m["text"]
+        decay = 0.35 + 0.65 * (i + 1) / n  # oldest 0.35x, newest 1x
+        pts = 0.0
         if THREAT.search(text):
-            heat += 60; signals.append("threat language")
+            pts += 60; signals.append("threat language")
+            per_author[m["author_id"]] = per_author.get(m["author_id"], 0.0) + 30 * decay
         if PROFANITY_DIRECTED.search(text):
-            heat += 25; signals.append("directed profanity")
+            pts += 25; signals.append("directed profanity")
         if INSULT.search(text):
-            heat += 18; signals.append("directed insult")
+            pts += 18; signals.append("directed insult")
         if ATTACK.search(text):
-            heat += 14; signals.append("second-person attack")
-        for cat, (s, sig) in detect_message(text).items():
-            heat += s * 0.6
+            pts += 14; signals.append("second-person attack")
+        for cat, (sc, sig) in detect_message(text).items():
+            pts += sc * 0.6
             signals += [f"{cat}: {x}" for x in sig]
         if text.isupper() and len(text) > 12:
-            heat += 6; signals.append("caps shouting")
+            pts += 6; signals.append("caps shouting")
+        per_author[m["author_id"]] = per_author.get(
+            m["author_id"], 0.0) + pts * decay
+    # Cap each author at 45: one loud member is not a fight.
+    heat = sum(min(v, 30.0) for v in per_author.values())
     alt = sum(1 for a, b in zip(authors, authors[1:]) if a != b)
-    if alt >= 6 and len(set(authors)) == 2:
+    if alt >= 6 and len(set(authors)) == 2 and heat >= 30:
         heat *= 1.4; signals.append("rapid ping-pong")
     targets = [m.get("reply_to") for m in recent if m.get("reply_to")]
     if targets and max(targets.count(t) for t in set(targets)) >= 3 \
             and len(set(authors)) >= 3:
         heat += 16; signals.append("pile-on")
-    if any(LAUGH.search(m["text"]) for m in recent):
+    # Mutual laughter: context that lowers heat only when at least
+    # two distinct authors laugh (one-sided laughter proves nothing).
+    laughers = {m["author_id"] for m in recent if LAUGH.search(m["text"])}
+    if len(laughers) >= 2:
+        heat *= 0.4
+        signals.append("mutual laughter")
+    elif laughers:
         signals.append("laughter context (no weight)")
     return max(0.0, min(100.0, heat)), signals
 
