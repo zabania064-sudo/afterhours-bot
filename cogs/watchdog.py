@@ -143,10 +143,23 @@ class Watchdog(commands.Cog):
             threshold = 70  # auto-ping threshold, fixed
             if role_ids and score >= threshold:
                 ping = " ".join(f"<@&{r}>" for r in role_ids) + " "
-        await channel.send(
-            content=ping or None,
-            embed=ui.result(title + "\n\n" + "\n\n".join(lines)),
-            allowed_mentions=discord.AllowedMentions(roles=True))
+        case = ui.result(title + "\n\n" + "\n\n".join(lines))
+        if ping:
+            # Header card above the case, Guild Hall pattern: the
+            # summons card rides on top, the case card below it,
+            # one message (Grimm, 2026-12-31).
+            header = ui.embed(
+                description=(
+                    "**Watchdog Summons**\n"
+                    f"> *Heat {score:.0f} in #{message.channel.name}. "
+                    "Staff presence requested. The case is below.*"),
+                color=0xC19A3D)
+            header.set_author(name="❖ Watchdog")
+            await channel.send(
+                content=ping, embeds=[header, case],
+                allowed_mentions=discord.AllowedMentions(roles=True))
+        else:
+            await channel.send(embed=case)
 
 
     watchdog = app_commands.Group(
