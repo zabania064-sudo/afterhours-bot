@@ -140,7 +140,7 @@ class Watchdog(commands.Cog):
             ov = db.get_overrides(message.guild.id)
             role_ids = [x for x in ov.get(
                 "watchdog_ping_role_ids", "").split(",") if x.strip()]
-            threshold = int(ov.get("watchdog_ping_heat", "85"))
+            threshold = 70  # auto-ping threshold, fixed
             if role_ids and score >= threshold:
                 ping = " ".join(f"<@&{r}>" for r in role_ids) + " "
         await channel.send(
@@ -166,8 +166,7 @@ class Watchdog(commands.Cog):
                        channel_alert: app_commands.AppCommandChannel = None,
                        channel_monitor: app_commands.AppCommandChannel = None,
                        mode: app_commands.Choice[str] = None,
-                       ping_role: discord.Role = None,
-                       ping_heat: app_commands.Range[int, 40, 100] = None):
+                       ping_role: discord.Role = None):
         guild = interaction.guild
         if channel_alert is not None:
             resolved = guild.get_channel(channel_alert.id)
@@ -197,8 +196,6 @@ class Watchdog(commands.Cog):
                 ids.append(str(ping_role.id))
             db.set_override(guild.id, "watchdog_ping_role_ids",
                             ",".join(ids))
-        if ping_heat is not None:
-            db.set_override(guild.id, "watchdog_ping_heat", str(ping_heat))
         await interaction.response.send_message(
             self._status_text(guild), ephemeral=True)
 
@@ -286,7 +283,7 @@ class Watchdog(commands.Cog):
                 "Radar: argument heat 40 watch · 65 alert · 85 urgent, "
                 "plus doxxing and directed-hate detection. "
                 f"Ping: {', '.join(f'<@&{r}>' for r in ov.get('watchdog_ping_role_ids','').split(',') if r) or 'none set'} "
-                f"at heat {ov.get('watchdog_ping_heat', '85')}+ (live only)\n"
+                f"auto-pings at heat 70+ (live only)\n"
                 f"Rules enforced (opt-in): "
                 f"{', '.join(sorted(self._enabled_rules(guild.id))) or 'none'}\n"
                 "Shadow = marked SHADOW, no ping. Never punishes.")
