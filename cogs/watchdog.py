@@ -24,21 +24,27 @@ class Watchdog(commands.Cog):
         self.last_alert = {}
         self.mode = "shadow"  # shadow | live | off
 
+    def _configured(self, guild_id):
+        ov = db.get_overrides(guild_id)
+        return bool(ov.get("watchdog_alert_channel_id")
+                    and ov.get("watchdog_watch_channels"))
+
     def _alert_channel(self, guild):
         raw = db.get_overrides(guild.id).get("watchdog_alert_channel_id")
-        if raw:
-            return guild.get_channel(int(raw))
-        raw = cfg_for(guild.id).get("shop", {}).get("staff_channel_id")
         return guild.get_channel(int(raw)) if raw else None
 
     def _watched(self, guild_id, channel_id):
         raw = db.get_overrides(guild_id).get("watchdog_watch_channels", "")
         ids = [int(x) for x in raw.split(",") if x.strip().isdigit()]
-        return not ids or channel_id in ids  # empty = watch all
+        return channel_id in ids
 
     @commands.Cog.listener()
     async def on_message(self, message):
         if message.author.bot or not message.guild or self.mode == "off":
+            return
+        if not self._configured(message.guild.id):
+            return
+        if not self._watched(message.guild.id, message.channel.id):
             return
         entry = {"author_id": message.author.id, "text": message.content,
                  "name": message.author.display_name,
@@ -86,8 +92,6 @@ class Watchdog(commands.Cog):
                 and detect.band(score) != "urgent":
             return
         self.last_alert[key] = time.time()
-        if not self._watched(message.guild.id, message.channel.id):
-            return
         channel = self._alert_channel(message.guild)
         if not channel:
             return
@@ -117,24 +121,31 @@ class Watchdog(commands.Cog):
                 category = verdict["category"]
                 score = max(score, 65)
         shadow = self.mode == "shadow"
-        title = (f"{'SHADOW · ' if shadow else ''}👁️ Watchdog · {category} "
-                 f"in #{message.channel.name} · heat {score:.0f}")
-        lines = [f"**Why:** {', '.join(sorted(set(signals))) or category}"]
-        lines.append("\n".join(
-            f"**{m['name']}:** {detect.redact_pii(m['text'])[:160]}"
-            for m in window[-8:]))
+        case = ui.embed(
+            title=f"{'SHADOW · ' if shadow else ''}{category}",
+            description="\n".join(
+                f"**{m['name']}:** {detect.redact_pii(m['text'])[:160]}"
+                for m in window[-8:]))
+        case.add_field(name="Channel", value=message.channel.mention,
+                       inline=True)
+        case.add_field(name="Heat", value=f"{score:.0f}", inline=True)
+        case.add_field(name="Signals",
+                       value=", ".join(sorted(set(signals))) or category,
+                       inline=False)
         if verdict:
-            lines.append(f"**AI verdict:** {verdict.get('verdict')} "
-                         f"{verdict.get('score')}/10 · "
-                         f"{verdict.get('reason', '')}")
+            case.add_field(
+                name="AI",
+                value=f"{verdict.get('verdict')} {verdict.get('score')}/10"
+                      + (f" · {verdict['reason']}"
+                         if verdict.get("reason") else ""),
+                inline=False)
             if verdict.get("translated"):
-                lines.append(f"**Translated:** "
-                             f"{detect.redact_pii(verdict['translated'])[:300]}")
-        lines.append(f"[Jump to message]({message.jump_url})")
-        lines.append("Shadow mode: no ping, no action taken. "
-                     "Label real/false in staff chat to tune."
-                     if shadow else
-                     "No auto action taken. Mods decide.")
+                case.add_field(
+                    name="Translated",
+                    value=detect.redact_pii(verdict["translated"])[:300],
+                    inline=False)
+        case.add_field(name="Message",
+                       value=f"[Jump]({message.jump_url})", inline=True)
         ping = ""
         if not shadow:
             ov = db.get_overrides(message.guild.id)
@@ -143,18 +154,14 @@ class Watchdog(commands.Cog):
             threshold = 70  # auto-ping threshold, fixed
             if role_ids and score >= threshold:
                 ping = " ".join(f"<@&{r}>" for r in role_ids) + " "
-        case = ui.result(title + "\n\n" + "\n\n".join(lines))
         if ping:
             # Header card above the case, Guild Hall pattern: the
             # summons card rides on top, the case card below it,
             # one message (Grimm, 2026-12-31).
             header = ui.embed(
-                description=(
-                    "**Watchdog Summons**\n"
-                    f"> *Heat {score:.0f} in #{message.channel.name}. "
-                    "Staff presence requested. The case is below.*"),
+                title="Watchdog Summons",
+                description=f"Heat {score:.0f} · {message.channel.mention}",
                 color=0xC19A3D)
-            header.set_author(name="❖ Watchdog")
             await channel.send(
                 content=ping, embeds=[header, case],
                 allowed_mentions=discord.AllowedMentions(roles=True))
@@ -164,59 +171,77 @@ class Watchdog(commands.Cog):
 
     watchdog = app_commands.Group(
         name="watchdog",
-        description="Argument, doxxing, directed-hate detection (staff)")
+        description="Watchdog (staff)")
 
     @watchdog.command(name="setup",
-                      description="Set alert channel, watched channel, mode")
+                      description="Configure Watchdog")
     @app_commands.check(staff_check)
     @app_commands.describe(
-        channel_alert="Staff channel where alerts land",
-        channel_monitor="Channel to watch (run again to add more; none = all)",
-        mode="shadow (default, no ping), live, or off")
+        channel_alert="Alert channel",
+        channel_monitor="Monitored channels, comma-separated mentions",
+        mode="shadow, live, or off",
+        ping_roles="Ping roles, comma-separated mentions")
     @app_commands.choices(mode=[app_commands.Choice(name=m, value=m)
                                 for m in ("shadow", "live", "off")])
     async def wd_setup(self, interaction,
                        channel_alert: app_commands.AppCommandChannel = None,
-                       channel_monitor: app_commands.AppCommandChannel = None,
+                       channel_monitor: str = None,
                        mode: app_commands.Choice[str] = None,
-                       ping_role: discord.Role = None):
+                       ping_roles: str = None):
         guild = interaction.guild
         if channel_alert is not None:
             resolved = guild.get_channel(channel_alert.id)
             if resolved is None or not hasattr(resolved, "send"):
                 await interaction.response.send_message(
-                    f"⚠️ I cannot see or post in {channel_alert.name}. "
-                    "Grant my role View Channel + Send Messages there.",
+                    embed=ui.embed(
+                        title="Watchdog",
+                        description=f"Cannot post in "
+                                    f"<#{channel_alert.id}>. Grant View "
+                                    "Channel and Send Messages."),
                     ephemeral=True)
                 return
             db.set_override(guild.id, "watchdog_alert_channel_id",
                             str(channel_alert.id))
         if channel_monitor is not None:
-            raw = db.get_overrides(guild.id).get(
-                "watchdog_watch_channels", "")
-            ids = [x for x in raw.split(",") if x.strip().isdigit()]
-            if str(channel_monitor.id) not in ids:
-                ids.append(str(channel_monitor.id))
+            import re
+            found = re.findall(r"<#(\d+)>|(\d{15,})", channel_monitor)
+            ids = [a or b for a, b in found]
+            ids = [i for i in ids if guild.get_channel(int(i))]
+            if not ids:
+                await interaction.response.send_message(
+                    embed=ui.embed(
+                        title="Watchdog",
+                        description="No valid channels. "
+                                    "Example: #general, #chat"),
+                    ephemeral=True)
+                return
             db.set_override(guild.id, "watchdog_watch_channels",
                             ",".join(ids))
         if mode is not None:
             self.mode = mode.value
-        if ping_role is not None:
-            raw = db.get_overrides(guild.id).get(
-                "watchdog_ping_role_ids", "")
-            ids = [x for x in raw.split(",") if x.strip().isdigit()]
-            if str(ping_role.id) not in ids:
-                ids.append(str(ping_role.id))
+        if ping_roles is not None:
+            import re
+            found = re.findall(r"<@&(\d+)>|(\d{15,})", ping_roles)
+            ids = [a or b for a, b in found]
+            ids = [i for i in ids if guild.get_role(int(i))]
+            if not ids:
+                await interaction.response.send_message(
+                    embed=ui.embed(
+                        title="Watchdog",
+                        description="No valid roles. "
+                                    "Example: @Mod, @Admin"),
+                    ephemeral=True)
+                return
             db.set_override(guild.id, "watchdog_ping_role_ids",
                             ",".join(ids))
         await interaction.response.send_message(
-            self._status_text(guild), ephemeral=True)
+            embed=self._status_embed(guild), ephemeral=True)
 
-    @watchdog.command(name="status", description="Current watchdog settings")
+    @watchdog.command(name="status", description="Settings")
     @app_commands.check(staff_check)
     async def wd_status(self, interaction):
         await interaction.response.send_message(
-            self._status_text(interaction.guild), ephemeral=True)
+            embed=self._status_embed(interaction.guild), ephemeral=True)
 
     @watchdog.command(name="mode", description="shadow, live, or off")
     @app_commands.check(staff_check)
@@ -225,10 +250,10 @@ class Watchdog(commands.Cog):
     async def wd_mode(self, interaction, mode: app_commands.Choice[str]):
         self.mode = mode.value
         await interaction.response.send_message(
-            self._status_text(interaction.guild), ephemeral=True)
+            embed=self._status_embed(interaction.guild), ephemeral=True)
 
     @watchdog.command(name="unwatch",
-                      description="Stop watching a channel (none = watch all)")
+                      description="Remove a monitored channel")
     @app_commands.check(staff_check)
     async def wd_unwatch(self, interaction,
                          channel: app_commands.AppCommandChannel = None):
@@ -243,14 +268,14 @@ class Watchdog(commands.Cog):
             db.set_override(guild.id, "watchdog_watch_channels",
                             ",".join(ids))
         await interaction.response.send_message(
-            self._status_text(guild), ephemeral=True)
+            embed=self._status_embed(guild), ephemeral=True)
 
     def _enabled_rules(self, guild_id):
         raw = db.get_overrides(guild_id).get("watchdog_rules", "")
         return {x for x in raw.split(",") if x}
 
     @watchdog.command(name="rules",
-                      description="Opt rules in/out of enforcement (staff)")
+                      description="Toggle a rule")
     @app_commands.check(staff_check)
     @app_commands.describe(rule="Rule to toggle", state="on or off")
     @app_commands.choices(
@@ -267,10 +292,10 @@ class Watchdog(commands.Cog):
             enabled.discard(rule.value)
         db.set_override(guild.id, "watchdog_rules", ",".join(sorted(enabled)))
         await interaction.response.send_message(
-            self._status_text(guild), ephemeral=True)
+            embed=self._status_embed(guild), ephemeral=True)
 
     @watchdog.command(name="unping",
-                      description="Remove a ping role (none = clear all)")
+                      description="Remove a ping role")
     @app_commands.check(staff_check)
     async def wd_unping(self, interaction, role: discord.Role = None):
         guild = interaction.guild
@@ -284,23 +309,31 @@ class Watchdog(commands.Cog):
             db.set_override(guild.id, "watchdog_ping_role_ids",
                             ",".join(ids))
         await interaction.response.send_message(
-            self._status_text(guild), ephemeral=True)
+            embed=self._status_embed(guild), ephemeral=True)
 
-    def _status_text(self, guild):
+    def _status_embed(self, guild):
         ov = db.get_overrides(guild.id)
         alert = ov.get("watchdog_alert_channel_id")
-        watch = ov.get("watchdog_watch_channels", "")
-        return (f"👁️ Watchdog · mode **{self.mode}**\n"
-                f"Alerts: {f'<#{alert}>' if alert else 'staff channel (default)'}\n"
-                f"Watching: {', '.join(f'<#{i}>' for i in watch.split(',') if i) if watch else 'all channels'}\n"
-                "Radar: argument heat 40 watch · 65 alert · 85 urgent, "
-                "plus doxxing and directed-hate detection. "
-                f"Ping: {', '.join(f'<@&{r}>' for r in ov.get('watchdog_ping_role_ids','').split(',') if r) or 'none set'} "
-                f"auto-pings at heat 70+ (live only)\n"
-                f"Rules enforced (opt-in): "
-                f"{', '.join(sorted(self._enabled_rules(guild.id))) or 'none'}\n"
-                "Shadow = marked SHADOW, no ping. Never punishes.")
-
+        watch = [i for i in ov.get("watchdog_watch_channels", "").split(",") if i]
+        roles = [r for r in ov.get("watchdog_ping_role_ids", "").split(",") if r]
+        rules = sorted(self._enabled_rules(guild.id))
+        e = ui.embed(title="Watchdog")
+        e.add_field(name="Status",
+                    value="Active" if self._configured(guild.id)
+                    else "Not configured", inline=True)
+        e.add_field(name="Mode", value=self.mode, inline=True)
+        e.add_field(name="Alert channel",
+                    value=f"<#{alert}>" if alert else "Not set",
+                    inline=False)
+        e.add_field(name="Monitored",
+                    value=", ".join(f"<#{i}>" for i in watch) or "Not set",
+                    inline=False)
+        e.add_field(name="Ping roles",
+                    value=", ".join(f"<@&{r}>" for r in roles) or "Not set",
+                    inline=False)
+        e.add_field(name="Rules",
+                    value=", ".join(rules) or "None", inline=False)
+        return e
 
 async def setup(bot):
     await bot.add_cog(Watchdog(bot))
