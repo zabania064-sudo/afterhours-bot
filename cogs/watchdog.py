@@ -24,6 +24,7 @@ class Watchdog(commands.Cog):
         self.windows = defaultdict(lambda: deque(maxlen=15))
         self.last_alert = {}
         self.mode = "shadow"  # shadow | live | off
+        self.last_seen = None  # (ts, channel_name, heat)
 
     def _configured(self, guild_id):
         ov = db.get_overrides(guild_id)
@@ -56,6 +57,7 @@ class Watchdog(commands.Cog):
         self.windows[message.channel.id].append(entry)
         window = list(self.windows[message.channel.id])
         heat, signals = detect.score_window(window)
+        self.last_seen = (time.time(), message.channel.name, heat)
         cats = detect.detect_message(message.content)
         enabled = self._enabled_rules(message.guild.id)
         rule_hits = detect.check_rules(message.content, enabled)
@@ -342,6 +344,14 @@ class Watchdog(commands.Cog):
                     inline=False)
         e.add_field(name="Rules",
                     value=", ".join(rules) or "None", inline=False)
+        if self.last_seen:
+            ts, ch, heat = self.last_seen
+            e.add_field(name="Last reading",
+                        value=f"#{ch} · heat {heat:.0f} · <t:{int(ts)}:R>",
+                        inline=False)
+        else:
+            e.add_field(name="Last reading", value="None yet",
+                        inline=False)
         return e
 
 async def setup(bot):
