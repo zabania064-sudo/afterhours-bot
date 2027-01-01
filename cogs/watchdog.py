@@ -10,7 +10,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from core import db, detect, ui, watchdog_ai, watchdog_redact
+from core import db, detect, logring, ui, watchdog_ai, watchdog_redact
 from core.settings import cfg_for
 from core.staff import staff_check
 
@@ -121,8 +121,7 @@ class Watchdog(commands.Cog):
         if verdict and verdict.get("verdict") == "joke" \
                 and float(verdict.get("score", 10)) < 4 \
                 and detect.band(score) != "urgent":
-            print(f"Watchdog suppressed joke-context {category} "
-                  f"heat {score:.0f}", flush=True)
+            logring.log(f"suppressed joke-context {category} heat {score:.0f}")
             return
         if ai_only:
             # Watch-band candidate: alert only if AI confirms a real
@@ -134,6 +133,8 @@ class Watchdog(commands.Cog):
             if verdict.get("category") not in (None, "none"):
                 category = verdict["category"]
                 score = max(score, 65)
+        logring.log(f"alert {category} heat {score:.0f} "
+                    f"ai={'yes' if verdict else 'no'} mode={self.mode}")
         shadow = self.mode == "shadow"
         case = ui.embed(
             title=f"{'SHADOW · ' if shadow else ''}{category}",
@@ -256,6 +257,16 @@ class Watchdog(commands.Cog):
     async def wd_status(self, interaction):
         await interaction.response.send_message(
             embed=self._status_embed(interaction.guild), ephemeral=True)
+
+    @watchdog.command(name="logs", description="Internal watchdog log lines (staff)")
+    @app_commands.check(staff_check)
+    @app_commands.describe(lines="How many lines, default 30, max 50")
+    async def wd_logs(self, interaction, lines: int = 30):
+        n = max(1, min(lines, 50))
+        body = "\n".join(logring.tail(n)) or "No log lines yet since restart."
+        await interaction.response.send_message(
+            embed=ui.embed("Watchdog Logs", f"```\n{body[-3800:]}\n```"),
+            ephemeral=True)
 
     @watchdog.command(name="mode", description="shadow, live, or off")
     @app_commands.check(staff_check)

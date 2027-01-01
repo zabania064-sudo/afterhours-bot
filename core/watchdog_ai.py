@@ -70,7 +70,7 @@ def verdict(transcript, heat, signals):
     now = time.time()
     _calls[:] = [t for t in _calls if now - t < 3600]
     if len(_calls) >= MAX_PER_HOUR:
-        print("AI verdict capped: 60/hour guardrail, software-only", flush=True)
+        from core.logring import log as _log; _log("AI verdict capped: 60/hour guardrail, software-only")
         return None
     _calls.append(now)
     try:
@@ -79,7 +79,7 @@ def verdict(transcript, heat, signals):
             _cache[key_hash] = (v, time.time())
             return v
     except Exception as e:
-        print(f"Groq verdict failed, trying OpenRouter: {e!r}", flush=True)
+        from core.logring import log as _log; _log(f"Groq verdict failed, trying OpenRouter: {e!r}")
     key = os.environ.get("OPENROUTER_API_KEY", "")
     if not key:
         return None
@@ -105,5 +105,5 @@ def verdict(transcript, heat, signals):
         _cache[key_hash] = (v, time.time())
         return v
     except Exception as e:
-        print(f"AI verdict failed, software-only: {e!r}", flush=True)
+        from core.logring import log as _log; _log(f"AI verdict failed, software-only: {e!r}")
         return None
