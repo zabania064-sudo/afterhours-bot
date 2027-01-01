@@ -106,6 +106,15 @@ def score_window(messages):
     # Mutual laughter: context that lowers heat only when at least
     # two distinct authors laugh (one-sided laughter proves nothing).
     laughers = {m["author_id"] for m in recent if LAUGH.search(m["text"])}
+    # Reaction context (Grimm, 2027-01-01): laughing reactions count
+    # as laughter from the reactor; negative reactions add heat.
+    for m in recent:
+        for uid, emoji in (m.get("reactions") or {}).items():
+            if emoji in ("😂", "🤣", "😭", "💀", "😆"):
+                laughers.add(uid)
+            elif emoji in ("😡", "🤬", "👎", "😢"):
+                heat += 5
+                signals.append("negative reaction")
     if len(laughers) >= 2:
         heat *= 0.4
         signals.append("mutual laughter")

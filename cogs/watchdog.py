@@ -25,6 +25,7 @@ class Watchdog(commands.Cog):
         self.last_alert = {}
         self.mode = "shadow"  # shadow | live | off
         self.last_seen = None  # (ts, channel_name, heat)
+        self.reactions = {}  # message_id -> {user_id: emoji}
 
     def _configured(self, guild_id):
         ov = db.get_overrides(guild_id)
@@ -48,7 +49,7 @@ class Watchdog(commands.Cog):
             return
         if not self._watched(message.guild.id, message.channel.id):
             return
-        entry = {"author_id": message.author.id, "text": message.content,
+        entry = {"id": message.id, "author_id": message.author.id, "text": message.content,
                  "name": message.author.display_name,
                  "reply_to": (message.reference.resolved.author.id
                               if message.reference and message.reference.resolved
@@ -56,6 +57,8 @@ class Watchdog(commands.Cog):
                               else None)}
         self.windows[message.channel.id].append(entry)
         window = list(self.windows[message.channel.id])
+        for e in window:
+            e["reactions"] = self.reactions.get(e.get("id"), {})
         heat, signals = detect.score_window(window)
         self.last_seen = (time.time(), message.channel.name, heat)
         cats = detect.detect_message(message.content)
@@ -356,3 +359,13 @@ class Watchdog(commands.Cog):
 
 async def setup(bot):
     await bot.add_cog(Watchdog(bot))
+
+
+    @commands.Cog.listener()
+    async def on_raw_reaction_add(self, payload):
+        if not payload.guild_id or payload.user_id == self.bot.user.id:
+            return
+        self.reactions.setdefault(payload.message_id, {})[
+            payload.user_id] = str(payload.emoji)
+        if len(self.reactions) > 500:
+            self.reactions.pop(next(iter(self.reactions)))
