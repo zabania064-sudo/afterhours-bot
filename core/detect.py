@@ -23,7 +23,7 @@ LAUGH = re.compile(r"\b(haha+|lol|lmao|jk|charot|char|eme)\b|😂|🤣", re.I)
 HATE = [
     (r"\b(people like you|your kind|those people)\b.{0,30}\b(don'?t belong|shouldn'?t exist|aren'?t human|are animals|are trash)\b", 45, "dehumanization"),
     (r"\b(go back to|get out of (here|this server|country))\b", 35, "exclusion"),
-    (r"\b(kys|kill yourself|end yourself|magpakamatay ka)\b", 60, "self-harm bait"),
+    (r"\b(kys|kill yourself|end yourself|magpakamatay ka)\b", 35, "self-harm bait"),
     (r"\b(nobody (likes|wants) you|everyone hates you|walang may gusto sa ?yo)\b", 35, "isolation harassment"),
     (r"\b(you (don'?t|do not) deserve|hindi ka karapat-dapat)\b", 30, "dehumanization"),
     (r"\b(subhuman|inhuman|vermin|parasite|peste ka)\b", 40, "dehumanization"),
@@ -42,8 +42,11 @@ DOXX = [
      r"\b(school|university|college|high school)\b", 40, "school disclosure"),
     (r"\b(real name is|tunay na pangalan|full name is)\b", 40, "real-name disclosure"),
     (r"\b(ip (address )?is|ip niya|ip nya)\b.{0,20}\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}", 55, "IP address"),
-    (r"\b(doxx|dox|leak(ing)? (his|her|their|your) (info|address|number)|"
-     r"i-?leak ko|ilalabas ko (info|address))\b", 50, "doxxing threat"),
+    (r"\b(i('ll| will|m gonna)|gonna|going to|watch me|"
+     r"i-?leak ko|ilalabas ko|i-?dox(x)? ko)\b.{0,40}"
+     r"\b(dox(x)?|leak|info|address|number)\b", 50, "doxxing threat"),
+    (r"\b(dox(x)? (him|her|them|you|ka)|leak (his|her|their|your) "
+     r"(info|address|number))\b", 50, "doxxing threat"),
     (r"\b(gcash|maya) (number|no\.?|#)\b.{0,20}09\d{9}", 55, "payment number"),
 ]
 
@@ -98,7 +101,7 @@ def score_window(messages):
         heat *= 1.4; signals.append("rapid ping-pong")
     targets = [m.get("reply_to") for m in recent if m.get("reply_to")]
     if targets and max(targets.count(t) for t in set(targets)) >= 3 \
-            and len(set(authors)) >= 3:
+            and len(set(authors)) >= 3 and heat >= 25:
         heat += 16; signals.append("pile-on")
     # Mutual laughter: context that lowers heat only when at least
     # two distinct authors laugh (one-sided laughter proves nothing).
