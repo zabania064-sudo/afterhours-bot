@@ -5,7 +5,7 @@ import os
 import urllib.request
 
 MODEL = "z-ai/glm-5.3:free"
-GROQ_MODEL = "llama-3.3-70b-versatile"
+GROQ_MODEL = "openai/gpt-oss-120b"
 PROMPT = (
     "You judge a redacted Discord argument transcript. Identities are labels "
     "like I1-U1. Reply JSON only: {\"score\": 0-10, \"verdict\": "
@@ -41,7 +41,8 @@ def _groq(transcript, heat, signals):
     req = urllib.request.Request(
         "https://api.groq.com/openai/v1/chat/completions", data=body,
         headers={"Authorization": f"Bearer {key}",
-                 "Content-Type": "application/json"})
+                 "Content-Type": "application/json",
+                 "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"})
     with urllib.request.urlopen(req, timeout=45) as r:
         data = json.loads(r.read())
     return _parse(data["choices"][0]["message"]["content"])
