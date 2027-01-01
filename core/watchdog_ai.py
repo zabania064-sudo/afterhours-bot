@@ -2,6 +2,7 @@
 fallbacks off, data_collection deny. Fail closed: any error -> None."""
 import json
 import os
+import time
 import urllib.request
 
 MODEL = "z-ai/glm-5.3:free"
@@ -48,12 +49,34 @@ def _groq(transcript, heat, signals):
     return _parse(data["choices"][0]["message"]["content"])
 
 
+_calls = []          # timestamps, rolling hour
+_cache = {}          # transcript hash -> (verdict, ts)
+MAX_PER_HOUR = 60
+CACHE_TTL = 600
+
+
 def verdict(transcript, heat, signals):
+    """Guardrails (Grimm, 2027-01-01): never flood the AI providers.
+    Rolling cap 60 calls/hour, 10-minute verdict cache on identical
+    transcripts, Groq primary, OpenRouter secondary fallback,
+    software-only when capped or both providers fail."""
     if not transcript:
         return None
+    import hashlib
+    key_hash = hashlib.sha256(transcript.encode()).hexdigest()
+    hit = _cache.get(key_hash)
+    if hit and time.time() - hit[1] < CACHE_TTL:
+        return hit[0]
+    now = time.time()
+    _calls[:] = [t for t in _calls if now - t < 3600]
+    if len(_calls) >= MAX_PER_HOUR:
+        print("AI verdict capped: 60/hour guardrail, software-only", flush=True)
+        return None
+    _calls.append(now)
     try:
         v = _groq(transcript, heat, signals)
         if v:
+            _cache[key_hash] = (v, time.time())
             return v
     except Exception as e:
         print(f"Groq verdict failed, trying OpenRouter: {e!r}", flush=True)
@@ -78,7 +101,9 @@ def verdict(transcript, heat, signals):
             data = json.loads(r.read())
         text = data["choices"][0]["message"]["content"]
         start, end = text.find("{"), text.rfind("}")
-        return json.loads(text[start:end + 1])
+        v = json.loads(text[start:end + 1])
+        _cache[key_hash] = (v, time.time())
+        return v
     except Exception as e:
         print(f"AI verdict failed, software-only: {e!r}", flush=True)
         return None
