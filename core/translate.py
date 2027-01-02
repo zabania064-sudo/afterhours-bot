@@ -37,6 +37,8 @@ _URL = re.compile(r"https?://\S+")
 
 _cache: "OrderedDict[tuple[str, str], tuple[str, str, str]]" = OrderedDict()
 _breaker: dict[str, dict] = {}
+_ai_calls: list[float] = []  # rolling hour, AI engines only
+AI_MAX_PER_HOUR = 60
 
 # Persistent translation memory (Grimm 2026-12-21): every successful
 # translation is stored once, bot-wide, so repeat phrases never touch an
@@ -333,6 +335,17 @@ async def translate(text: str, target: str = "en"):
         for engine, fn in (("google", _google), ("mymemory", _mymemory), ("groq", _groq), ("openrouter", _openrouter)):
             if _bench(engine):
                 continue
+            if engine in ("groq", "openrouter"):
+                now = time.time()
+                _ai_calls[:] = [t for t in _ai_calls if now - t < 3600]
+                if len(_ai_calls) >= AI_MAX_PER_HOUR:
+                    try:
+                        from core.logring import log as _log
+                        _log("translate AI cap: 60/hour guardrail, AI engines skipped")
+                    except Exception:
+                        pass
+                    continue
+                _ai_calls.append(now)
             try:
                 if engine == "mymemory":
                     out, detected = await fn(session, clean, target, detected_hint)

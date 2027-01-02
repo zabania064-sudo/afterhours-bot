@@ -34,7 +34,7 @@ LANG_ALIASES = {**{c.value.lower(): c.value for c in LANGS},
                 "chinese": "zh-CN", "zh": "zh-CN", "jp": "ja", "kr": "ko"}
 
 
-COOLDOWN_SECONDS = 10.0  # per member, all entry points (Grimm 2026-12-21)
+COOLDOWN_SECONDS = 20.0  # per member, all entry points (10s 2026-12-21, stricter 20s 2027-01-02 so AI fallback APIs are not throttled)
 
 
 class Translate(commands.Cog):
