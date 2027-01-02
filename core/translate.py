@@ -15,6 +15,7 @@ Failure shapes observed live and handled here:
 """
 import asyncio
 import hashlib
+import os
 import re
 import sqlite3
 import time
@@ -211,6 +212,41 @@ async def _mymemory(session: aiohttp.ClientSession, text: str, target: str,
     return out, source
 
 
+async def _groq(session: aiohttp.ClientSession, text: str, target: str):
+    """Third engine (2027-01-02, translation down in AHC): Groq, ZDR
+    enabled, key already in host env for watchdog. Member-invoked text
+    only, mentions/URLs already sanitized. Google unofficial endpoint
+    can block datacenter IPs; MyMemory free quota 429s. This is the
+    engine that cannot quota-die the same way."""
+    key = os.environ.get("GROQ_API_KEY", "")
+    if not key:
+        raise RuntimeError("groq no key")
+    body = {
+        "model": "openai/gpt-oss-120b",
+        "messages": [
+            {"role": "system", "content":
+             "You are a translator. Translate the user text to the "
+             f"language code '{target}'. Reply with ONLY the translation, "
+             "no quotes, no explanation. Keep slang tone. If already in "
+             "that language, reply with the text unchanged."},
+            {"role": "user", "content": text}],
+        "max_tokens": 500, "temperature": 0,
+    }
+    async with session.post(
+        "https://api.groq.com/openai/v1/chat/completions", json=body,
+        headers={"Authorization": f"Bearer {key}",
+                 "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"},
+        timeout=aiohttp.ClientTimeout(total=20),
+    ) as resp:
+        if resp.status != 200:
+            raise RuntimeError(f"groq http {resp.status}")
+        data = await resp.json(content_type=None)
+    out = data["choices"][0]["message"]["content"].strip().strip('"')
+    if not out:
+        raise RuntimeError("groq empty")
+    return out, "auto"
+
+
 async def translate(text: str, target: str = "en"):
     """Returns (translated, detected_source, engine) or None if all fail."""
     clean = sanitize(text)
@@ -223,7 +259,7 @@ async def translate(text: str, target: str = "en"):
 
     detected_hint = None
     async with aiohttp.ClientSession(trust_env=True) as session:
-        for engine, fn in (("google", _google), ("mymemory", _mymemory)):
+        for engine, fn in (("google", _google), ("mymemory", _mymemory), ("groq", _groq)):
             if _bench(engine):
                 continue
             try:
@@ -235,8 +271,13 @@ async def translate(text: str, target: str = "en"):
                 if not out or out.lower() == clean.lower():
                     raise RuntimeError("unchanged output")
             except (aiohttp.ClientError, asyncio.TimeoutError, RuntimeError,
-                    ValueError, IndexError, KeyError, TypeError):
+                    ValueError, IndexError, KeyError, TypeError) as e:
                 _record(engine, False)
+                try:
+                    from core.logring import log as _log
+                    _log(f"translate engine {engine} failed: {e!r}")
+                except Exception:
+                    pass
                 continue
             _record(engine, True)
             result = (sanitize(out) or out, detected, engine)
