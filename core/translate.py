@@ -221,6 +221,7 @@ _PII_PATTERNS = [
     re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+"),                 # email
     re.compile(r"https?://\S+|discord\.gg/\S+"),            # links/invites
     re.compile(r"<@[!&]?\d+>|<#\d+>"),                       # mentions/channels
+    re.compile(r"\b[\w.]{2,}#\d{4}\b"),                    # username#1234
     re.compile(r"@\w{2,}"),                                   # @handles
     re.compile(r"(?:\+?63|0)9\d{9}"),                        # PH mobile
     re.compile(r"\+?\d[\d\s-]{7,}\d"),                    # phone/long digit runs
@@ -351,6 +352,13 @@ async def translate(text: str, target: str = "en"):
                 continue
             _record(engine, True)
             result = (sanitize(out) or out, detected, engine)
+            # Highly redacted means also at rest: a translation carrying
+            # PII (restored placeholders, member-typed numbers) is served
+            # once and never written to cache or translations.db.
+            if any(pat.search(result[0]) or pat.search(clean)
+                   for pat in _PII_PATTERNS):
+                return (_reapply_punctuation(clean, result[0]),
+                        result[1], result[2])
             _store(clean, target, result)
             _cache[key] = result
             if len(_cache) > CACHE_SIZE:
