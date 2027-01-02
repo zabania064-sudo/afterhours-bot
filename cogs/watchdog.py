@@ -49,7 +49,7 @@ class Watchdog(commands.Cog):
             return
         if not self._watched(message.guild.id, message.channel.id):
             return
-        entry = {"id": message.id, "author_id": message.author.id, "text": message.content,
+        entry = {"id": message.id, "ts": time.time(), "author_id": message.author.id, "text": message.content,
                  "name": message.author.display_name,
                  "reply_to": (message.reference.resolved.author.id
                               if message.reference and message.reference.resolved

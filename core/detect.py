@@ -4,6 +4,7 @@ Categories: argument heat (last-15 window), doxxing (personal data
 patterns), directed hate (targeted slurs/dehumanization/harassment).
 Laughter context recorded, zero weight, never lowers score alone."""
 import re
+import time as _time
 
 INSULT = re.compile(r"\b(idiot|stupid|dumb|moron|loser|trash|pathetic|"
     r"worthless|disgusting|freak|clown|bobo|tanga|gago|ulol|putangina|"
@@ -71,12 +72,27 @@ def score_window(messages):
     shape required: recent messages weigh most."""
     signals = []
     recent = messages[-15:]
+    # Topic-shift reset (Grimm, 2027-01-02): if the newest 4 messages
+    # carry zero signals, the conversation moved on; stale insults
+    # earlier in the window no longer count.
+    def _has_signal(t):
+        return bool(THREAT.search(t) or PROFANITY_DIRECTED.search(t)
+                    or INSULT.search(t) or ATTACK.search(t)
+                    or detect_message(t))
+    if len(recent) >= 5 and not any(_has_signal(m["text"])
+                                    for m in recent[-4:]):
+        recent = recent[-4:]
+        signals.append("topic shift reset")
     authors = [m["author_id"] for m in recent]
     per_author = {}
     n = len(recent)
+    now = _time.time()
     for i, m in enumerate(recent):
         text = m["text"]
         decay = 0.35 + 0.65 * (i + 1) / n  # oldest 0.35x, newest 1x
+        # Time decay: half-life ~3 min, floor 0.15 (2027-01-02).
+        age = now - m.get("ts", now)
+        decay *= max(0.15, 0.5 ** (age / 180.0))
         pts = 0.0
         if THREAT.search(text):
             pts += 60; signals.append("threat language")
@@ -99,9 +115,12 @@ def score_window(messages):
     alt = sum(1 for a, b in zip(authors, authors[1:]) if a != b)
     if alt >= 6 and len(set(authors)) == 2 and heat >= 30:
         heat *= 1.4; signals.append("rapid ping-pong")
-    targets = [m.get("reply_to") for m in recent if m.get("reply_to")]
+    # Pile-on needs hostile content, not reply shape alone
+    # (2027-01-02: busy banter read as pile-on).
+    hostile = [m for m in recent if m.get("reply_to") and _has_signal(m["text"])]
+    targets = [m["reply_to"] for m in hostile]
     if targets and max(targets.count(t) for t in set(targets)) >= 3 \
-            and len(set(authors)) >= 3 and heat >= 25:
+            and len({m["author_id"] for m in hostile}) >= 3 and heat >= 25:
         heat += 16; signals.append("pile-on")
     # Mutual laughter: context that lowers heat only when at least
     # two distinct authors laugh (one-sided laughter proves nothing).
