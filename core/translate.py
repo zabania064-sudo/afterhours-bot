@@ -212,6 +212,37 @@ async def _mymemory(session: aiohttp.ClientSession, text: str, target: str,
     return out, source
 
 
+# --- AI-engine redaction (Grimm, 2027-01-02: highly redacted) ---
+# Groq/OpenRouter never see raw member text. PII spans become numbered
+# placeholders before the call and are restored locally after, so the
+# member still gets a correct translation and the provider gets none
+# of the identifiers. Fail closed: if redaction errors, AI engines skip.
+_PII_PATTERNS = [
+    re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+"),                 # email
+    re.compile(r"https?://\S+|discord\.gg/\S+"),            # links/invites
+    re.compile(r"<@[!&]?\d+>|<#\d+>"),                       # mentions/channels
+    re.compile(r"@\w{2,}"),                                   # @handles
+    re.compile(r"(?:\+?63|0)9\d{9}"),                        # PH mobile
+    re.compile(r"\+?\d[\d\s-]{7,}\d"),                    # phone/long digit runs
+    re.compile(r"\b\d{7,}\b"),                              # IDs, account numbers
+]
+
+def _redact_for_ai(text: str):
+    spans = []
+    def repl(m):
+        spans.append(m.group(0))
+        return f"[[{len(spans)}]]"
+    out = text
+    for pat in _PII_PATTERNS:
+        out = pat.sub(repl, out)
+    return out, spans
+
+def _restore_from_ai(text: str, spans) -> str:
+    for i, original in enumerate(spans, 1):
+        text = text.replace(f"[[{i}]]", original)
+    return text
+
+
 async def _groq(session: aiohttp.ClientSession, text: str, target: str):
     """Third engine (2027-01-02, translation down in AHC): Groq, ZDR
     enabled, key already in host env for watchdog. Member-invoked text
@@ -221,13 +252,15 @@ async def _groq(session: aiohttp.ClientSession, text: str, target: str):
     key = os.environ.get("GROQ_API_KEY", "")
     if not key:
         raise RuntimeError("groq no key")
+    text, _spans = _redact_for_ai(text)
     body = {
         "model": "openai/gpt-oss-120b",
         "messages": [
             {"role": "system", "content":
              "You are a translator. Translate the user text to the "
              f"language code '{target}'. Reply with ONLY the translation, "
-             "no quotes, no explanation. Keep slang tone. If already in "
+             "no quotes, no explanation. Keep slang tone and keep any "
+             "[[number]] placeholders exactly as they are. If already in "
              "that language, reply with the text unchanged."},
             {"role": "user", "content": text}],
         "max_tokens": 500, "temperature": 0,
@@ -244,7 +277,44 @@ async def _groq(session: aiohttp.ClientSession, text: str, target: str):
     out = data["choices"][0]["message"]["content"].strip().strip('"')
     if not out:
         raise RuntimeError("groq empty")
-    return out, "auto"
+    return _restore_from_ai(out, _spans), "auto"
+
+
+async def _openrouter(session: aiohttp.ClientSession, text: str, target: str):
+    """Fourth engine (Grimm, 2027-01-02): OpenRouter free GLM, Decart
+    pinned, data_collection deny, ZDR. Same high redaction as Groq:
+    placeholders in, restored locally out. Rate limits (429) bench it
+    via the circuit breaker like every engine."""
+    key = os.environ.get("OPENROUTER_API_KEY", "")
+    if not key:
+        raise RuntimeError("openrouter no key")
+    text, _spans = _redact_for_ai(text)
+    body = {
+        "model": "z-ai/glm-5.3:free",
+        "messages": [
+            {"role": "system", "content":
+             "You are a translator. Translate the user text to the "
+             f"language code '{target}'. Reply with ONLY the translation, "
+             "no quotes, no explanation. Keep slang tone and keep any "
+             "[[number]] placeholders exactly as they are. If already in "
+             "that language, reply with the text unchanged."},
+            {"role": "user", "content": text}],
+        "provider": {"order": ["Decart"], "allow_fallbacks": False,
+                     "data_collection": "deny", "zdr": True},
+        "max_tokens": 500, "temperature": 0,
+    }
+    async with session.post(
+        "https://openrouter.ai/api/v1/chat/completions", json=body,
+        headers={"Authorization": f"Bearer {key}"},
+        timeout=aiohttp.ClientTimeout(total=25),
+    ) as resp:
+        if resp.status != 200:
+            raise RuntimeError(f"openrouter http {resp.status}")
+        data = await resp.json(content_type=None)
+    out = data["choices"][0]["message"]["content"].strip().strip('"')
+    if not out:
+        raise RuntimeError("openrouter empty")
+    return _restore_from_ai(out, _spans), "auto"
 
 
 async def translate(text: str, target: str = "en"):
@@ -259,7 +329,7 @@ async def translate(text: str, target: str = "en"):
 
     detected_hint = None
     async with aiohttp.ClientSession(trust_env=True) as session:
-        for engine, fn in (("google", _google), ("mymemory", _mymemory), ("groq", _groq)):
+        for engine, fn in (("google", _google), ("mymemory", _mymemory), ("groq", _groq), ("openrouter", _openrouter)):
             if _bench(engine):
                 continue
             try:
